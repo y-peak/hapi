@@ -1,0 +1,13 @@
+# Peak Remote 私人会话索引
+
+适用于单用户、单 Mac 和 HAPI 默认命名空间。请在受信任的个人 Hub 使用。配对令牌持有人能请求恢复本机索引中的会话。不要分享二维码。
+
+- Mac 用户登录后启动 worker.py，每四秒通过 HTTPS 发送心跳，目录变化时上传未归档的用户会话 ID 和名称。没有名称时使用标题，可能含首条提问。17 秒未收到心跳即显示离线。
+- 手机进入「Mac 会话」搜索并恢复。worker 仅接受当前索引中的 ID，通过本机 Codex 控制套接字加载，再交给 hapi attach。没有自动全量上传。重启 ChatGPT 后再同时使用桌面和手机，避免在独立的旧进程中并发编辑同一对话。
+- 「移除同步」调用 Hub 归档和删除接口，保留标题和本机历史。此操作不会清理服务器历史备份、导出的附件或设备缓存。未发送的草稿不属于 Codex 历史。
+- server.py 只监听回环端口 3016。将 /api/peak/ 经 HTTPS 反代到该端口，Hub 位于本机 3006。服务目录存放独立的 worker.key 和 titles.json。Mac 使用同一密钥，部署在 ~/.hapi/peak，依赖 websockets 17.4。密钥、凭证和签名文件始终留在仓库外。
+- 在 peak 目录执行 python3 -B test_index.py 运行离线回归。真实恢复测试请使用独立的 CODEX_HOME 和虚构会话。
+
+## 发布更新
+
+使用已有签名配置构建 Android release，传入递增的 -PpeakVersionCode 和 -PhapiVersionName。用 apksigner 验证证书与已发布版本一致。先将签名包写入 /opt/peak-hapi/releases/版本号.apk（这里的版本号是数字 versionCode），再以原子替换方式发布同目录的 latest.json。字段为 code（整数）、name、sha256（小写十六进制）、notes。客户端进入已配对主页后检查，也可手动检查。下载安装包需要有效 Hub 登录，安装前核对哈希、包名、版本号和签名，最终由 Android 确认安装。

@@ -1,0 +1,73 @@
+"""Offline regression cases. No real Codex profile or Hub is accessed."""
+
+import importlib.util
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+
+class IndexTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        (root / "worker.key").write_text("fixture")
+        spec = importlib.util.spec_from_file_location(
+            "fixture", Path(__file__).with_name("server.py")
+        )
+        self.s = importlib.util.module_from_spec(spec)
+        with patch.object(Path, "cwd", return_value=root):
+            spec.loader.exec_module(self.s)
+        self.tid = "00000000-1111-2222-3333-444444444444"
+        self.s.agent(dict(titles={self.tid: "Novel"}))
+
+    def test_restore_only_selected_title(self):
+        s = self.s
+        self.assertFalse(s.action("fixture", "restore", "unknown")["ok"])
+        with patch.object(s, "bindings", return_value={}):
+            result = []
+            t = threading.Thread(
+                target=lambda: result.append(s.action("fixture", "restore", self.tid))
+            )
+            t.start()
+            import time
+
+            for _ in range(100):
+                if self.tid in s.commands:
+                    break
+                time.sleep(0.01)
+            job = s.agent({})
+            self.assertEqual(job["id"], self.tid)
+            self.assertNotIn("id", s.agent({}))
+            s.agent(dict(key=job["key"], result=dict(ok=True, sid="new")))
+            t.join(2)
+            self.assertEqual(result, [dict(ok=True, sid="new")])
+
+    def test_remove_keeps_title(self):
+        s = self.s
+        with (
+            patch.object(
+                s,
+                "bindings",
+                side_effect=[{self.tid: dict(active=True, sid="copy")}, {}, {}],
+            ),
+            patch.object(s, "call") as call,
+        ):
+            self.assertTrue(s.action("fixture", "remove", self.tid)["ok"])
+            self.assertEqual(
+                [x.args[1:] for x in call.call_args_list],
+                [("sessions/copy/archive", "POST"), ("sessions/copy", "DELETE")],
+            )
+            self.assertEqual(s.titles, {self.tid: "Novel"})
+
+    def test_expired_heartbeat(self):
+        self.s.seen -= 20
+        self.assertFalse(self.s.online())
+        self.s.agent({})
+        self.assertTrue(self.s.online())
+
+
+if __name__ == "__main__":
+    unittest.main()

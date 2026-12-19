@@ -195,6 +195,22 @@ class HapiApi internal constructor(
 
     /** Normalized hub origin this instance talks to. */
     val hubUrl: String = baseUrl.toString().removeSuffix("/")
+    suspend fun peakStatus(): String = requestText("GET", url("api", "peak", "status").build())
+
+    suspend fun peakAction(action: String, id: String): String {
+        require(action in listOf("restore", "remove"))
+        return requestText("POST", url("api", "peak", action, id).build(), "{}".toRequestBody(JSON_MEDIA_TYPE))
+    }
+
+    suspend fun peakDownload(target: java.io.File, code: Int) {
+        val req = Request.Builder().url(url("api", "peak", "apk", code.toString()).build()).build()
+        client.newCall(req).apply { timeout().timeout(120, java.util.concurrent.TimeUnit.SECONDS) }.await().use { res ->
+            check(res.isSuccessful)
+            val body = checkNotNull(res.body)
+            check(body.contentLength() in 1..80_000_000L)
+            target.outputStream().use { check(body.byteStream().copyTo(it) == body.contentLength()) }
+        }
+    }
 
     /** Short-timeout client for `POST /api/visibility` (shares pool & dispatcher). */
     internal val visibilityClient: OkHttpClient = client.newBuilder()

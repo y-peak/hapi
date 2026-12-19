@@ -1,0 +1,182 @@
+"""Private HTTPS reverse proxy backend. No raw thread bodies in this index."""
+
+import base64
+import hmac
+import json
+import os
+import pathlib
+import re
+import shutil
+import sqlite3
+import threading
+import time
+import urllib.request
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+P = pathlib.Path
+root = P.cwd()
+index = root / "titles.json"
+secret = (root / "worker.key").read_text().strip()
+titles = json.loads(index.read_text()) if index.exists() else {}
+seen = 0
+lock = threading.RLock()
+commands = {}
+hub = "http://127.0.0.1:3006/api/"
+release = P("/opt/peak-hapi/releases")
+
+
+def bindings(auth):
+    states = {
+        s["id"]: s["active"] for s in json.loads(call(auth, "sessions"))["sessions"]
+    }
+    with sqlite3.connect("file:/var/lib/peak-hapi/hapi.db?mode=ro", uri=True) as db:
+        rows = db.execute("""SELECT json_extract(metadata,'$.codexSessionId'),id,active
+          FROM sessions WHERE namespace='default' AND json_valid(metadata)
+          AND json_extract(metadata,'$.codexRuntime.kind')='attached' ORDER BY updated_at""")
+        return {
+            tid: dict(sid=sid, active=states.get(sid, False))
+            for tid, sid, active in rows
+            if tid
+        }
+
+
+def online():
+    return time.monotonic() - seen < 17 and seen != 0
+
+
+def agent(data):
+    global titles, seen
+    with lock:
+        if "titles" in data:
+            new = {str(uuid.UUID(k)): str(v)[:100] for k, v in data["titles"].items()}
+            if list(new.items()) != list(titles.items()):
+                tmp = index.with_suffix(".tmp")
+                tmp.write_text(json.dumps(new, ensure_ascii=False))
+                tmp.replace(index)
+                titles = new
+        seen = time.monotonic()
+        for tid, cmd in commands.items():
+            if cmd["key"] == data.get("key"):
+                cmd["result"] = data["result"]
+                cmd["event"].set()
+            elif not cmd["sent"]:
+                cmd["sent"] = True
+                return dict(id=tid, key=cmd["key"])
+        return dict(index=index.exists())
+
+
+def call(auth, path, method="GET"):
+    req = urllib.request.Request(
+        hub + path, method=method, headers={"Authorization": auth}
+    )
+    with urllib.request.urlopen(req, timeout=7) as response:
+        return response.read()
+
+
+def action(auth, op, tid):
+    with lock:
+        if tid not in titles or tid in commands:
+            return dict(ok=False, error="会话不存在或正在处理")
+        cmd = dict(key=uuid.uuid4().hex, event=threading.Event(), sent=False)
+        if op == "remove":
+            cmd["sent"] = True
+        commands[tid] = cmd
+    try:
+        row = bindings(auth).get(tid)
+        if op == "remove":
+            if row:
+                path = "sessions/" + row["sid"]
+                if row["active"]:
+                    call(auth, path + "/archive", "POST")
+                for _ in range(20):
+                    if not bindings(auth).get(tid, {}).get("active"):
+                        break
+                    time.sleep(0.2)
+                call(auth, path, "DELETE")
+            return dict(ok=tid not in bindings(auth))
+        if not online():
+            return dict(ok=False, error="Mac 当前离线")
+        if not cmd["event"].wait(23):
+            return dict(ok=False, error="等待 Mac 超时，请稍后刷新")
+        return cmd["result"]
+    finally:
+        with lock:
+            commands.pop(tid, None)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, data, status=200):
+        body = json.dumps(data).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def handle_request(self):
+        path = self.path
+        auth = self.headers.get("Authorization", "")
+        if path == "/api/peak/worker" and self.command == "POST":
+            if not hmac.compare_digest(auth, "Bearer " + secret):
+                return self.send({}, 403)
+            n = int(self.headers.get("Content-Length", 0))
+            if not 0 < n <= 2097152:
+                return self.send({}, 400)
+            return self.send(agent(json.loads(self.rfile.read(n))))
+        try:
+            call(auth, "machines")
+            if (
+                json.loads(base64.urlsafe_b64decode(auth.split(".")[1] + "==="))["ns"]
+                != "default"
+            ):
+                raise ValueError()
+        except Exception:
+            return self.send({}, 401)
+        if self.command == "GET":
+            manifest = release / "latest.json"
+            update = json.loads(manifest.read_text()) if manifest.exists() else None
+            if path == "/api/peak/status":
+                ids = bindings(auth)
+                return self.send(
+                    dict(
+                        online=online(),
+                        update=update,
+                        threads=[
+                            dict(id=k, title=v, **ids.get(k, {}))
+                            for k, v in titles.items()
+                        ],
+                    )
+                )
+            if update and path == "/api/peak/apk/" + str(update["code"]):
+                with (release / (str(update["code"]) + ".apk")).open("rb") as f:
+                    self.send_response(200)
+                    self.send_header(
+                        "Content-Type", "application/vnd.android.package-archive"
+                    )
+                    self.send_header(
+                        "Content-Length", str(os.fstat(f.fileno()).st_size)
+                    )
+                    self.end_headers()
+                    shutil.copyfileobj(f, self.wfile)
+                return
+        match = re.fullmatch("/api/peak/(restore|remove)/([a-f0-9-]{36})", path)
+        if match and self.command == "POST":
+            return self.send(action(auth, *match.groups()))
+        self.send({}, 404)
+
+    def do_GET(self):
+        try:
+            self.handle_request()
+        except Exception:
+            self.send(dict(ok=False, error="服务暂忙，请刷新后重试"), 503)
+
+    do_POST = do_GET
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer(("127.0.0.1", 3016), Handler).serve_forever()

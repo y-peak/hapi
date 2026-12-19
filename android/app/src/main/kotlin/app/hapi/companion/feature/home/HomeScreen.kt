@@ -45,6 +45,7 @@ fun HomeScreen(
     runnerSkewChrome: RunnerSkewChrome? = null,
     /** null ⇒ no export entry in the session actions sheet (tests / previews). */
     sessionExport: SessionExportSupport? = null,
+    peakApi: app.hapi.data.api.HapiApi? = null,
 ) {
     val state by viewModel.uiState.collectAsState()
     var searchExpanded by rememberSaveable(activeHubUrl) { mutableStateOf(state.searchQuery.isNotEmpty()) }
@@ -78,6 +79,7 @@ fun HomeScreen(
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             connectionChrome?.let { GlobalConnectionBanner(it) }
             runnerSkewChrome?.let { RunnerSkewBanner(it) }
+            peakApi?.let { api -> androidx.compose.runtime.key(activeHubUrl) { PeakPanel(api, onOpenSession) { viewModel.refresh(false) } } }
             SessionListScreen(
                 viewModel = viewModel,
                 onOpenSession = onOpenSession,
