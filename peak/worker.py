@@ -7,6 +7,7 @@ import subprocess
 import pathlib
 import uuid
 import fcntl
+import os
 import sys
 import select_session as local
 import api
@@ -130,10 +131,24 @@ def release(tid):
         if session.get("thinking") or session.get("pendingRequestsCount") or session.get("attachedJob"):
             return dict(ok=False, error="会话仍有任务，请结束后再释放")
         loaded = {r["threadId"] for r in local.loaded()}
-        if tid in loaded and len(loaded)>1:
+        if tid in loaded and len(loaded)>1 and not shared_desktop():
             return dict(ok=False, error="共享服务有其他会话，请用共享模式打开 ChatGPT")
         if session["active"]:
-            api.api(path+"/archive", "POST")
+            # Archiving blocks the next manual attach. Detach only this binding.
+            root = local.base / tid
+            sid = str(uuid.UUID(binding["sid"]))
+            if (root / "session").read_text().strip() != sid:
+                return dict(ok=False, error="本地会话与服务器不一致，请先刷新")
+            view = root / uuid.UUID((root / "current").read_text()).hex
+            if not view.is_dir():
+                return dict(ok=False, error="没有找到本机会话连接")
+            subprocess.run([local.hapi, "detach", sid],
+                           env=dict(os.environ, HAPI_HOME=str(view)),
+                           capture_output=True, timeout=12, check=True)
+            for _ in range(12):
+                if not api.api(path)["session"]["active"]:
+                    break
+                time.sleep(0.25)
         if api.api(path)["session"]["active"]:
             return dict(ok=False, error="正在断开，请刷新确认")
         # The dedicated daemon retains its writer even after detach. Never recycle
