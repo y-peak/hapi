@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -87,44 +89,52 @@ val LocalCodeWrap = staticCompositionLocalOf { CodeWrapState(wrap = false, onTog
  */
 @Composable
 fun CodeBlock(code: String, language: String?, modifier: Modifier = Modifier) {
+    SelectionContainer(modifier) { CodeBlockContent(code, language) }
+}
+
+/** Reuse the containing document's selection when rendering a Markdown fence. */
+@Composable
+internal fun CodeBlockContent(code: String, language: String?) {
     val colors = MaterialTheme.hapi
     val codeWrap = LocalCodeWrap.current
 
     Column(
-        modifier = modifier
+        modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
             .background(colors.codeBackground),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.codeHeaderBackground)
-                .padding(start = 12.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = (language ?: stringResource(R.string.code_plain_fallback)).lowercase(),
-                style = HapiTypography.caption.copy(fontFamily = HapiTypography.monoFamily),
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                // Fill the remainder so short labels cannot pull the action
-                // away from the trailing edge (weight(fill = false) did).
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(
-                onClick = { codeWrap.onToggle(!codeWrap.wrap) },
-                modifier = Modifier.size(48.dp),
+        DisableSelection {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.codeHeaderBackground)
+                    .padding(start = 12.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    painterResource(R.drawable.ic_sym_wrap_text),
-                    stringResource(if (codeWrap.wrap) R.string.code_wrap_disable else R.string.code_wrap_enable),
-                    Modifier.size(18.dp),
-                    // Active state reads as on-surface; idle matches the label.
-                    tint = if (codeWrap.wrap) MaterialTheme.colorScheme.onSurface else colors.codeHeaderForeground,
+                Text(
+                    text = (language ?: stringResource(R.string.code_plain_fallback)).lowercase(),
+                    style = HapiTypography.caption.copy(fontFamily = HapiTypography.monoFamily),
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    // Fill the remainder so short labels cannot pull the action
+                    // away from the trailing edge (weight(fill = false) did).
+                    modifier = Modifier.weight(1f),
                 )
+                IconButton(
+                    onClick = { codeWrap.onToggle(!codeWrap.wrap) },
+                    modifier = Modifier.size(48.dp),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_sym_wrap_text),
+                        stringResource(if (codeWrap.wrap) R.string.code_wrap_disable else R.string.code_wrap_enable),
+                        Modifier.size(18.dp),
+                        // Active state reads as on-surface; idle matches the label.
+                        tint = if (codeWrap.wrap) MaterialTheme.colorScheme.onSurface else colors.codeHeaderForeground,
+                    )
+                }
+                FullTextAction(code, compact = true)
             }
-            FullTextAction(code, compact = true)
         }
         val highlighted = rememberHighlightedCode(code, language, colors.isDark)
         if (codeWrap.wrap) {

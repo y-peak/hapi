@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -27,7 +28,9 @@ internal fun PagedTextContent(
     source: String,
     budget: TextBudget = MessagePageBudget,
     modifier: Modifier = Modifier,
-    content: @Composable (String) -> Unit = { Text(it, modifier = Modifier.testTag("reader-text")) },
+    content: @Composable (String) -> Unit = { text ->
+        SelectionContainer { Text(text, modifier = Modifier.testTag("reader-text")) }
+    },
 ) {
     var starts by rememberSaveable { mutableStateOf(listOf(0)) }
     val start = starts.last().coerceAtMost(source.length)
@@ -45,6 +48,8 @@ internal fun PagedTextContent(
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("reader-next"),
             ) { Text(stringResource(R.string.chat_next_part)) }
         }
-        SelectionContainer { content(page.text) }
+        // Code and terminal renderers own their selection. A page change must
+        // retire its old selection handles as well as the displayed text.
+        key(start) { content(page.text) }
     }
 }

@@ -1,18 +1,22 @@
 package app.hapi.companion.ui.markdown
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
@@ -35,11 +39,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
@@ -163,9 +171,13 @@ fun Markdown(text: String, modifier: Modifier = Modifier) {
     }
     val baseStyle = MaterialTheme.typography.bodyLarge.merge(HapiTypography.body)
     CompositionLocalProvider(LocalTextStyle provides baseStyle) {
-        Column(modifier = modifier) {
-            if (parsed != null) MarkdownBlockChildren(parsed.document, parsed)
-            else Text(text)
+        // One range per document, including adjacent paragraphs and fenced code.
+        // The transcript's buttons and other messages live outside this scope.
+        SelectionContainer(modifier = modifier) {
+            Column {
+                if (parsed != null) MarkdownBlockChildren(parsed.document, parsed)
+                else Text(text)
+            }
         }
     }
 }
@@ -218,14 +230,22 @@ private fun MarkdownBlockChildren(parent: Node, parsed: ParsedMarkdown) {
     var child = parent.firstChild
     while (child != null) {
         val gap = markdownBlockGap(child, previous)
-        if (gap == 0.dp) {
-            MarkdownBlock(child, parsed)
-        } else {
-            Box(Modifier.padding(top = gap)) { MarkdownBlock(child, parsed) }
-        }
+        if (gap > 0.dp) MarkdownBreak(gap)
+        MarkdownBlock(child, parsed)
         previous = child
         child = child.next
     }
+}
+
+// Compose concatenates selected Text nodes verbatim. Give the existing
+// vertical gap a newline so two paragraphs cannot paste as a single word.
+@Composable
+private fun MarkdownBreak(height: Dp) {
+    BasicText(
+        text = "\n",
+        modifier = Modifier.height(height).width(1.dp).clearAndSetSemantics {},
+        style = TextStyle(fontSize = 1.sp),
+    )
 }
 
 internal fun markdownBlockGap(block: Node, previous: Node?): Dp = when {
@@ -252,10 +272,10 @@ private fun MarkdownBlock(node: Node, parsed: ParsedMarkdown) {
                 // the code header and raw-source fallback kept around it.
                 MermaidDiagramView(code = code)
             } else {
-                CodeBlock(code = code, language = language)
+                CodeBlockContent(code = code, language = language)
             }
         }
-        is IndentedCodeBlock -> CodeBlock(code = node.literal.orEmpty().trimEnd('\n'), language = null)
+        is IndentedCodeBlock -> CodeBlockContent(code = node.literal.orEmpty().trimEnd('\n'), language = null)
         is TableBlock -> MarkdownTable(node)
         is ThematicBreak -> HorizontalDivider(color = MaterialTheme.hapi.divider)
         is HtmlBlock -> HtmlBlockFallback(node.literal.orEmpty())
@@ -296,11 +316,12 @@ private fun MarkdownBlockQuote(node: BlockQuote, parsed: ParsedMarkdown) {
 
 @Composable
 private fun MarkdownList(list: Node, ordered: Boolean, parsed: ParsedMarkdown) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column {
         var index = (list as? OrderedList)?.markerStartNumber ?: 1
         var item = list.firstChild
         while (item != null) {
             if (item is ListItem) {
+                if (item !== list.firstChild) MarkdownBreak(8.dp)
                 val task = parsed.taskMarkers[item]
                 val marker = when {
                     task == true -> "☑" // checked box
@@ -517,8 +538,10 @@ private fun MarkdownInlineText(
         if (result.layoutInput.text != annotated) return@drawBehind
         drawInlineCodeBackgrounds(result, codeBackground)
     }
+    val hasLinks = remember(annotated) { annotated.hasLinkAnnotations(0, annotated.length) }
+    val textModifier = if (hasLinks) codeChipModifier.guardLinkSelection() else codeChipModifier
     if (images.isEmpty()) {
-        Text(text = annotated, style = resolvedStyle, onTextLayout = onTextLayout, modifier = codeChipModifier)
+        Text(text = annotated, style = resolvedStyle, onTextLayout = onTextLayout, modifier = textModifier)
         return
     }
     // Inline image placeholders adapt to the measured column width (web
@@ -536,8 +559,28 @@ private fun MarkdownInlineText(
                 style = resolvedStyle,
                 inlineContent = inlineContent,
                 onTextLayout = onTextLayout,
-                modifier = codeChipModifier,
+                modifier = textModifier,
             )
+        }
+    }
+}
+
+// A LinkAnnotation receives its own click even after a stationary long press
+// started text selection. Eat only that release before it reaches the link.
+// Down, movement, ordinary taps and accessibility actions stay with Compose.
+private fun Modifier.guardLinkSelection() = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (down.type == PointerType.Mouse) return@awaitEachGesture
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed) {
+                if (change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) {
+                    change.consume()
+                }
+                break
+            }
         }
     }
 }
