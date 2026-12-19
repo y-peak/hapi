@@ -8,6 +8,7 @@ import androidx.work.Configuration
 import app.hapi.companion.di.AppGraph
 import app.hapi.companion.di.HapiWorkerFactory
 import app.hapi.companion.fcm.NotificationChannels
+import app.hapi.companion.feature.home.peakUpdates
 
 /**
  * Owns the process-singleton [AppGraph]. Compose reads it through
@@ -40,6 +41,7 @@ class HapiApp : Application(), Configuration.Provider {
         appGraph = AppGraph(this)
         appGraph.start()
         NotificationChannels.ensureCreated(this)
+        peakUpdates.restore(this)
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 appGraph.setForeground(true)

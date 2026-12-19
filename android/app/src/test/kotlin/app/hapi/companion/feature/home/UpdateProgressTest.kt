@@ -8,6 +8,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.test.assertTrue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.collectAsState
+import org.robolectric.RuntimeEnvironment
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -47,6 +49,31 @@ class UpdateProgressTest {
                 if (phase == 1f) assertTrue(pixels[end - 2, 12].red > .75f)
             }
         }
+    }
+
+    @Test fun tappingOutsideMinimizesWithoutStartingAnotherTransfer() {
+        val visible = androidx.compose.runtime.mutableStateOf(true)
+        val store = UpdateStore()
+        val target = UpdateTarget(app.hapi.companion.BuildConfig.VERSION_CODE + 1, "a".repeat(64))
+        store.start(RuntimeEnvironment.getApplication(), target)
+        store.progress(target, 43)
+        compose.setContent {
+            HapiTheme {
+                val transfer = store.state.collectAsState().value
+                if (visible.value && transfer is Transfer.Downloading) {
+                    UpdateProgress(transfer.percent) { visible.value = false }
+                }
+            }
+        }
+        compose.onNodeWithText("43%").assertIsDisplayed()
+        compose.runOnIdle {
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+            val touch = android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_DOWN, -100f, -100f, 0)
+            try { dialog.dispatchTouchEvent(touch) } finally { touch.recycle() }
+        }
+        compose.onNodeWithText("正在下载").assertDoesNotExist()
+        compose.runOnIdle { store.progress(target, 75); visible.value = true }
+        compose.onNodeWithText("75%").assertIsDisplayed()
     }
 
     @Test fun downloadAndVerificationUseOneStatusLine() {

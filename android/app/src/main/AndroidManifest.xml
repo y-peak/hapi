@@ -118,6 +118,16 @@
                 android:value="true" />
         </service>
 
+        <activity
+            android:name=".feature.home.UpdateInstallActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <service
+            android:name=".feature.home.UpdateDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <service
             android:name=".fcm.TaskSyncService"
             android:exported="false"

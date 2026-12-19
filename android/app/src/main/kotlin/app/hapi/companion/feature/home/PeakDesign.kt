@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
 
 @Composable
-internal fun PeakHeader(status: String, online: Boolean, update: () -> Unit) {
+internal fun PeakHeader(status: String, online: Boolean, updateLabel: String, update: () -> Unit) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < .45f
     val ink = if (dark) Color.White else Color(0xFF23355A)
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(23.dp))) {
@@ -55,7 +55,7 @@ internal fun PeakHeader(status: String, online: Boolean, update: () -> Unit) {
             TextButton(onClick=update,colors=ButtonDefaults.textButtonColors(containerColor=if (dark) Color(0xCC252841) else Color(0xE6FFFFFF),contentColor=ink)) {
                 Icon(painterResource(R.drawable.ic_sym_refresh),null,Modifier.size(16.dp))
                 Spacer(Modifier.width(5.dp))
-                Text("检查更新",style=MaterialTheme.typography.labelMedium)
+                Text(updateLabel,style=MaterialTheme.typography.labelMedium)
             }
         }
     }

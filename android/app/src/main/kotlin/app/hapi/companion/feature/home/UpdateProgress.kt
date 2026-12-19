@@ -28,13 +28,13 @@ import androidx.compose.ui.window.DialogProperties
 private val mint = Color(0xFF8FFAE1)
 
 @Composable
-internal fun UpdateProgress(percent: Int) {
+internal fun UpdateProgress(percent: Int, onMinimize: () -> Unit = {}) {
     val verifying = percent >= 100
-    Dialog(onDismissRequest = {}, properties = DialogProperties(
-        dismissOnBackPress = false, dismissOnClickOutside = false, usePlatformDefaultWidth = false,
+    Dialog(onDismissRequest = onMinimize, properties = DialogProperties(
+        dismissOnBackPress = true, dismissOnClickOutside = true,
     )) {
         Column(
-            Modifier.padding(horizontal = 24.dp).widthIn(max = 344.dp).fillMaxWidth()
+            Modifier.widthIn(max = 344.dp).fillMaxWidth()
                 .clip(RoundedCornerShape(26.dp))
                 .background(Brush.linearGradient(listOf(Color(0xFF272B54), Color(0xFF42477C), Color(0xFF414D80))))
                 .padding(horizontal = 22.dp, vertical = 21.dp),
