@@ -3,6 +3,7 @@
 import json
 from mac_workspace import workspace
 from quota import read_quota
+from turn_questions import latest
 from thread_actions import OPERATIONS, organize, snapshot
 import time
 import subprocess
@@ -195,11 +196,12 @@ def shared_desktop():
                           stdout=subprocess.DEVNULL).returncode == 0
 
 
-def task_states(ids):
-    """Only read turn metadata. Never resume a thread or request its items."""
+def task_states(ids, inspect_questions=False):
+    """Only read active-turn items for an explicit pending-question check."""
     allowed = catalogue()
     states = {}
-    with unix_connect(str(local.sock), open_timeout=2, close_timeout=1) as ws:
+    with unix_connect(str(local.sock), open_timeout=2, close_timeout=1,
+                      max_size=32 * 1024 * 1024 if inspect_questions else 1024 * 1024) as ws:
         deadline = time.monotonic() + 5
 
         def rpc(i, method, params):
@@ -218,12 +220,10 @@ def task_states(ids):
         for index, tid in enumerate(ids[:16], 2):
             if tid not in allowed:
                 continue
-            rows = rpc(index, "thread/turns/list", dict(
-                threadId=tid, limit=1, itemsView="notLoaded", sortDirection="desc",
-            )).get("data")
-            if rows:
-                row = rows[0]
-                states[tid] = {k: row.get(k) for k in ("id", "status", "startedAt", "completedAt")}
+            seq = iter((index * 2, index * 2 + 1))
+            row = latest(tid, lambda method, params: rpc(next(seq), method, params), inspect_questions)
+            if row:
+                states[tid] = row
     return dict(ok=True, now=int(time.time()), states=states)
 
 
@@ -248,8 +248,8 @@ def run():
             delay = 1
             if "key" in response:
                 try:
-                    if response["op"] == "tasks":
-                        result = task_states(response["payload"])
+                    if response["op"] in ("tasks", "questions"):
+                        result = task_states(response["payload"], response["op"] == "questions")
                     elif response["op"] == "quota":
                         result = read_quota(unix_connect, local.sock)
                     elif response["op"] == "mac":

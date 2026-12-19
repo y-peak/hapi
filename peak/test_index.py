@@ -126,6 +126,28 @@ class IndexTest(unittest.TestCase):
             self.assertEqual(result, [dict(ok=True, now=100, states={sid: dict(status="completed")})])
             self.assertNotIn("tasks", s.commands)
 
+    def test_questions_only_reach_active_authorized_threads(self):
+        s = self.s
+        sid = "01000000-1111-2222-3333-444444444444"
+        other = "02000000-1111-2222-3333-444444444444"
+        with patch.object(s, "bindings", return_value={self.tid: dict(sid=sid, active=True)}):
+            self.assertFalse(s.tasks("user", {"questions": [sid], "extra": True})["ok"])
+            actual = []
+            t = threading.Thread(target=lambda: actual.append(s.tasks("user", {"questions": [sid, other]})))
+            t.start()
+            import time
+            for _ in range(100):
+                if "questions" in s.commands:
+                    break
+                time.sleep(.005)
+            cmd = s.agent({})
+            self.assertEqual(cmd["op"], "questions")
+            self.assertEqual(cmd["payload"], [self.tid])
+            row = dict(id="turn", status="inProgress", questionIds=["a"])
+            s.agent(dict(key=cmd["key"], result=dict(ok=True, now=1, states={self.tid: row, other: row})))
+            t.join(1)
+            self.assertEqual(actual[0]["states"], {sid: row})
+
     def test_expired_heartbeat(self):
         self.s.seen -= 20
         self.assertFalse(self.s.online())

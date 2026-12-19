@@ -113,6 +113,10 @@ def quota():
 
 
 def tasks(auth, ids):
+    op = "tasks"
+    if isinstance(ids, dict) and set(ids) == {"questions"}:
+        op = "questions"
+        ids = ids["questions"]
     if not isinstance(ids, list) or not 1 <= len(ids) <= 16 or not all(
             isinstance(sid, str) and re.fullmatch("[a-f0-9-]{36}", sid) for sid in ids):
         return dict(ok=False)
@@ -122,11 +126,11 @@ def tasks(auth, ids):
                    if tid in titles and v["active"] and v["sid"] in ids}
         if not mapping:
             return dict(ok=True, states={})
-        if not online() or "tasks" in commands:
+        if not online() or op in commands:
             return dict(ok=False)
-        cmd = dict(op="tasks", key=uuid.uuid4().hex, event=threading.Event(),
+        cmd = dict(op=op, key=uuid.uuid4().hex, event=threading.Event(),
                    sent=False, payload=list(mapping))
-        commands["tasks"] = cmd
+        commands[op] = cmd
     try:
         if not cmd["event"].wait(12) or not cmd["result"].get("ok"):
             return dict(ok=False)
@@ -135,7 +139,7 @@ def tasks(auth, ids):
                     states={mapping[t]: v for t, v in result["states"].items() if t in mapping})
     finally:
         with lock:
-            commands.pop("tasks", None)
+            commands.pop(op, None)
 
 
 def mac(payload):
