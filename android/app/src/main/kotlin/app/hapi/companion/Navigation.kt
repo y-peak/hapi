@@ -1130,6 +1130,7 @@ private class ChatViewModelHolder(
         scope = scope,
         drafts = hubGraph.chatDrafts,
         retainedTray = hubGraph.tray(sessionId),
+        loadPeakQuota = hubGraph.session.api::peakQuota,
         scratchlist = hubGraph.scratchlistStore,
         recentSkills = hubGraph.recentSkills(sessionId),
         lifecycleForeground = hubGraph.lifecycleForeground,

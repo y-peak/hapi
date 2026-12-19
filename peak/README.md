@@ -8,6 +8,12 @@
 - server.py 只监听回环端口 3016。将 /api/peak/ 经 HTTPS 反代到该端口，Hub 位于本机 3006。服务目录存放独立的 worker.key 和 titles.json。Mac 使用同一密钥，部署在 ~/.hapi/peak，依赖 websockets 17.4。密钥、凭证和签名文件始终留在仓库外。
 - 在 peak 目录执行 python3 -B test_index.py 运行离线回归。真实恢复测试请使用独立的 CODEX_HOME 和虚构会话。
 
+## 聊天页用量
+
+安卓 0.37.3-peak.11 起，Codex 会话右上角的圆环显示当前上下文剩余 token，叠币显示账号周期剩余额度。点按分别查看明细和重置时间。账号接口仅返回额度比例，无法换算为精确 token 数。数据不可用时显示「—」。
+
+部署时将 quota.py 与 worker.py 一起安装在 Mac 上，并更新 Hub 的 server.py。手机仅在聊天页处于前台时定期请求 /api/peak/quota。Mac 按需向本机 Codex 查询，向 Hub 回传剩余百分比、周期和重置时间，省略账号标识和登录凭证。Hub 仅在内存中短暂缓存查询结果。
+
 ## 发布更新
 
 使用已有签名配置构建 Android release，传入递增的 -PpeakVersionCode 和 -PhapiVersionName。用 apksigner 验证证书与已发布版本一致。先将签名包写入 /opt/peak-hapi/releases/版本号.apk（这里的版本号是数字 versionCode），再以原子替换方式发布同目录的 latest.json。字段为 code（整数）、name、sha256（小写十六进制）、notes。客户端进入已配对主页后检查，也可手动检查。下载安装包需要有效 Hub 登录，安装前核对哈希、包名、版本号和签名，最终由 Android 确认安装。

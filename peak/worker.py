@@ -2,6 +2,7 @@
 
 import json
 from mac_workspace import workspace
+from quota import read_quota
 import sqlite3
 import time
 import subprocess
@@ -223,7 +224,9 @@ def run():
             delay = 1
             if "key" in response:
                 try:
-                    if response["op"] == "mac":
+                    if response["op"] == "quota":
+                        result = read_quota(unix_connect, local.sock)
+                    elif response["op"] == "mac":
                         rapid_until = time.monotonic() + 60
                         result = restore(payload=response["payload"])
                     elif response["op"] == "erase":

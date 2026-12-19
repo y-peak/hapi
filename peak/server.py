@@ -80,6 +80,36 @@ def call(auth, path, method="GET"):
         return response.read()
 
 
+quota_cache = None
+quota_expiry = 0.0
+
+
+def quota():
+    """Share a pending read across clients. No quota data is written to disk."""
+    global quota_cache, quota_expiry
+    with lock:
+        if not online():
+            return dict(ok=False)
+        if quota_cache and time.monotonic() < quota_expiry:
+            return quota_cache
+        cmd = commands.get("quota")
+        if cmd is None:
+            cmd = dict(op="quota", key=uuid.uuid4().hex, event=threading.Event(), sent=False)
+            commands["quota"] = cmd
+    ready = cmd["event"].wait(17)
+    with lock:
+        if commands.get("quota") is cmd:
+            commands.pop("quota")
+            result = cmd.get("result") if ready else None
+            if result and result.get("ok") and result.get("windows"):
+                quota_cache = result
+                quota_expiry = time.monotonic() + 55
+            else:
+                quota_cache = dict(ok=False)
+                quota_expiry = time.monotonic() + 8
+        return quota_cache or dict(ok=False)
+
+
 def mac(payload):
     if (not isinstance(payload, dict) or set(payload) != {"op", "root", "path", "name", "key"}
             or not all(isinstance(v, str) for v in payload.values())
@@ -211,6 +241,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET":
             manifest = release / "latest.json"
             update = json.loads(manifest.read_text()) if manifest.exists() else None
+            if path == "/api/peak/quota":
+                return self.send(quota())
             if path == "/api/peak/status":
                 ids = bindings(auth)
                 return self.send(

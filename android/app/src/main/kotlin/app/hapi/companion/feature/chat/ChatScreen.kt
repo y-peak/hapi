@@ -457,6 +457,9 @@ internal fun ChatScreen(
                             PeakTuneIcon(stringResource(R.string.chat_open_settings))
                         }
                     }
+                    if (configState.flavor == "codex") {
+                        TokenMeters(state.contextUsage, viewModel.loadPeakQuota, foreground)
+                    }
                     val inputTranslationAvailable by viewModel.inputTranslationAvailable.collectAsState()
                     SessionOverflowMenu(
                         active = state.header.active,

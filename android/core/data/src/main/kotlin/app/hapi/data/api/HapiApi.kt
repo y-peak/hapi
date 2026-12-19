@@ -201,6 +201,8 @@ class HapiApi internal constructor(
 
     suspend fun peakStatus(): String = requestText("GET", url("api", "peak", "status").build())
 
+    suspend fun peakQuota(): String = requestText("GET", url("api", "peak", "quota").build(), tier = CallTimeoutTier.ARCHIVE)
+
     suspend fun peakAction(action: String, id: String, token: String = ""): String {
         require(action in listOf("restore", "remove", "release", "erase-request", "erase"))
         val body = if (action == "erase") {

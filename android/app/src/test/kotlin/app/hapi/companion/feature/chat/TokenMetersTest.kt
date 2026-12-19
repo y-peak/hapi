@@ -1,0 +1,55 @@
+package app.hapi.companion.feature.chat
+
+import android.app.Application
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import app.hapi.companion.ui.theme.HapiTheme
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "zh-rCN-w378dp-h820dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TokenMetersTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun data(now: Long) = """{"ok":true,"fetched":$now,"windows":[
+        {"minutes":300,"remaining":84,"reset":${now + 1000}},
+        {"minutes":10080,"remaining":12,"reset":${now + 2000}}]}"""
+
+    @Test fun handlesMultipleWindowsAndExpiry() {
+        val limits = quotaWindows(data(1000), 1000)
+        assertEquals("每周额度", limits.first().label)
+        assertEquals("5 小时额度", limits.last().label)
+        assertTrue(quotaWindows(data(1000), 1200).isEmpty())
+        assertTrue(quotaWindows("""{"ok":true,"fetched":99,"windows":[{"remaining":56,"reset":97}]}""", 100).isEmpty())
+    }
+
+    @Test fun showsRemainingNotTotalAndSeparateQuota() {
+        val usage = ContextUsage.indicator(226315.0, 258400.0)
+        compose.setContent {
+            HapiTheme { TokenMeters(usage, { data(System.currentTimeMillis() / 1000) }, true) }
+        }
+        compose.onNodeWithText("32k").assertIsDisplayed()
+        compose.onNodeWithText("12%").assertIsDisplayed().performClick()
+        compose.onNodeWithText("每周额度").assertIsDisplayed()
+        compose.onNodeWithText("5 小时额度").assertIsDisplayed()
+    }
+
+    @Test fun exactTokenReadout() {
+        val usage = ContextUsage.indicator(226315.0, 258400.0)
+        assertEquals(32085L, usage.freeTokens())
+        assertEquals(0L, ContextUsage.indicator(300000.0, 258400.0).freeTokens())
+        assertEquals(null, ContextUsage.indicator(120.0, null).freeTokens())
+        compose.setContent { HapiTheme { TokenMeters(usage, null, true) } }
+        compose.onNodeWithText("32k").performClick()
+        compose.onNodeWithText("剩余 32,085 tokens").assertIsDisplayed()
+        compose.onNodeWithText("已用 226,315  /  总量 258,400").assertIsDisplayed()
+    }
+}

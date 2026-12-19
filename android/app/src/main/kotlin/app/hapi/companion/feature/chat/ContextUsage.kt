@@ -30,6 +30,9 @@ data class ContextUsageIndicator(
     val remainingPercent: Int?,
     /** Color band for the indicator; stays NORMAL while the window is unknown. */
     val warning: ContextUsageWarning = ContextUsageWarning.NORMAL,
+    val usedTokens: Long? = null,
+    val windowTokens: Long? = null,
+    val estimated: Boolean = false,
 )
 
 /** Full context readout, including the pieces only detail surfaces use. */
@@ -170,14 +173,14 @@ object ContextUsage {
         sessionModel: String?,
         flavor: String?,
     ): ContextUsageIndicator? {
-        if (usage == null) return null
+        if (usage == null || !usage.contextSize.isFinite() || usage.contextSize < 0) return null
         val window = usage.contextWindow
             ?: contextBudgetTokens(usage.model ?: sessionModel, flavor)
         return indicator(
             contextSize = usage.contextSize,
             maxContextSize = window,
             contextCacheRead = usage.cacheRead,
-        )
+        ).copy(estimated = usage.contextWindow == null && window != null)
     }
 
     /** Indicator state from raw numbers; an unknown window keeps the readout size-only. */
@@ -194,13 +197,15 @@ object ContextUsage {
             usedPercent = readout.usedPercent,
             remainingPercent = readout.remainingPercent,
             warning = window?.let { warning(contextSize, it) } ?: ContextUsageWarning.NORMAL,
+            usedTokens = contextSize.toLong(),
+            windowTokens = window?.toLong(),
         )
     }
 
     /** A window counts as known when present, numeric and non-zero. */
     private fun Double?.isKnownWindow(): Boolean {
         val value = this ?: return false
-        return !value.isNaN() && value != 0.0
+        return value.isFinite() && value > 0.0
     }
 
     private fun usableWindow(windowTokens: Double): Double = max(1.0, windowTokens - HEADROOM_TOKENS)

@@ -571,6 +571,7 @@ class ChatViewModel(
     val globalConnectionNotice: StateFlow<GlobalConnectionNotice?> = MutableStateFlow(null),
     /** Exponential backoff ladder for cold-open load failure retries. */
     retainedTray: ComposerAttachments? = null,
+    val loadPeakQuota: (suspend () -> String)? = null,
     private val coldOpenRetryDelaysMs: List<Long> = DEFAULT_COLD_OPEN_RETRY_DELAYS_MS,
 ) {
     // The holder's scope is a Default worker scope, NOT the coordinator's
