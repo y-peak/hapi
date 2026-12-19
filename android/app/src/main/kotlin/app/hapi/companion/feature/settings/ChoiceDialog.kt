@@ -66,6 +66,7 @@ data class ChoiceSwatch(
     val endColor: Color,
     val outline: Boolean = false,
     val accentColor: Color? = null,
+    val landscape: Boolean = false,
 )
 
 /** Fixed light preview: the light theme's canvas. */
@@ -81,6 +82,7 @@ private val DARK_PREVIEW = Color(0xFF1C1B1F)
  * two remain distinguishable at a glance.
  */
 internal fun themeModeSwatch(mode: ThemeMode): ChoiceSwatch = when (mode) {
+    ThemeMode.NATURAL -> ChoiceSwatch(Color(0xff91d6ff), Color(0xff232c62), landscape = true)
     ThemeMode.SYSTEM -> ChoiceSwatch(startColor = LIGHT_PREVIEW, endColor = DARK_PREVIEW)
     ThemeMode.LIGHT -> ChoiceSwatch(startColor = LIGHT_PREVIEW, endColor = LIGHT_PREVIEW, outline = true)
     ThemeMode.DARK -> ChoiceSwatch(startColor = DARK_PREVIEW, endColor = DARK_PREVIEW)
@@ -212,6 +214,12 @@ private fun <T> ChoiceRow(
 @Composable
 private fun SwatchChip(swatch: ChoiceSwatch) {
     val shape = RoundedCornerShape(6.dp)
+    if (swatch.landscape) {
+        app.hapi.companion.ui.components.PeakLandscape(
+            Modifier.size(width = 36.dp, height = 20.dp).clip(shape), compact = true,
+        )
+        return
+    }
     Box(
         modifier = Modifier
             .size(width = 36.dp, height = 20.dp)

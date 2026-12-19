@@ -20,7 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import app.hapi.companion.ui.theme.hapi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -776,7 +776,7 @@ private fun AttachedJobLine(job: AttachedJob) {
         }
     }
     val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
+    val dark = MaterialTheme.hapi.isDark
     val color = when {
         job.isStale(now) -> if (dark) Color(0xFFE3B341) else Color(0xFF9A6700)
         dark -> PRESENCE_GREEN
@@ -975,7 +975,7 @@ private fun OfflineNotice(lastRefreshedAt: Long?, onRetry: () -> Unit) {
             value = System.currentTimeMillis()
         }
     }
-    val attention = if (isSystemInDarkTheme()) Color(0xFFD29922) else Color(0xFF9A6700)
+    val attention = if (MaterialTheme.hapi.isDark) Color(0xFFD29922) else Color(0xFF9A6700)
     Row(
         modifier = Modifier
             .fillMaxWidth()

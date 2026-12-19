@@ -1,6 +1,11 @@
 package app.hapi.companion.feature.home
 
 import app.hapi.companion.ui.components.PeakLandscape
+import app.hapi.companion.ui.components.titleSky
+import app.hapi.companion.ui.theme.LocalDaylight
+import app.hapi.companion.ui.theme.LocalNightAmount
+import app.hapi.companion.ui.theme.readableOn
+import app.hapi.companion.ui.theme.sky
 import app.hapi.companion.ui.theme.TintTile
 import app.hapi.companion.ui.theme.Wash
 import androidx.compose.foundation.combinedClickable
@@ -39,8 +44,9 @@ import app.hapi.companion.R
 
 @Composable
 internal fun PeakHeader(status: String, online: Boolean, updateLabel: String?, update: () -> Unit) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < .45f
-    val ink = if (dark) Color.White else Color(0xFF23355A)
+    val backdrop = LocalDaylight.current.sky().titleSky(LocalNightAmount.current)
+    val dark = backdrop.luminance() < .179f
+    val ink = (if (dark) Color.White else Color(0xFF23355A)).readableOn(backdrop)
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(23.dp))) {
         PeakLandscape(Modifier.matchParentSize(), reserveEnd = updateLabel != null)
         Row(Modifier.fillMaxWidth().padding(start=18.dp,end=12.dp,top=18.dp,bottom=18.dp),
@@ -49,7 +55,7 @@ internal fun PeakHeader(status: String, online: Boolean, updateLabel: String?, u
                 Text("Peak Remote",color=ink,fontWeight=FontWeight.Bold, fontSize=19.sp)
                 Row(Modifier.padding(top=4.dp),verticalAlignment=Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).background(if(online) Color(0xFF20BF91) else Color(0xFFF59054),CircleShape))
-                    Text(status,Modifier.padding(start=7.dp),color=ink.copy(alpha=.84f),style=MaterialTheme.typography.labelMedium)
+                    Text(status,Modifier.padding(start=7.dp),color=ink,style=MaterialTheme.typography.labelMedium)
                 }
             }
             if (updateLabel != null) TextButton(onClick=update,colors=ButtonDefaults.textButtonColors(containerColor=if (dark) Color(0xCC252841) else Color(0xE6FFFFFF),contentColor=ink)) {

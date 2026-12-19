@@ -147,6 +147,7 @@
 
     <string name="settings_section_appearance">外观</string>
     <string name="settings_theme">主题</string>
+    <string name="settings_theme_natural">自然昼夜</string>
     <string name="settings_theme_system">跟随系统</string>
     <string name="settings_theme_light">浅色</string>
     <string name="settings_theme_dark">深色</string>

@@ -68,4 +68,31 @@ class DaylightTest {
             }
         }
     }
+
+    @Test fun naturalThemeMaintainsContrastForEveryMinute() {
+        val day = peakScheme(lightColorScheme(), false, false)
+        val night = peakScheme(darkColorScheme(), true, false)
+        var previous = Daylight(0f, .5f).light
+        for (minute in 1..1440) {
+            val time = Daylight((minute % 1440) / 60f, .5f)
+            val sky = time.sky()
+            val colors = naturalSurfaces(
+                night.inDaylight(sky, true, false, false),
+                day.inDaylight(sky, false, false, false),
+                time.light,
+            )
+            assertTrue("abrupt change at $minute", abs(previous - time.light) < .025f)
+            previous = time.light
+            fun check(ink: Color, bg: Color) {
+                val a = ink.luminance() + .05f
+                val b = bg.luminance() + .05f
+                assertTrue("contrast at $minute: $ink on $bg", maxOf(a,b) / minOf(a,b) >= 4.5f)
+            }
+            check(colors.onBackground, colors.background)
+            check(colors.onSurface, colors.surface)
+            check(colors.onSurfaceVariant, colors.surfaceVariant)
+            check(colors.primary, colors.surface)
+            check(colors.onPrimary, colors.primary)
+        }
+    }
 }

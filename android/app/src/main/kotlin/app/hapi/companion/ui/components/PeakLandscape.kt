@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -19,12 +18,13 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.hapi.companion.ui.theme.LocalDaylight
+import app.hapi.companion.ui.theme.LocalNightAmount
+import app.hapi.companion.ui.theme.Sky
 import app.hapi.companion.ui.theme.ramp
 import app.hapi.companion.ui.theme.sky
 import kotlin.math.PI
@@ -32,6 +32,12 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+
+internal fun Sky.titleSky(shade: Float) = lerp(
+    lerp(Color(0xfff4f7ff), edge, .23f),
+    lerp(Color(0xff15203a), near, .29f),
+    shade,
+)
 
 /** Shared by the session banner, launch animation and workspace mark. */
 @Composable
@@ -41,7 +47,7 @@ internal fun PeakLandscape(
     reserveEnd: Boolean = false,
     sunrise: () -> Float = { 1f },
 ) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < .45f
+    val shade = LocalNightAmount.current
     val time = LocalDaylight.current
     val sky = remember(time) { time.sky() }
     val pulse = remember { Animatable(0f) }
@@ -62,8 +68,8 @@ internal fun PeakLandscape(
         val h = size.height
         val rise = sunrise()
         val night = time.stars
-        val top = if (dark) lerp(sky.top, Color(0xff0e1a39), .43f) else sky.top
-        val edge = if (dark) lerp(sky.edge, sky.near, .32f) else sky.edge
+        val top = lerp(sky.top, Color(0xff0e1a39), .43f * shade)
+        val edge = lerp(sky.edge, sky.near, .32f * shade)
         drawRect(Brush.verticalGradient(listOf(top, edge), endY = h * .68f))
 
         // The two arcs overlap just below the horizon during twilight.
@@ -131,9 +137,9 @@ internal fun PeakLandscape(
             }
             drawPath(path, color)
         }
-        val far = if (dark) lerp(sky.far, sky.near, .31f) else sky.far
-        val near = if (dark) lerp(sky.near, Color(0xff0d1833), .36f) else sky.near
-        val face = lerp(sky.face, far, if (dark) .36f else .1f)
+        val far = lerp(sky.far, sky.near, .31f * shade)
+        val near = lerp(sky.near, Color(0xff0d1833), .36f * shade)
+        val face = lerp(sky.face, far, .1f + .26f * shade)
         layer(lerp(far, edge, .43f), .29f,.74f, .47f,.46f, .54f,.55f, .63f,.41f,
             .77f,.66f, .94f,.40f, 1f,.48f, 1f,1f, .29f,1f)
         layer(far, .35f,.78f, .53f,.405f, .61f,.59f, .65f,.56f, .75f,.345f,
@@ -152,8 +158,7 @@ internal fun PeakLandscape(
             .42f,1f, 1f,1f)
         layer(lerp(near, far, .28f), 0f,.75f, .39f,.735f, .56f,.926f, .71f,1f, 0f,1f)
         if (!compact) {
-            val veil = if (dark) lerp(Color(0xff15203a), sky.near, .29f)
-                else lerp(Color(0xfff4f7ff), sky.edge, .23f)
+            val veil = sky.titleSky(shade)
             drawRect(Brush.linearGradient(
                 0f to veil, .55f to veil.copy(alpha = .93f), .75f to veil.copy(alpha = .68f),
                 .92f to veil.copy(alpha = .13f), 1f to veil.copy(alpha = 0f),

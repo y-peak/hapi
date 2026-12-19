@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowCompat
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,6 +34,7 @@ import app.hapi.companion.ui.markdown.CodeWrapState
 import app.hapi.companion.ui.markdown.LocalCodeWrap
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.LocalDaylight
+import app.hapi.companion.ui.theme.isNight
 import app.hapi.companion.ui.theme.rememberDaylight
 import app.hapi.protocol.pairing.BindLink
 import kotlinx.coroutines.flow.collectLatest
@@ -103,17 +106,25 @@ class MainActivity : AppCompatActivity() {
         app.firstWindow = false
         setContent {
             CompositionLocalProvider(LocalDaylight provides rememberDaylight()) {
-                // Follow-system default renders for the first frames while the
-                // DataStore read completes; the persisted choice then applies.
+                // Local time is available even before the first DataStore emission.
                 val theme by appGraph.themePrefs.settings.collectAsState(initial = ThemeSettings())
                 val codeWrap by appGraph.codeWrapPrefs.wrap.collectAsState(initial = false)
                 val scope = rememberCoroutineScope()
+                val natural = theme.mode == ThemeMode.NATURAL
+                val dark = when (theme.mode) {
+                    ThemeMode.NATURAL -> LocalDaylight.current.isNight
+                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.DARK, ThemeMode.OLED -> true
+                }
+                SideEffect {
+                    val bars = WindowCompat.getInsetsController(window, window.decorView)
+                    bars.isAppearanceLightStatusBars = !dark
+                    bars.isAppearanceLightNavigationBars = !dark
+                }
                 HapiTheme(
-                    darkTheme = when (theme.mode) {
-                        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                        ThemeMode.LIGHT -> false
-                        ThemeMode.DARK, ThemeMode.OLED -> true
-                    },
+                    darkTheme = dark,
+                    natural = natural,
                     dynamicColor = theme.dynamicColor,
                     oled = theme.mode == ThemeMode.OLED,
                     preset = theme.preset,

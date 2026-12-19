@@ -140,6 +140,7 @@
 
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_theme">Theme</string>
+    <string name="settings_theme_natural">Natural day &amp; night</string>
     <string name="settings_theme_system">Follow system</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>

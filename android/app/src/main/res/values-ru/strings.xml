@@ -140,6 +140,7 @@
 
     <string name="settings_section_appearance">Оформление</string>
     <string name="settings_theme">Тема</string>
+    <string name="settings_theme_natural">День и ночь</string>
     <string name="settings_theme_system">Как в системе</string>
     <string name="settings_theme_light">Светлая</string>
     <string name="settings_theme_dark">Тёмная</string>

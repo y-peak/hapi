@@ -147,6 +147,7 @@
 
     <string name="settings_section_appearance">外観</string>
     <string name="settings_theme">テーマ</string>
+    <string name="settings_theme_natural">自然な昼と夜</string>
     <string name="settings_theme_system">システムに合わせる</string>
     <string name="settings_theme_light">ライト</string>
     <string name="settings_theme_dark">ダーク</string>

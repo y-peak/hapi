@@ -199,8 +199,52 @@ fun HapiTheme(
     oled: Boolean = false,
     preset: ColorThemePreset = ColorThemePreset.DEFAULT,
     typography: Typography = HapiTypography.scale,
+    natural: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    val clock = LocalDaylight.current
+    val sky = clock.sky()
+    val useCycle = natural && !oled
+    val dark = if (useCycle) clock.isNight else darkTheme
+    val active = themePalette(dark, dynamicColor, oled, preset, sky)
+    val shell: ColorScheme
+    val chat: ColorScheme
+    if (useCycle) {
+        val other = themePalette(!dark, dynamicColor, false, preset, sky)
+        val night = if (dark) active else other
+        val day = if (dark) other else active
+        shell = naturalSurfaces(night.shell, day.shell, clock.light)
+        chat = naturalSurfaces(night.chat, day.chat, clock.light)
+    } else {
+        shell = active.shell
+        chat = active.chat
+    }
+    CompositionLocalProvider(
+        LocalChatScheme provides chat,
+        LocalNightAmount provides if (useCycle) 1f - clock.light else if (dark) 1f else 0f,
+        LocalHapiExtendedColors provides active.extended,
+        LocalThemeSchemeSource provides active.source,
+    ) {
+        MaterialTheme(
+            colorScheme = shell,
+            shapes = peakShapes,
+            typography = typography,
+            content = content,
+        )
+    }
+}
+
+private data class ThemePalette(
+    val source: ThemeSchemeSource,
+    val shell: ColorScheme,
+    val chat: ColorScheme,
+    val extended: HapiExtendedColors,
+)
+
+@Composable
+private fun themePalette(
+    darkTheme: Boolean, dynamicColor: Boolean, oled: Boolean, preset: ColorThemePreset, sky: Sky,
+): ThemePalette {
     val schemeSource = resolveThemeSchemeSource(
         preset = preset,
         darkTheme = darkTheme,
@@ -238,20 +282,15 @@ fun HapiTheme(
 
     val shell = if (oled || presetPalette != null) colorScheme else
         peakScheme(colorScheme, darkTheme, schemeSource is ThemeSchemeSource.Dynamic)
-    CompositionLocalProvider(
-        LocalChatScheme provides colorScheme,
-        LocalHapiExtendedColors provides extendedColors,
-        LocalThemeSchemeSource provides schemeSource,
-    ) {
-        MaterialTheme(
-            colorScheme = shell.inDaylight(LocalDaylight.current.sky(), darkTheme, oled, presetPalette != null),
-            shapes = peakShapes,
-            typography = typography,
-            content = content,
-        )
-    }
+    return ThemePalette(
+        schemeSource,
+        shell.inDaylight(sky, darkTheme, oled, presetPalette != null),
+        if (schemeSource is ThemeSchemeSource.Dynamic) colorScheme.withNeutralSurfaces(darkTheme) else colorScheme,
+        extendedColors,
+    )
 }
 
+internal val LocalNightAmount = androidx.compose.runtime.compositionLocalOf { 0f }
 private val LocalChatScheme = staticCompositionLocalOf<ColorScheme?> { null }
 internal val LocalThemeSchemeSource = staticCompositionLocalOf<ThemeSchemeSource> { ThemeSchemeSource.StaticLight }
 
@@ -263,10 +302,9 @@ internal val LocalThemeSchemeSource = staticCompositionLocalOf<ThemeSchemeSource
  */
 @Composable
 fun NeutralChatSurfaces(content: @Composable () -> Unit) {
-    val source = LocalThemeSchemeSource.current
     val base = LocalChatScheme.current ?: MaterialTheme.colorScheme
     MaterialTheme(
-        colorScheme = if (source is ThemeSchemeSource.Dynamic) base.withNeutralSurfaces(source.dark) else base,
+        colorScheme = base,
         typography = MaterialTheme.typography,
         shapes = androidx.compose.material3.Shapes(),
         content = content,

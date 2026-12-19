@@ -754,6 +754,7 @@ private fun dictationLanguageValue(code: String?): String =
     findDictationLanguage(code)?.label ?: stringResource(R.string.settings_dictation_language_auto)
 
 private fun themeModeLabelRes(mode: ThemeMode): Int = when (mode) {
+    ThemeMode.NATURAL -> R.string.settings_theme_natural
     ThemeMode.SYSTEM -> R.string.settings_theme_system
     ThemeMode.LIGHT -> R.string.settings_theme_light
     ThemeMode.DARK -> R.string.settings_theme_dark

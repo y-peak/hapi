@@ -37,7 +37,7 @@ class ThemePrefsTest {
         val firstScope = newScope()
         try {
             val prefs = ThemePrefs(PreferenceDataStoreFactory.create(scope = firstScope) { file })
-            assertEquals(ThemeSettings(ThemeMode.SYSTEM, dynamicColor = true), prefs.settings.first())
+            assertEquals(ThemeSettings(ThemeMode.NATURAL, dynamicColor = true), prefs.settings.first())
 
             prefs.setMode(ThemeMode.OLED)
             prefs.setDynamicColor(false)

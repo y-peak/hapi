@@ -19,25 +19,26 @@ import kotlinx.coroutines.flow.map
  * dynamic color at the [app.hapi.companion.ui.theme.HapiTheme] call site.
  */
 enum class ThemeMode(val storageKey: String) {
+    NATURAL("natural"),
     SYSTEM("system"),
     LIGHT("light"),
     DARK("dark"),
     OLED("oled");
 
     companion object {
-        /** Unknown/corrupt stored values degrade to [SYSTEM]. */
+        /** Unset means local daylight. Preserve explicit choices, including [SYSTEM]. */
         fun fromStorageKey(raw: String?): ThemeMode =
-            entries.firstOrNull { it.storageKey == raw } ?: SYSTEM
+            if (raw == null) NATURAL else entries.firstOrNull { it.storageKey == raw } ?: SYSTEM
     }
 }
 
 /**
- * The persisted appearance choice, defaults = follow system + Material You.
+ * The persisted appearance choice, defaults = local daylight + Material You.
  * [preset] is the web-parity color theme; the default keeps the built-in
  * schemes in charge.
  */
 data class ThemeSettings(
-    val mode: ThemeMode = ThemeMode.SYSTEM,
+    val mode: ThemeMode = ThemeMode.NATURAL,
     /** Material You wallpaper color (effective only on API 31+, non-OLED, no preset). */
     val dynamicColor: Boolean = true,
     val preset: ColorThemePreset = ColorThemePreset.DEFAULT,
