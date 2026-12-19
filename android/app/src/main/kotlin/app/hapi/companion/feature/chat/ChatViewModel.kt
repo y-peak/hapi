@@ -189,6 +189,27 @@ enum class PermissionRowOverride {
     /** The hub said the request is no longer pending (404/409) — benign. */
     AlreadyHandled,
 }
+/** The reducer omits a pending request older than the loaded window.
+ * Present it once using the same tool schema and ID, without fetching pages
+ * or writing a synthetic message into history. Loaded cards always win. */
+internal fun includeEarlierRequests(
+    blocks: List<ChatBlock>,
+    agent: AgentState?,
+    oldestMessage: Long?,
+): List<ChatBlock> {
+    if (oldestMessage == null || agent == null) return blocks
+    val earlier = agent.requests.orEmpty().filter { (id, request) ->
+        val created = request.createdAt
+        created != null && created < oldestMessage && agent.completedRequests?.containsKey(id) != true
+    }
+    if (earlier.isEmpty()) return blocks
+    val seen = blocks.mapTo(mutableSetOf()) { it.id }
+    val cards = reduceChatBlocks(emptyList(), AgentState(requests = earlier)).blocks
+        .filterIsInstance<ToolCallBlock>()
+        .filter { it.tool.permission?.status == "pending" && seen.add(it.id) }
+    return if (cards.isEmpty()) blocks else cards + blocks
+}
+
 /** What [ChatScreen] renders. */
 data class ChatUiState(
     val sessionId: String,
@@ -3721,8 +3742,10 @@ class ChatViewModel(
         // renders; user blocks survive projection untouched, so every
         // entry's target block keeps its row and position in the list.
         val outlineItems = buildConversationOutline(reduced.blocks)
+        val transcript = if (agentState?.requests.isNullOrEmpty()) reduced.blocks else
+            includeEarlierRequests(reduced.blocks, agentState, normalized.minOfOrNull { it.createdAt })
         val visibleBlocks = buildVisibleChatBlocks(
-            filterEmptyReasoning(reduced.blocks),
+            filterEmptyReasoning(transcript),
             ToolGroupingOptions(hasMoreMessages = window.hasMore, previousGroups = previousGroups),
         )
         previousGroups = visibleBlocks.filterIsInstance<ToolGroupBlock>()

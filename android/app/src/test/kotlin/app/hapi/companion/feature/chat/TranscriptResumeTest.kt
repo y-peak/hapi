@@ -19,6 +19,9 @@ import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.ChatToolCall
 import app.hapi.protocol.chat.ToolCallBlock
 import app.hapi.protocol.chat.ToolPermission
+import app.hapi.protocol.wire.AgentState
+import app.hapi.protocol.wire.AgentStateRequest
+import app.hapi.protocol.wire.AgentStateCompletedRequest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -50,6 +53,21 @@ class TranscriptResumeTest {
         tool = ChatToolCall(id, name, "pending", null, 10, description = null,
             permission = ToolPermission(id, "pending", presence = emptySet())),
     )
+
+    @Test fun requestOlderThanLoadedHistoryAppearsOnlyOnceAndOnlyWhileLive() {
+        val agent = AgentState(requests = mapOf("request" to AgentStateRequest(
+            tool = "request_user_input", createdAt = 1, toolCallId = "call")))
+        val history = messages(5).drop(2)
+        val visible = includeEarlierRequests(history, agent, 2)
+        assertEquals(4, visible.size)
+        assertEquals("request", (visible.first() as ToolCallBlock).tool.permission?.id)
+        assertEquals("call", visible.first().id)
+        assertEquals(visible, includeEarlierRequests(visible, agent, 2))
+        val done = agent.copy(completedRequests = mapOf("request" to
+            AgentStateCompletedRequest(tool = "request_user_input", status = "approved")))
+        assertEquals(history, includeEarlierRequests(history, done, 2))
+        assertEquals(history, includeEarlierRequests(history, null, 2))
+    }
 
     @Test fun pendingQuestionWinsOverApprovalAndIgnoresStaleCards() {
         val state = initial(emptyList()).copy(
