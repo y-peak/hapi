@@ -13,12 +13,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -82,18 +83,25 @@ private fun SweepProgress(fraction: Float, verifying: Boolean) {
     val semantics = if (verifying) Modifier.progressSemantics() else Modifier.progressSemantics(fraction)
     Canvas(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).then(semantics)) {
         drawRect(Color.White.copy(alpha = .14f))
-        val end = size.width * fraction
-        if (end <= 0f) return@Canvas
-        val radius = size.height / 2
-        val light = end * phase
-        val span = maxOf(end * .22f, 12.dp.toPx())
-        clipRect(right = end) {
-            drawRoundRect(track, size = Size(end, size.height),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius))
-            drawRect(Brush.horizontalGradient(
-                listOf(Color.Transparent, Color.White.copy(alpha = .35f), Color.White, Color.White.copy(alpha = .35f), Color.Transparent),
-                startX = light - span, endX = light + span,
-            ))
-        }
+        drawSweep(fraction, phase, track)
     }
+}
+
+internal fun DrawScope.drawSweep(fraction: Float, phase: Float, track: Brush) {
+    val end = size.width * fraction.coerceIn(0f, 1f)
+    if (end <= 0f || size.height <= 0f) return
+    val fill = Size(end, size.height)
+    val corners = CornerRadius(fill.minDimension / 2f)
+    val light = end * phase
+    val span = maxOf(end * .22f, 12.dp.toPx())
+    // Draw identical capsule geometry. A rectangular clip only constrains
+    // the width and leaves a square white cap over the unfilled track.
+    drawRoundRect(track, size = fill, cornerRadius = corners)
+    val edge = Color.White.copy(alpha = 0f)
+    val halo = Color.White.copy(alpha = .35f)
+    val shine = Brush.horizontalGradient(
+        listOf(edge, halo, Color.White, halo, edge),
+        startX = light - span, endX = light + span,
+    )
+    drawRoundRect(shine, size = fill, cornerRadius = corners)
 }
