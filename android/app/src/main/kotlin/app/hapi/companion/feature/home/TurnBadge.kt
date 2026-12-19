@@ -23,7 +23,6 @@ import kotlin.math.sin
 internal enum class TurnBadge(val label: String, val wash: Wash?) {
     Running("进行中", Wash.Sky),
     New("已完成", Wash.Mint),
-    Seen("已查看", null),
     Waiting("待回复", Wash.Iris),
     Failed("未完成", Wash.Rose),
     Stopped("已停止", null),
@@ -41,7 +40,6 @@ internal fun SessionRowUi.turnBadge(outcome: String? = null): TurnBadge? {
         outcome == "failed" || (error != null && !error.recovered && error.acknowledgedAt == null) -> TurnBadge.Failed
         !summary.hasConversationContent && (summary.contentRevision ?: 0) == 0L -> null
         unread -> TurnBadge.New
-        summary.contentRevision != null -> TurnBadge.Seen
         else -> null
     }
 }
@@ -61,18 +59,11 @@ internal fun TurnLabel(badge: TurnBadge) {
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         Canvas(Modifier.size(14.dp)) {
             val u = size.width / 14f
-            fun line(x: Float, y: Float, a: Float, b: Float) =
-                drawLine(ink, Offset(x*u, y*u), Offset(a*u, b*u), 1.5f*u, StrokeCap.Round)
             when (badge) {
                 TurnBadge.Running -> repeat(3) { i ->
                     val h = 3.7f + 1.9f * sin(phase!!.value - i * 1.4f)
                     val x = (3f + i * 4f) * u
                     drawLine(ink, Offset(x, (7f-h)*u), Offset(x, (7f+h)*u), 2.2f*u, StrokeCap.Round)
-                }
-                TurnBadge.Seen -> {
-                    line(1f, 7.5f, 4f, 10.5f)
-                    line(4f, 10.5f, 10f, 4f)
-                    line(7f, 10.5f, 13f, 4f)
                 }
                 TurnBadge.New -> {
                     drawCircle(ink.copy(alpha = .14f), 6.5f*u)

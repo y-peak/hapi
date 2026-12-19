@@ -19,7 +19,7 @@ class TurnBadgeTest {
 
     @Test fun newResponseAfterViewingReturnsToUnreadForOnlyThatSession() {
         assertEquals(TurnBadge.New, badge())
-        assertEquals(TurnBadge.Seen, badge(read = 7))
+        assertNull(badge(read = 7))
         assertEquals(TurnBadge.New, badge(base.copy(contentRevision = 8), read = 7))
         assertEquals(TurnBadge.New, badge(base.copy(id = "two"), read = 7))
     }

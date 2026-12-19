@@ -66,8 +66,13 @@ class RestoreFlowTest {
         assertEquals("hub", opened)
         compose.onNodeWithText("已完成").assertExists()
         compose.runOnIdle { row.value = row.value.copy(unread = false) }
-        compose.onNodeWithText("已查看").assertIsDisplayed()
+        compose.onNodeWithText("同名").assertIsDisplayed()
+        compose.onNodeWithText("已查看").assertDoesNotExist()
         compose.onNodeWithText("已完成").assertDoesNotExist()
+        compose.runOnIdle {
+            row.value = row.value.copy(summary = row.value.summary.copy(contentRevision = 8), unread = true)
+        }
+        compose.onNodeWithText("已完成").assertIsDisplayed()
     }
 
     @Test fun restoreFinishesInListAndOpensOnlyOnTap() = exercise(true)
