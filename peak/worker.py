@@ -67,14 +67,11 @@ class ActiveWriter(Exception):
     """The original desktop process still owns this thread."""
 
 
-def restore(tid, retry=False):
+def restore(tid):
     if tid not in catalogue():
         raise ValueError()
     with open(local.base / "lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if retry and (local.base / tid / "session").exists():
-            # Never recreate a copy removed on the phone during the wait.
-            return dict(ok=False, error="请重新选择恢复")
         api.bearer = api.api("auth", "POST", dict(accessToken=api.cfg["cliApiToken"]))[
             "token"
         ]
@@ -116,46 +113,62 @@ def restore(tid, retry=False):
             return dict(ok=True, sid=sid)
 
 
-def request_restore(tid, pending):
-    pending.pop(tid, None)
-    try:
-        return restore(tid)
-    except ActiveWriter:
-        if (local.base / tid / "session").exists():
-            return dict(
-                ok=False,
-                error="原桌面进程正在使用会话，请在 Mac 上完全退出并重开 ChatGPT 后重试",
-            )
-        pending[tid] = (time.monotonic() + 1800, time.monotonic() + 8)
-        return dict(
-            ok=False, error="请在 Mac 按 ⌘Q 退出并重开 ChatGPT，30 分钟内自动重试"
-        )
+def release(tid):
+    if tid not in catalogue():
+        raise ValueError()
+    with open(local.base / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        api.bearer = api.api("auth", "POST", dict(accessToken=api.cfg["cliApiToken"]))["token"]
+        binding = next((r for r in api.api("peak/status")["threads"] if r["id"] == tid), None)
+        if not binding or not binding.get("sid"):
+            return dict(ok=False, error="会话未同步")
+        path = "sessions/" + str(uuid.UUID(binding["sid"]))
+        session = api.api(path)["session"]
+        metadata = session["metadata"]
+        if metadata.get("codexSessionId") != tid or metadata.get("codexRuntime", {}).get("kind") != "attached":
+            raise ValueError()
+        if session.get("thinking") or session.get("pendingRequestsCount") or session.get("attachedJob"):
+            return dict(ok=False, error="会话仍有任务，请结束后再释放")
+        loaded = {r["threadId"] for r in local.loaded()}
+        if tid in loaded and len(loaded)>1:
+            return dict(ok=False, error="共享服务有其他会话，请用共享模式打开 ChatGPT")
+        if session["active"]:
+            api.api(path+"/archive", "POST")
+        if api.api(path)["session"]["active"]:
+            return dict(ok=False, error="正在断开，请刷新确认")
+        # The dedicated daemon retains its writer even after detach. Never recycle
+        # it under a shared desktop client or when other threads are loaded.
+        if tid in loaded and not shared_desktop():
+            with unix_connect(str(local.sock), open_timeout=3) as ws:
+                def rpc(i,method,params):
+                    ws.send(json.dumps(dict(id=i,method=method,params=params)))
+                    while True:
+                        r=json.loads(ws.recv(timeout=4))
+                        if r.get("id")==i:
+                            return r["result"]
+                rpc(1,"initialize",dict(clientInfo=dict(name="peak_release",version="1")))
+                ws.send(json.dumps(dict(method="initialized")))
+                ids=rpc(2,"thread/loaded/list",{})
+                if not ids["data"]:
+                    return dict(ok=True)
+                if ids["data"] != [tid] or ids.get("nextCursor") or rpc(3,"thread/read",dict(threadId=tid))["thread"]["status"]["type"]!="idle":
+                    return dict(ok=False,error="已断开，后台仍有任务，暂时无法释放")
+            subprocess.run(["/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex","app-server","daemon","stop"],check=True,timeout=10,stdout=subprocess.DEVNULL)
+            subprocess.run(["/bin/sh",str(here/"start.sh")],check=True,timeout=15,stdout=subprocess.DEVNULL)
+            if tid in {r["threadId"] for r in local.loaded()}:
+                return dict(ok=False,error="已断开，但桌面进程仍在使用")
+        return dict(ok=True)
 
 
-def retry_pending(pending, titles):
-    now = time.monotonic()
-    for tid, (deadline, due) in list(pending.items()):
-        if (
-            tid not in titles
-            or now >= deadline
-            or (local.base / tid / "session").exists()
-        ):
-            pending.pop(tid)
-        elif now >= due:
-            # Only a definite ownership conflict is safe to repeat.
-            pending.pop(tid)
-            try:
-                result = restore(tid, retry=True)
-                print("deferred restore", result["ok"], flush=True)
-            except ActiveWriter:
-                pending[tid] = (deadline, now + 10)
-            except Exception as e:
-                print("deferred restore", type(e).__name__, flush=True)
-            break
+def shared_desktop():
+    pidfile=here/"shared-desktop.pid"
+    if not pidfile.exists():
+        return False
+    command=subprocess.run(["ps","-p",str(int(pidfile.read_text())),"-o","comm="],capture_output=True,text=True)
+    return command.stdout.strip().endswith("/Contents/MacOS/ChatGPT")
 
 
 def run():
-    pending = {}
     previous = None
     delay = 1
     body = {}
@@ -174,7 +187,9 @@ def run():
             delay = 1
             if "key" in response:
                 try:
-                    result = request_restore(response["id"], pending)
+                    result = release(response["id"]) if response.get("op")=="release" else restore(response["id"])
+                except ActiveWriter:
+                    result = dict(ok=False, error="Mac 正在独立使用，请用桌面的「ChatGPT 共享模式」启动后再恢复")
                 except Exception as e:
                     print("restore", type(e).__name__, flush=True)
                     result = dict(
@@ -182,7 +197,6 @@ def run():
                     )
                 body = dict(key=response["key"], result=result)
                 continue
-            retry_pending(pending, titles)
             time.sleep(4)
         except Exception as e:
             print("retry", type(e).__name__, flush=True)

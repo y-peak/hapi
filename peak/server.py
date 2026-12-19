@@ -62,7 +62,7 @@ def agent(data):
                 cmd["event"].set()
             elif not cmd["sent"]:
                 cmd["sent"] = True
-                return dict(id=tid, key=cmd["key"])
+                return dict(id=tid, key=cmd["key"], op=cmd["op"])
         return dict(index=index.exists())
 
 
@@ -78,7 +78,7 @@ def action(auth, op, tid):
     with lock:
         if tid not in titles or tid in commands:
             return dict(ok=False, error="会话不存在或正在处理")
-        cmd = dict(key=uuid.uuid4().hex, event=threading.Event(), sent=False)
+        cmd = dict(op=op, key=uuid.uuid4().hex, event=threading.Event(), sent=False)
         if op == "remove":
             cmd["sent"] = True
         commands[tid] = cmd
@@ -164,7 +164,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     shutil.copyfileobj(f, self.wfile)
                 return
-        match = re.fullmatch("/api/peak/(restore|remove)/([a-f0-9-]{36})", path)
+        match = re.fullmatch("/api/peak/(restore|remove|release)/([a-f0-9-]{36})", path)
         if match and self.command == "POST":
             return self.send(action(auth, *match.groups()))
         self.send({}, 404)

@@ -91,7 +91,7 @@ internal fun FeedTabs(feed: PeakFeed, selected: FeedTab, select: (FeedTab)->Unit
 
 @Composable
 internal fun MacRow(item: MacThread, native: Boolean, online: Boolean, busy: Boolean, failed: Boolean,
-                    restore: ()->Unit, remove: ()->Unit, open: ()->Unit) {
+                    restore: ()->Unit, release: ()->Unit, remove: ()->Unit, open: ()->Unit) {
     val colors=MaterialTheme.colorScheme
     val local=item.sid.isBlank()
     Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=if(native) 0.dp else 6.dp)) {
@@ -107,6 +107,7 @@ internal fun MacRow(item: MacThread, native: Boolean, online: Boolean, busy: Boo
                 Modifier.weight(1f),style=MaterialTheme.typography.labelMedium,
                 color=if(item.active) accent() else colors.onSurfaceVariant)
             if(!local) {
+                if (item.active) TextButton(enabled=online && !busy,onClick=release) { Text("释放") }
                 TextButton(enabled=!busy && !failed,onClick=remove) { Text("移除同步",color=colors.onSurfaceVariant) }
                 if(!native) TextButton(enabled=!busy,onClick=open) { Text("查看") }
             }

@@ -198,7 +198,7 @@ class HapiApi internal constructor(
     suspend fun peakStatus(): String = requestText("GET", url("api", "peak", "status").build())
 
     suspend fun peakAction(action: String, id: String): String {
-        require(action in listOf("restore", "remove"))
+        require(action in listOf("restore", "remove", "release"))
         return requestText("POST", url("api", "peak", action, id).build(), "{}".toRequestBody(JSON_MEDIA_TYPE))
     }
 

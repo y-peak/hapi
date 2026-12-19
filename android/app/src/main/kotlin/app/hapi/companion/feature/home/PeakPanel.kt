@@ -67,6 +67,7 @@ internal fun PeakPanel(
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<JSONObject?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var releasing by remember { mutableStateOf<MacThread?>(null) }
     var confirm by remember { mutableStateOf<MacThread?>(null) }
     var offer by remember { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -109,7 +110,7 @@ internal fun PeakPanel(
                 if (!result.optBoolean("ok")) notify(result.optString("error","操作失败"))
                 else if (op == "restore") {
                     open(result.getString("sid"))
-                } else notify("已移除服务器正文，Mac 原记录仍在")
+                } else if (op == "release") notify("手机已断开，历史记录已保留") else notify("已移除服务器正文，Mac 原记录仍在")
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { notify("未确认结果，请等待列表刷新后重试") }
             finally { busy = false }
@@ -143,6 +144,12 @@ internal fun PeakPanel(
         !online -> "Mac 离线，暂时没有可显示的会话"
         else -> "在 Mac 上新建 Codex 对话后，标题会显示在这里。"
     }
+    releasing?.let { row ->
+        AlertDialog(onDismissRequest={releasing=null},title={Text("释放会话？")},
+            text={Text("断开手机对这段会话的控制，保留两端历史。回到 Mac 后可点「重试」。")},
+            confirmButton={TextButton(onClick={releasing=null;action(row,"release")}) { Text("释放") }},
+            dismissButton={TextButton(onClick={releasing=null}) { Text("取消") }})
+    }
     confirm?.let { row ->
         AlertDialog(onDismissRequest={confirm=null},title={Text("移除同步？")},
             text={Text("从服务器删除「"+row.title+"」的会话正文。保留标题和 Mac 原记录，以后可以重新恢复。")},
@@ -170,6 +177,7 @@ internal fun PeakPanel(
     return HomeFeed(feed, tab, empty, { reload++ }) { item, native ->
         MacRow(item, native, online, busy, failed,
             restore = { action(item, "restore") },
+            release = { releasing = item },
             remove = { confirm = item },
             open = { open(item.sid) })
     }

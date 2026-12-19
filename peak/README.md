@@ -15,3 +15,9 @@
 ### 长会话恢复
 
 Mac 桥接优先使用 ~/.hapi/peak/cli/bun-darwin-arm64/hapi。用 v0.37.3 的单独工作树应用 peak/bridge-timeouts.patch，在仓库根目录使用 Bun 1.4.4 执行 `bun install --frozen-lockfile --ignore-scripts --filter ./cli`，进入 cli 目录执行 `bun run scripts/build-executable.ts --outdir "$HOME/.hapi/peak/cli"`。该构建只用于 attach，不包含内嵌中继等资源，保留官方 hapi。长历史回放允许 60 秒等待元数据和消息确认。客户端首次连接超时后会检查本地运行记录并复用已分配的 Hub ID，无法确认归属时停止创建新副本。
+
+### 共享启动与释放
+
+完全退出 ChatGPT 后，使用 shared-desktop.command 启动，尝试让本机客户端直接连接同一用户的 Codex Unix 套接字。仅该进程使用此配置，不开放 TCP 端口。普通启动仍然可用。由于桌面端可能跳过默认共享选项，需要用真机确认桌面功能与当前版本兼容。
+
+安卓 peak.4 的「释放」保留 Hub 消息。独立模式下只在唯一加载的线程空闲时停止并重新启动专用 daemon。共享启动器仍在运行时仅断开 HAPI 连接。其他会话有任务时不会强制停止。已移除原先的自动重试，避免用户释放后再次接管。
