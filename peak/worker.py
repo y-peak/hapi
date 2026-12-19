@@ -1,6 +1,7 @@
-"""Mac-only bridge. Never accept paths or commands from the network."""
+"""Mac-only bridge. Workspace selections are validated against local roots."""
 
 import json
+from mac_workspace import workspace
 import sqlite3
 import time
 import subprocess
@@ -68,8 +69,8 @@ class ActiveWriter(Exception):
     """The original desktop process still owns this thread."""
 
 
-def restore(tid):
-    if tid not in catalogue():
+def restore(tid=None, payload=None):
+    if payload is None and tid not in catalogue():
         raise ValueError()
     with open(local.base / "lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -98,20 +99,26 @@ def restore(tid):
                             raise ValueError(method)
                         return obj["result"]
 
-            call("initialize", dict(clientInfo=dict(name="peak_remote", version="2")))
+            call("initialize", dict(clientInfo=dict(name="peak_remote", version="2"), capabilities=dict(experimentalApi=True)))
             ws.send(json.dumps(dict(method="initialized")))
+            if payload is not None:
+                return workspace(payload, call, attach)
             if tid not in {r["threadId"] for r in local.loaded()}:
                 result = call("thread/resume", dict(threadId=tid))
                 if result["thread"]["id"] != tid:
                     raise ValueError()
-            message = local.connect(dict(threadId=tid))
-            if message.startswith("暂时"):
-                return dict(ok=False, error="连接未完成，已保留原会话，请刷新后重试")
-            sid = (local.base / tid / "session").read_text().strip()
-            s = api.api("sessions/" + sid)["session"]
-            if not s["active"] or s["metadata"]["codexSessionId"] != tid:
-                raise ValueError()
-            return dict(ok=True, sid=sid)
+            return attach(tid)
+
+
+def attach(tid):
+    message = local.connect(dict(threadId=tid))
+    if message.startswith("暂时"):
+        return dict(ok=False, error="连接未完成，已保留原会话，请刷新后重试")
+    sid = (local.base / tid / "session").read_text().strip()
+    s = api.api("sessions/" + sid)["session"]
+    if not s["active"] or s["metadata"]["codexSessionId"] != tid:
+        raise ValueError()
+    return dict(ok=True, sid=sid)
 
 
 def release(tid):
@@ -184,6 +191,7 @@ def shared_desktop():
 
 
 def run():
+    rapid_until = 0
     previous = None
     delay = 1
     body = {}
@@ -202,17 +210,23 @@ def run():
             delay = 1
             if "key" in response:
                 try:
-                    result = release(response["id"]) if response.get("op")=="release" else restore(response["id"])
+                    if response["op"] == "mac":
+                        rapid_until = time.monotonic() + 60
+                        result = restore(payload=response["payload"])
+                    elif response["op"] == "release":
+                        result = release(response["id"])
+                    else:
+                        result = restore(response["id"])
                 except ActiveWriter:
                     result = dict(ok=False, error="Mac 正在独立使用，请用桌面的「ChatGPT 共享模式」启动后再恢复")
                 except Exception as e:
-                    print("restore", type(e).__name__, flush=True)
+                    print(response["op"], type(e).__name__, flush=True)
                     result = dict(
-                        ok=False, error="恢复失败，请确认 Mac 上的 Codex 可用，再重试"
+                        ok=False, error="操作未完成，请刷新并检查 Mac 上的 Codex 共享模式"
                     )
                 body = dict(key=response["key"], result=result)
                 continue
-            time.sleep(4)
+            time.sleep(0.65 if time.monotonic() < rapid_until else 4)
         except Exception as e:
             print("retry", type(e).__name__, flush=True)
             previous = None

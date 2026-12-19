@@ -436,10 +436,10 @@ internal fun ChatScreen(
                 },
                 actions = {
                     // Two icons max (device feedback: four icons squeezed the
-                    // title out) — gear for the frequent config switches,
+                    // title out) — session controls,
                     // everything else in the overflow menu.
                     IconButton(onClick = { configSheetOpen = true }) {
-                        Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.chat_open_settings))
+                        PeakTuneIcon(stringResource(R.string.chat_open_settings))
                     }
                     val inputTranslationAvailable by viewModel.inputTranslationAvailable.collectAsState()
                     SessionOverflowMenu(
@@ -547,6 +547,9 @@ internal fun ChatScreen(
                             null
                         },
                     )
+                    if (configState.flavor == "codex") {
+                        PeakControls(configState, viewModel::loadModelOptions, viewModel::setModel, viewModel::setEffort)
+                    }
                 }
             }
         },

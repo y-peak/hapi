@@ -95,6 +95,9 @@ internal fun SessionConfigSheetContent(
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (config.flavor == "codex") {
+            Text("会话控制", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        }
         if (!config.active) {
             Notice(stringResource(R.string.chat_config_offline_note))
         } else if (config.controlledByUser) {
@@ -118,7 +121,9 @@ internal fun SessionConfigSheetContent(
         val permissionSwitchWithheld = config.flavor == "copilot" && config.controlledByUser
         if (config.permissionModes.isNotEmpty() && !permissionSwitchWithheld) {
             SectionTitle(stringResource(R.string.chat_config_permission_mode))
-            config.permissionModes.forEach { mode ->
+            if (config.flavor == "codex") {
+                PeakPermissions(config, onSetPermissionMode)
+            } else config.permissionModes.forEach { mode ->
                 OptionRow(
                     label = mode.label,
                     selected = mode.wireId == (config.permissionMode ?: "default"),
@@ -128,8 +133,8 @@ internal fun SessionConfigSheetContent(
             }
         }
 
-        val modelOptions = config.modelOptions
-        if (modelOptions != null || config.modelOptionsLoading) {
+        val modelOptions = config.modelOptions.takeUnless { config.flavor == "codex" }
+        if (modelOptions != null || (config.modelOptionsLoading && config.flavor != "codex")) {
             SectionTitle(stringResource(R.string.chat_config_model))
             if (config.modelOptionsLoading) {
                 Row(
@@ -165,7 +170,7 @@ internal fun SessionConfigSheetContent(
         }
 
         val effortOptions = config.effortOptions
-        if (effortOptions != null) {
+        if (effortOptions != null && config.flavor != "codex") {
             val reasoningFlavor = config.flavor == "codex" || config.flavor == "opencode"
             SectionTitle(
                 stringResource(
@@ -209,10 +214,10 @@ internal fun SessionConfigSheetContent(
 }
 
 /** Claude models normalize `auto`/`default` to the null Default row. */
-private fun normalizedCurrentModel(config: SessionConfigUi): String? =
+internal fun normalizedCurrentModel(config: SessionConfigUi): String? =
     if (config.flavor == "claude") ModelCatalog.normalizeClaudeModel(config.model) else config.model
 
-private fun normalizedCurrentEffort(config: SessionConfigUi): String? = when (config.flavor) {
+internal fun normalizedCurrentEffort(config: SessionConfigUi): String? = when (config.flavor) {
     "claude" -> ModelCatalog.normalizeClaudeEffort(config.effort)
     "codex", "opencode" -> SessionConfigSections.normalizeCodexReasoningEffort(config.effort)
     else -> config.effort

@@ -21,3 +21,11 @@ Mac 桥接优先使用 ~/.hapi/peak/cli/bun-darwin-arm64/hapi。用 v0.37.3 的�
 完全退出 ChatGPT 后，使用 shared-desktop.command 启动，尝试让本机客户端直接连接同一用户的 Codex Unix 套接字。仅该进程使用此配置，不开放 TCP 端口。普通启动仍然可用。由于桌面端可能跳过默认共享选项，需要用真机确认桌面功能与当前版本兼容。
 
 安卓 peak.4 的「释放」保留 Hub 消息。独立模式下只在唯一加载的线程空闲时停止并重新启动专用 daemon。共享启动器仍在运行时仅断开 HAPI 连接。其他会话有任务时不会强制停止。已移除原先的自动重试，避免用户释放后再次接管。
+
+## 手机新建共享会话
+
+将 mac_workspace.py 和 worker.py 一起安装到 Mac，重启索引进程后再升级 server.py。已配对的默认命名空间用户可以通过 /api/peak/mac 请求目录名、创建文件夹、注册原生项目和在选定位置启动会话。目录名和项目名按需经过 Hub，目录浏览不会上传文件内容。只允许从 ~/Documents/Codex 或用户主目录下的本机原生项目根开始浏览，不跟随符号链接，不列出隐藏目录、主目录下的 Library 和外接卷。这是选择工作目录的限制，具体会话的读写与执行权限仍由 Codex 控制。
+
+Android 首页点「＋」打开 Mac 工作区。选中普通对话下的子文件夹后可将其设为 Codex 项目。新建对话会先命名并等待 Codex 保存会话，再连接 HAPI，不自动发送首条消息。无需在 Mac 上启动独立 Runner。其他运行器仍使用原有表单。
+
+执行 python3 -B -m unittest test_index test_workspace 运行离线测试。

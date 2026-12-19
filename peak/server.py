@@ -22,6 +22,7 @@ titles = json.loads(index.read_text()) if index.exists() else {}
 seen = 0
 lock = threading.RLock()
 commands = {}
+recent_requests = {}
 hub = "http://127.0.0.1:3006/api/"
 release = P("/opt/peak-hapi/releases")
 
@@ -56,13 +57,16 @@ def agent(data):
                 tmp.replace(index)
                 titles = new
         seen = time.monotonic()
-        for tid, cmd in commands.items():
+        # Acknowledge the preceding job before dispatching any queued work.
+        for cmd in commands.values():
             if cmd["key"] == data.get("key"):
                 cmd["result"] = data["result"]
                 cmd["event"].set()
-            elif not cmd["sent"]:
+                break
+        for tid, cmd in commands.items():
+            if not cmd["sent"]:
                 cmd["sent"] = True
-                return dict(id=tid, key=cmd["key"], op=cmd["op"])
+                return dict(id=tid, key=cmd["key"], op=cmd["op"], payload=cmd.get("payload"))
         return dict(index=index.exists())
 
 
@@ -72,6 +76,34 @@ def call(auth, path, method="GET"):
     )
     with urllib.request.urlopen(req, timeout=7) as response:
         return response.read()
+
+
+def mac(payload):
+    if (not isinstance(payload, dict) or set(payload) != {"op", "root", "path", "name", "key"}
+            or not all(isinstance(v, str) for v in payload.values())
+            or payload["op"] not in ("list", "folder", "project", "start")
+            or not re.fullmatch("[0-9a-f-]{36}", payload["key"])):
+        return dict(ok=False, error="无效请求")
+    with lock:
+        if not online() or "mac" in commands:
+            return dict(ok=False, error="Mac 离线或正忙，请稍后重试")
+        if payload["op"] != "list":
+            now = time.monotonic()
+            for key, at in list(recent_requests.items()):
+                if now - at > 300:
+                    recent_requests.pop(key)
+            if payload["key"] in recent_requests:
+                return dict(ok=False, error="请求已提交，请刷新列表")
+            recent_requests[payload["key"]] = now
+        cmd = dict(op="mac", key=uuid.uuid4().hex, event=threading.Event(), sent=False, payload=payload)
+        commands["mac"] = cmd
+    try:
+        if cmd["event"].wait(48):
+            return cmd["result"]
+        return dict(ok=False, error="等待 Mac 超时，请先刷新确认结果")
+    finally:
+        with lock:
+            commands.pop("mac", None)
 
 
 def action(auth, op, tid):
@@ -164,6 +196,11 @@ class Handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     shutil.copyfileobj(f, self.wfile)
                 return
+        if path == "/api/peak/mac" and self.command == "POST":
+            n = int(self.headers.get("Content-Length", 0))
+            if not 0 < n <= 8192:
+                return self.send({}, 400)
+            return self.send(mac(json.loads(self.rfile.read(n))))
         match = re.fullmatch("/api/peak/(restore|remove|release)/([a-f0-9-]{36})", path)
         if match and self.command == "POST":
             return self.send(action(auth, *match.groups()))

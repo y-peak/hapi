@@ -870,6 +870,13 @@ fun HapiNavigation() {
         ) { entry ->
             val hubGraph = activeHubGraph ?: return@composable
             val machineId = entry.arguments?.getString("machineId")
+            var advanced by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+            if (machineId == null && !advanced) {
+                PeakWorkspace(hubGraph.session.api::peakMac, { navController.popBackStack() }, { advanced = true }) { sid ->
+                    navController.navigate(Routes.chat(sid)) { popUpTo(Routes.HOME); launchSingleTop = true }
+                }
+                return@composable
+            }
             val formContext = LocalContext.current
             val holder = viewModel<NewSessionViewModelHolder>(
                 key = "newSession:${hubGraph.hubUrl}",

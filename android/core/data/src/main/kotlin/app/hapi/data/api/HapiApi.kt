@@ -195,6 +195,10 @@ class HapiApi internal constructor(
 
     /** Normalized hub origin this instance talks to. */
     val hubUrl: String = baseUrl.toString().removeSuffix("/")
+    suspend fun peakMac(payload: String): String = requestText(
+        "POST", url("api", "peak", "mac").build(), payload.toRequestBody(JSON_MEDIA_TYPE), tier = CallTimeoutTier.ARCHIVE,
+    )
+
     suspend fun peakStatus(): String = requestText("GET", url("api", "peak", "status").build())
 
     suspend fun peakAction(action: String, id: String): String {
