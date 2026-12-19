@@ -22,13 +22,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +57,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -83,7 +78,6 @@ import app.hapi.companion.feature.chat.composer.DictationEvent
 import app.hapi.companion.feature.chat.composer.DictationState
 import app.hapi.companion.feature.chat.composer.QueuedMessagesBar
 import app.hapi.companion.feature.chat.share.ShareTurnDialog
-import app.hapi.companion.feature.files.FolderGlyph
 import app.hapi.companion.feature.home.GlobalConnectionNotice
 import app.hapi.companion.feature.home.OfflineBanner
 import app.hapi.companion.feature.home.ReconnectingBanner
@@ -794,175 +788,6 @@ internal fun ChatScreen(
         )
     }
 }
-
-/**
- * Top-bar ⋮ menu: navigation entries first (Files always, Scratchlist with
- * entry count when enabled), then Rename always; the input-translation toggle
- * when offered; Reopen only for inactive sessions; Delete last.
- */
-@Composable
-private fun SessionOverflowMenu(
-    active: Boolean,
-    onRename: () -> Unit,
-    onReopen: () -> Unit,
-    onDelete: () -> Unit,
-    onOpenFiles: () -> Unit = {},
-    /** Entry-count suffix on the scratchlist row. */
-    scratchlistCount: Int = 0,
-    /** null ⇒ scratchlist row hidden (feature off / tests). */
-    onOpenScratchlist: (() -> Unit)? = null,
-    /** null ⇒ terminal row hidden (inactive/unsupported session / tests). */
-    onOpenTerminal: (() -> Unit)? = null,
-    /** null ⇒ agent-terminal toggle row hidden (non-PTY/inactive session / tests). */
-    onToggleAgentTerminal: (() -> Unit)? = null,
-    /** null ⇒ outline row hidden (tests / previews). */
-    onOpenOutline: (() -> Unit)? = null,
-    /** null ⇒ hidden (no export support / tests). */
-    onExport: (() -> Unit)? = null,
-    /** null ⇒ hidden (scratchlist off or empty composer). */
-    onParkDraft: (() -> Unit)? = null,
-    /** null ⇒ hidden (hub has no translation provider and the session is off). */
-    onToggleTranslateInput: (() -> Unit)? = null,
-    translateInputEnabled: Boolean = false,
-    /** Cursor reopen gate reason (missing/checking) — disables the item. */
-    reopenDisabledReason: String? = null,
-    /** Cursor probe-unverified hint — item stays enabled with a caveat. */
-    reopenHint: String? = null,
-) {
-    var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) {
-        Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.chat_session_actions))
-    }
-    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.chat_open_files)) },
-            leadingIcon = { Icon(FolderGlyph, contentDescription = null) },
-            onClick = {
-                open = false
-                onOpenFiles()
-            },
-        )
-        if (onOpenTerminal != null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.chat_open_terminal)) },
-                leadingIcon = { Icon(painterResource(R.drawable.ic_sym_terminal), contentDescription = null) },
-                onClick = {
-                    open = false
-                    onOpenTerminal()
-                },
-            )
-        }
-        if (onToggleAgentTerminal != null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.agent_terminal_menu)) },
-                onClick = {
-                    open = false
-                    onToggleAgentTerminal()
-                },
-            )
-        }
-        if (onOpenScratchlist != null) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        if (scratchlistCount > 0) {
-                            stringResource(R.string.chat_open_scratchlist_count, scratchlistCount)
-                        } else {
-                            stringResource(R.string.chat_open_scratchlist)
-                        },
-                    )
-                },
-                onClick = {
-                    open = false
-                    onOpenScratchlist()
-                },
-            )
-        }
-        if (onOpenOutline != null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.outline_open)) },
-                onClick = {
-                    open = false
-                    onOpenOutline()
-                },
-            )
-        }
-        HorizontalDivider()
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.sessions_action_rename)) },
-            onClick = {
-                open = false
-                onRename()
-            },
-        )
-        if (onExport != null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.sessions_action_export)) },
-                onClick = {
-                    open = false
-                    onExport()
-                },
-            )
-        }
-        if (onToggleTranslateInput != null) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        stringResource(
-                            if (translateInputEnabled) {
-                                R.string.chat_translate_input_off
-                            } else {
-                                R.string.chat_translate_input_on
-                            },
-                        ),
-                    )
-                },
-                onClick = {
-                    open = false
-                    onToggleTranslateInput()
-                },
-            )
-        }
-        if (onParkDraft != null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.chat_park_draft)) },
-                onClick = {
-                    open = false
-                    onParkDraft()
-                },
-            )
-        }
-        if (!active) {
-            DropdownMenuItem(
-                text = {
-                    Column {
-                        Text(stringResource(R.string.sessions_action_reopen))
-                        (reopenDisabledReason ?: reopenHint)?.let { hint ->
-                            Text(
-                                text = hint,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
-                enabled = reopenDisabledReason == null,
-                onClick = {
-                    open = false
-                    onReopen()
-                },
-            )
-        }
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.sessions_action_delete), color = MaterialTheme.colorScheme.error) },
-            onClick = {
-                open = false
-                onDelete()
-            },
-        )
-    }
-}
-
 
 @Composable
 private fun ChatTitle(

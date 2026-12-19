@@ -5,7 +5,10 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.font.FontWeight
+import app.hapi.companion.ui.components.ActionGlyph
+import app.hapi.companion.ui.components.ActionIcon
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -59,7 +62,7 @@ import app.hapi.companion.ui.theme.hapi
  * Queued (uninvoked) sends stacked above the composer — the Compose twin of
  * `QueuedMessagesBar.tsx`, styled like iOS `QueuedMessagesBarView`: one card
  * inset from the composer, one line per message. Steer (while a turn is
- * active) or Retry (unknown delivery) and Cancel are icon actions; tapping a
+ * active) or Retry (unknown delivery) and Cancel are separate controls; tapping a
  * row edits it (cancel + prefill the composer); long-press lists every action
  * by name. Rows without a server echo yet (`id == localId`) keep their actions
  * disabled until the SSE echo lands.
@@ -81,9 +84,8 @@ fun QueuedMessagesBar(
         stringResource(R.string.chat_queued_many, rows.size)
     }
     Surface(
-        color = MaterialTheme.hapi.composerSurface,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(0.5.dp, MaterialTheme.hapi.divider),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
@@ -139,20 +141,15 @@ private fun QueuedRow(
                 )
                 .padding(start = 14.dp, end = 2.dp),
         ) {
-            Icon(
-                painterResource(R.drawable.ic_sym_subdirectory_arrow_right),
-                contentDescription = null,
-                tint = secondary,
-                modifier = Modifier.size(16.dp),
-            )
+            ActionIcon(ActionGlyph.Clock, Modifier.size(17.dp), secondary)
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 10.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = 9.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             ) {
                 Text(
                     text = row.text.ifEmpty { row.attachmentNames.joinToString(", ") },
-                    style = HapiTypography.body.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                    style = HapiTypography.body.copy(fontSize = 14.sp, lineHeight = 20.sp),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -180,16 +177,36 @@ private fun QueuedRow(
             if (row.indeterminate) {
                 QueuedIconAction(R.drawable.ic_sym_refresh, stringResource(R.string.chat_retry), row.canAct) { onRetry(row.id) }
             } else if (row.canSteer) {
-                QueuedIconAction(
-                    R.drawable.ic_sym_bolt,
-                    stringResource(R.string.chat_queued_steer),
-                    enabled = true,
-                    tint = MaterialTheme.colorScheme.primary,
-                ) { onSteer(row.id) }
+                val accent = MaterialTheme.colorScheme.primary
+                Box(
+                    Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp))
+                        .clickable(role = Role.Button) { onSteer(row.id) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        Modifier.background(accent.copy(alpha = 0.10f), CircleShape)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ActionIcon(ActionGlyph.Send, Modifier.size(15.dp), accent)
+                        Text(
+                            stringResource(R.string.chat_queued_steer),
+                            modifier = Modifier.padding(start = 3.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent,
+                        )
+                    }
+                }
             }
             QueuedIconAction(R.drawable.ic_sym_close, stringResource(R.string.chat_cancel), row.canAct) { onCancel(row.id) }
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            shape = RoundedCornerShape(18.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
             if (row.indeterminate) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.chat_retry)) },

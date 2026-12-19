@@ -3,7 +3,6 @@ package app.hapi.companion.feature.sessions
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -194,23 +193,13 @@ fun DeleteSessionDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.sessions_delete_title)) },
-        text = {
-            Text(stringResource(R.string.sessions_delete_message, sessionTitle))
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(
-                    stringResource(R.string.sessions_action_delete),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.sessions_cancel)) }
-        },
+    SessionRemovalDialog(
+        heading = stringResource(R.string.sessions_delete_title),
+        title = null,
+        description = stringResource(R.string.sessions_delete_message, sessionTitle),
+        confirmLabel = stringResource(R.string.sessions_action_delete),
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
     )
 }
 

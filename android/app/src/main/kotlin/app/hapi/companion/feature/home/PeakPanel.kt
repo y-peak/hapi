@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import app.hapi.companion.BuildConfig
+import app.hapi.companion.feature.sessions.MacRemovalDialog
 import app.hapi.data.api.HapiApi
 import java.io.File
 import java.security.MessageDigest
@@ -151,38 +152,28 @@ internal fun PeakPanel(
         !online -> "Mac 离线，暂时没有可显示的会话"
         else -> "在 Mac 上新建 Codex 对话后，标题会显示在这里。"
     }
-    confirm?.let { row ->
-        var includeMac by remember(row.id) { mutableStateOf(false) }
-        AlertDialog(onDismissRequest = { confirm = null },
-            title = { Text("删除会话？") },
-            text = {
-                Column {
-                    Text(row.title, maxLines = 2)
-                    Spacer(Modifier.height(12.dp))
-                    Text(if (row.sid.isBlank()) "这条会话只保存在 Mac 上，手机仅显示标题。"
-                        else "默认移除手机和服务器的同步副本，保留 Mac 原记录和列表标题，可点恢复。")
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Checkbox(checked = includeMac, onCheckedChange = { includeMac = it }, enabled = online)
-                        Text("同时删除 Mac 原记录", color = MaterialTheme.colorScheme.error)
-                    }
+    val pendingErase = challenge
+    (pendingErase?.first ?: confirm)?.let { row ->
+        fun dismiss() {
+            challenge = null
+            confirm = null
+        }
+        MacRemovalDialog(
+            title = row.title,
+            synced = row.sid.isNotBlank(),
+            online = online,
+            busy = busy,
+            confirmingErase = pendingErase != null,
+            onDismiss = ::dismiss,
+            onRemoveSync = { dismiss(); action(row, "remove") },
+            onRequestErase = { dismiss(); action(row, "erase-request") },
+            onErase = {
+                if (pendingErase != null) {
+                    dismiss()
+                    action(row, "erase", pendingErase.second)
                 }
             },
-            confirmButton = {
-                TextButton(enabled = !busy && (if (includeMac) online else row.sid.isNotBlank()), onClick = {
-                    confirm = null
-                    action(row, if (includeMac) "erase-request" else "remove")
-                }) { Text(if (includeMac) "下一步" else "移除同步") }
-            },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } })
-    }
-    challenge?.let { (row, token) ->
-        AlertDialog(onDismissRequest = { challenge = null }, title = { Text("永久删除 Mac 原记录？") },
-            text = { Text("「" + row.title + "」将从 Mac 和同步列表中删除，无法再点恢复。项目文件不受影响。") },
-            confirmButton = { TextButton(onClick = {
-                challenge = null
-                action(row, "erase", token)
-            }) { Text("永久删除", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { challenge = null }) { Text("取消") } })
+        )
     }
     offer?.let { update ->
         fun later() {
