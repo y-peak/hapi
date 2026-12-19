@@ -148,6 +148,11 @@ class MainActivity : AppCompatActivity() {
         if (ids.isNotEmpty()) TaskSyncService.watch(applicationContext, hub, ids)
     }
 
+    override fun onUserLeaveHint() {
+        TaskSwitchTrace.record("用户离开窗口")
+        super.onUserLeaveHint()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         TaskSwitchTrace.record(if (hasFocus) "获得焦点" else "失去焦点")

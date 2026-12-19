@@ -36,6 +36,7 @@ class HapiApp : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        ExitHistory.install(this)
         appGraph = AppGraph(this)
         appGraph.start()
         NotificationChannels.ensureCreated(this)

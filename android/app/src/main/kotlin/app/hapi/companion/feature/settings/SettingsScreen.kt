@@ -136,14 +136,27 @@ internal fun SettingsGeneralContent(
     val context = androidx.compose.ui.platform.LocalContext.current
     var trace by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
     trace?.let { lines ->
+        var history by androidx.compose.runtime.remember { mutableStateOf("") }
+        LaunchedEffect(lines) {
+            history = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                app.hapi.companion.ExitHistory.read(context.applicationContext)
+            }
+        }
+        val report = "${BuildConfig.VERSION_NAME} · $lines\n\n$history"
         AlertDialog(
             onDismissRequest = { trace = null },
             title = { Text("切换记录") },
             text = {
                 androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(lines, style = MaterialTheme.typography.bodySmall,
+                    Text(report, style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.verticalScroll(rememberScrollState()))
                 }
+            },
+            dismissButton = {
+                TextButton(enabled = history.isNotEmpty(), onClick = {
+                    val clip = android.content.ClipData.newPlainText("Peak Remote", report)
+                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
+                }) { Text("复制记录") }
             },
             confirmButton = { TextButton(onClick = { trace = null }) { Text("关闭") } },
         )
@@ -315,7 +328,7 @@ internal fun SettingsGeneralContent(
                 SettingsDivider()
                 SettingsRow(
                     label = "切换记录",
-                    value = "仅本次运行",
+                    value = "窗口与退出原因",
                     onClick = { trace = app.hapi.companion.TaskSwitchTrace.snapshot() },
                 )
                 SettingsDivider()
