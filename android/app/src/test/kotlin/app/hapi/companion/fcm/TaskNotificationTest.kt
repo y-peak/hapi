@@ -16,6 +16,27 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class TaskNotificationTest {
+    @Test fun ongoingSyncTapOpensTheAppWithoutRoutingToASession() {
+        val app = RuntimeEnvironment.getApplication()
+        NotificationChannels.ensureCreated(app)
+        val notification = PushNotifications.taskSync(app)
+        assertEquals(NotificationChannels.TASK_SYNC, notification.channelId)
+        assertTrue(notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        val tap = assertNotNull(notification.contentIntent, "Sync notification has no tap action")
+        assertTrue(tap.isActivity)
+        assertTrue(tap.isImmutable)
+        repeat(2) {
+            tap.send()
+            val launch = assertNotNull(shadowOf(app).nextStartedActivity)
+            assertEquals(MainActivity::class.java.name, launch.component?.className)
+            assertEquals(Intent.ACTION_MAIN, launch.action)
+            assertTrue(launch.hasCategory(Intent.CATEGORY_LAUNCHER))
+            assertTrue(launch.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+            assertFalse(launch.hasExtra(PushNotifications.EXTRA_SESSION_ID))
+            assertNull(launch.data)
+        }
+    }
+
     @Test fun privateSessionTargetAndSeparateSilentSyncChannel() {
         val app = RuntimeEnvironment.getApplication()
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)

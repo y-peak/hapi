@@ -5,10 +5,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import app.hapi.companion.HapiApp
-import app.hapi.companion.R
 import app.hapi.companion.di.HubGraph
 import app.hapi.companion.push.PushBinding
 import kotlinx.coroutines.CancellationException
@@ -36,10 +34,7 @@ class TaskSyncService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
-            startForeground(719, NotificationCompat.Builder(this, NotificationChannels.TASK_SYNC)
-                .setSmallIcon(R.drawable.ic_stat_hapi)
-                .setContentTitle(getString(R.string.peak_task_sync))
-                .setOngoing(true).setSilent(true).build())
+            startForeground(719, PushNotifications.taskSync(this))
         } catch (_: RuntimeException) {
             stopSelf()
             return START_NOT_STICKY

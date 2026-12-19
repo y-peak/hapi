@@ -2,6 +2,7 @@ package app.hapi.companion.fcm
 
 import android.app.Notification
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
@@ -111,6 +112,20 @@ object PushNotifications {
             .setAutoCancel(true)
         if (autoExpire) builder.setTimeoutAfter(RESULT_TIMEOUT_MS)
         notify(context, tag, builder.build())
+    }
+
+    internal fun taskSync(context: Context): Notification {
+        // The service may track multiple chats. Resume the existing singleTask
+        // activity like the launcher, without selecting a different session.
+        val launch = Intent.makeMainActivity(ComponentName(context, MainActivity::class.java))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val openApp = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE)
+        return baseBuilder(context, NotificationChannels.TASK_SYNC, sessionId = null)
+            .setContentIntent(openApp)
+            .setContentTitle(context.getString(R.string.peak_task_sync))
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
     }
 
     internal fun taskComplete(context: Context, sessionId: String) {
