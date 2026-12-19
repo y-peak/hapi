@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.chat.blocks
 
+import app.hapi.companion.feature.chat.attachments.LocalAttachmentTray
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,6 +68,17 @@ import kotlinx.serialization.json.buildJsonObject
  */
 @Composable
 fun UserTextBlockView(block: UserTextBlock, modifier: Modifier = Modifier) {
+    val vault = LocalAttachmentTray.current?.vault
+    val localId = block.localId
+    val original = block.attachments.orEmpty()
+    val cached by androidx.compose.runtime.produceState<List<ChatAttachment>>(emptyList(), localId, vault, original) {
+        value = if (localId != null && vault != null && (original.isEmpty() ||
+            original.any { it.mimeType.startsWith("image/") && it.previewUrl == null })) vault.message(localId)
+            else emptyList()
+    }
+    val displayed = if (original.isEmpty()) cached else original.map { file ->
+        if (file.previewUrl != null) file else cached.find { it.id == file.id } ?: file
+    }
     val translatedFrom = block.translatedFrom
     var showSentText by rememberSaveable(block.id) { mutableStateOf(false) }
     val visibleText = if (translatedFrom != null && !showSentText) translatedFrom else block.text
@@ -91,7 +104,7 @@ fun UserTextBlockView(block: UserTextBlock, modifier: Modifier = Modifier) {
                                 Text(stringResource(R.string.chat_view_full_message))
                             }
                         }
-                        block.attachments?.takeIf { it.isNotEmpty() }?.let { attachments ->
+                        displayed.takeIf { it.isNotEmpty() }?.let { attachments ->
                             Column(
                                 modifier = Modifier.padding(top = 8.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -149,6 +162,18 @@ fun UserTextBlockView(block: UserTextBlock, modifier: Modifier = Modifier) {
 @Composable
 private fun AttachmentView(attachment: ChatAttachment) {
     val isImage = attachment.mimeType.startsWith("image/")
+    val vault = LocalAttachmentTray.current?.vault
+    val file by androidx.compose.runtime.produceState<java.io.File?>(null, attachment.id, vault) {
+        value = if (isImage) vault?.image(attachment.id) else null
+    }
+    if (isImage && attachment.previewUrl == null && file != null) {
+        var expanded by remember { mutableStateOf(false) }
+        Box(Modifier.clickable { expanded = true }) { AttachmentChip(attachment) }
+        if (expanded) ZoomableImageViewerDialog(
+            listOf(ZoomableImage(ZoomableImageContent.Loaded(checkNotNull(file)), attachment.filename)),
+            onDismiss = { expanded = false })
+        return
+    }
     if (!isImage || attachment.previewUrl == null) {
         AttachmentChip(attachment)
         return
@@ -174,7 +199,8 @@ private fun AttachmentView(attachment: ChatAttachment) {
                 ZoomableImageViewerDialog(
                     images = listOf(
                         ZoomableImage(
-                            ZoomableImageContent.Decoded(fullImage ?: state.bitmap),
+                            file?.let { ZoomableImageContent.Loaded(it) }
+                                ?: ZoomableImageContent.Decoded(fullImage ?: state.bitmap),
                             attachment.filename,
                         ),
                     ),

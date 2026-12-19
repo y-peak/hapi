@@ -1,5 +1,7 @@
 package app.hapi.companion.di
 
+import app.hapi.companion.feature.chat.attachments.AttachmentVault
+import app.hapi.companion.feature.chat.attachments.ComposerAttachments
 import android.content.Context
 import app.hapi.companion.feature.chat.composer.ChatDrafts
 import app.hapi.companion.feature.chat.composer.DataStoreRecentSkills
@@ -354,6 +356,21 @@ class HubGraph(
         .build()
 
     /** Per-session composer drafts, keyed under this hub (process-wide DataStore). */
+    private val trayRoot = File(context.cacheDir, "peak-trays")
+    private val trays = mutableMapOf<String, ComposerAttachments>()
+    private fun vault(id: String) = AttachmentVault(trayRoot, session.hubUrl + "|" + readNamespace, id, scope)
+
+    @Synchronized fun tray(id: String) = trays.getOrPut(id) {
+        ComposerAttachments(session.api, id, scope, vault = vault(id))
+    }
+
+    @Synchronized fun clearTray(id: String) {
+        if (id.isBlank()) return
+        val tray = trays.remove(id)
+        tray?.discardAllDetached()
+        (tray?.vault ?: vault(id)).clear()
+    }
+
     val chatDrafts: ChatDrafts = DataStoreChatDrafts(context.chatDraftsDataStore, hubKey = session.hubUrl)
 
     private val skillPreferences = context.hapiDataStore

@@ -1,0 +1,130 @@
+package app.hapi.companion.feature.chat
+
+import android.app.Application
+import app.hapi.companion.feature.chat.attachments.ComposerAttachmentUi
+import app.hapi.companion.feature.chat.attachments.ComposerAttachmentStatus
+import app.hapi.companion.feature.home.MacRow
+import app.hapi.companion.feature.home.MacThread
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.unit.dp
+import app.hapi.companion.feature.chat.attachments.AttachmentPickerSheet
+import app.hapi.companion.feature.chat.composer.ChatComposer
+import app.hapi.companion.ui.theme.HapiTheme
+import app.hapi.protocol.catalog.CatalogOption
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class, qualifiers = "en-rUS-w378dp-h820dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class PeakComposerUiTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test fun previewAttachedPhoto() {
+        val bytes = java.io.ByteArrayOutputStream().also {
+            android.graphics.Bitmap.createBitmap(12, 15, android.graphics.Bitmap.Config.ARGB_8888)
+                .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        val item = ComposerAttachmentUi("one", "picture.png", "image/png", bytes.size.toLong(), bytes, ComposerAttachmentStatus.Ready)
+        compose.setContent {
+            HapiTheme {
+                ChatComposer(state = ComposerUiState("", false, false), onTextChange = { _, _, _ -> },
+                    onSend = {}, onSendSteer = {}, onAbort = {}, attachments = listOf(item))
+            }
+        }
+        compose.onNodeWithText("picture.png").performClick()
+        compose.onNodeWithContentDescription("Close").assertIsDisplayed()
+    }
+
+    @Test fun sentPreviewStillOpensAfterReenteringChat() {
+        val bytes = java.io.ByteArrayOutputStream().also {
+            android.graphics.Bitmap.createBitmap(48, 48, android.graphics.Bitmap.Config.ARGB_8888)
+                .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }.toByteArray()
+        val image = app.hapi.protocol.chat.ChatAttachment(
+            "p", "sent.png", "image/png", bytes.size.toDouble(), "/uploads/sent.png",
+            "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(bytes))
+        val visible = androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent {
+            HapiTheme {
+                if (visible.value) app.hapi.companion.feature.chat.blocks.UserTextBlockView(
+                    app.hapi.protocol.chat.UserTextBlock("1", "local", 0, null, "message", listOf(image),
+                        null, null, null))
+            }
+        }
+        fun awaitPhoto() = compose.waitUntil(5_000) {
+            compose.onAllNodesWithContentDescription("sent.png").fetchSemanticsNodes().isNotEmpty()
+        }
+        awaitPhoto()
+        compose.runOnIdle { visible.value = false }
+        compose.waitForIdle()
+        compose.runOnIdle { visible.value = true }
+        awaitPhoto()
+        compose.onNodeWithContentDescription("sent.png").performClick()
+        compose.onNodeWithContentDescription("Close").assertIsDisplayed()
+    }
+
+    @Test fun swipeRevealsDeleteWithoutExecuting() {
+        var clicks = 0
+        compose.setContent {
+            HapiTheme {
+                MacRow(MacThread("1", "my thread", "one", true), true, false, false,
+                    restore = {}, remove = { clicks++ }, open = {})
+            }
+        }
+        compose.onNodeWithText("恢复").assertDoesNotExist()
+        compose.onNodeWithText("my thread").performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals(0, clicks)
+        compose.onNodeWithText("删除").assertIsDisplayed().performClick()
+        assertEquals(1, clicks)
+    }
+
+    @Test fun sourceAndToolsShareOneSheet() {
+        var picked = ""
+        compose.setContent {
+            HapiTheme {
+                AttachmentPickerSheet(onDismiss = {}, onTakePhoto = { picked = "camera" }, onPickFiles = {},
+                    onPickPhotos = {}, onToggleScratch = {}, onSchedule = {})
+            }
+        }
+        compose.onNodeWithText("Photo library").assertIsDisplayed()
+        compose.onNodeWithText("Files").assertIsDisplayed()
+        compose.onNodeWithText("暂存模式").assertIsDisplayed()
+        compose.onNodeWithText("Camera").assertIsDisplayed().performClick()
+        assertEquals("camera", picked)
+    }
+
+    @Test fun switchModelFromFloatingSlider() {
+        val config = SessionConfigUi(flavor = "codex", active = true, controlledByUser = false,
+            permissionMode = "yolo", permissionModes = emptyList(), model = "one",
+            modelOptions = listOf(CatalogOption("one", "GPT-6.3-Astra"), CatalogOption("two", "Second")),
+            modelOptionsLoading = false, effort = "high", fastModeAvailable = true,
+            effortOptions = listOf("low", "medium", "high", "xhigh").map { CatalogOption(it, it) })
+        var picked: String? = null
+        compose.setContent {
+            HapiTheme {
+                Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.BottomCenter) {
+                    ChatComposer(state = ComposerUiState("", false, true), onTextChange = { _, _, _ -> },
+                        onSend = {}, onSendSteer = {}, onAbort = {}, onAddAttachment = {},
+                        codexControls = { rect -> PeakControls(rect, config, {}, {}, { picked = it }, {}, {}) })
+                }
+            }
+        }
+        compose.onNodeWithText("GPT-6.3-Astra").performClick()
+        compose.onNodeWithContentDescription("推理强度").assertIsDisplayed()
+        compose.onNodeWithText("GPT-6.3-Astra ›").performClick()
+        compose.onNodeWithText("Second").performClick()
+        assertEquals("two", picked)
+        compose.onNodeWithContentDescription("推理强度").assertIsDisplayed()
+    }
+}

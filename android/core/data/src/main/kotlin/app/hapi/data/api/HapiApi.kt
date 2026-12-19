@@ -201,9 +201,13 @@ class HapiApi internal constructor(
 
     suspend fun peakStatus(): String = requestText("GET", url("api", "peak", "status").build())
 
-    suspend fun peakAction(action: String, id: String): String {
-        require(action in listOf("restore", "remove", "release"))
-        return requestText("POST", url("api", "peak", action, id).build(), "{}".toRequestBody(JSON_MEDIA_TYPE))
+    suspend fun peakAction(action: String, id: String, token: String = ""): String {
+        require(action in listOf("restore", "remove", "release", "erase-request", "erase"))
+        val body = if (action == "erase") {
+            require(token.matches(Regex("[a-f0-9]{32}")))
+            "{\"token\":\"$token\"}"
+        } else "{}"
+        return requestText("POST", url("api", "peak", action, id).build(), body.toRequestBody(JSON_MEDIA_TYPE), tier = CallTimeoutTier.ARCHIVE)
     }
 
     suspend fun peakDownload(target: java.io.File, code: Int, progress: (Int) -> Unit) {

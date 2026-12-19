@@ -446,6 +446,7 @@ fun HapiNavigation() {
             )
             HomeScreen(
                 peakApi = hubGraph.session.api,
+                onPeakRemoved = hubGraph::clearTray,
                 viewModel = holder.forHub(hubGraph, graph.sessionListOrderPrefs),
                 activeHubUrl = activeHubUrl,
                 pairedHubs = registryState.hubs,
@@ -1128,6 +1129,7 @@ private class ChatViewModelHolder(
         syncTargets = hubGraph.syncTargets,
         scope = scope,
         drafts = hubGraph.chatDrafts,
+        retainedTray = hubGraph.tray(sessionId),
         scratchlist = hubGraph.scratchlistStore,
         recentSkills = hubGraph.recentSkills(sessionId),
         lifecycleForeground = hubGraph.lifecycleForeground,
@@ -1198,10 +1200,7 @@ private class ChatViewModelHolder(
     override fun onCleared() {
         hubCloseHandle?.dispose()
         dictation.cancel()
-        // Leaving the chat for good (not rotation): un-sent uploaded
-        // attachments are discarded after a best-effort hub delete (B-M3f;
-        // attachments are not part of drafts v1).
-        viewModel.discardAttachments()
+        // Uploads belong to the hub session and outlive navigation.
         viewModel.stop()
         // Best-effort unsubscribe + socket stop before the scope dies (the
         // hub also idles the stream on socket-level disconnect).

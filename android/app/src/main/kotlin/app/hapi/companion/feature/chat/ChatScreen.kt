@@ -279,6 +279,7 @@ internal fun ChatScreen(
 
     // --------------------------------------------------------- attachments --
     val attachmentItems by viewModel.attachments.items.collectAsState()
+    val schedulePicker = remember { mutableStateOf(false) }
     var attachmentSheetOpen by remember { mutableStateOf(false) }
     val preparer = remember { AttachmentPreparer(context) }
 
@@ -297,7 +298,7 @@ internal fun ChatScreen(
 
     fun ingestUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
-        scope.launch { uris.forEach { ingestUri(it) } }
+        viewModel.attachments.prepareInBackground { uris.forEach { ingestUri(it) } }
     }
 
     // Paste-to-attach: the framework clipboard service, because another
@@ -523,12 +524,13 @@ internal fun ChatScreen(
                         onEdit = viewModel::editQueuedMessage,
                         onCancel = viewModel::cancelQueuedMessage,
                     )
-                    if (composerState.canSteer && !isOffline && !reconnecting &&
-                        globalConnectionNotice !is GlobalConnectionNotice.Reconnecting && sessionOutage == null
-                    ) ThinkingDots()
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        app.hapi.companion.feature.chat.attachments.LocalAttachmentTray provides viewModel.attachments,
+                    ) {
                     ChatComposer(
+                        schedulePicker = schedulePicker,
                         codexControls = if (configState.flavor == "codex") {
-                            { PeakControls(configState, { configSheetOpen = true }, viewModel::loadModelOptions,
+                            { card -> PeakControls(card, configState, { configSheetOpen = true }, viewModel::loadModelOptions,
                                 viewModel::setModel, viewModel::setEffort, viewModel::setServiceTier) }
                         } else null,
                         state = composerState,
@@ -543,7 +545,7 @@ internal fun ChatScreen(
                         onAbort = viewModel::abortSession,
                         attachments = attachmentItems,
                         onAddAttachment = {
-                            clipboardPick = readClipboardPick()
+                            clipboardPick = if (pendingSchedule == null) readClipboardPick() else null
                             attachmentSheetOpen = true
                         },
                         onAttachmentRetry = viewModel.attachments::retry,
@@ -569,6 +571,7 @@ internal fun ChatScreen(
                             null
                         },
                     )
+                    }
                 }
             }
         },
@@ -584,6 +587,7 @@ internal fun ChatScreen(
         CompositionLocalProvider(
             LocalMarkdownRenderCache provides viewModel.markdownCache,
             LocalChatMedia provides scopedMedia,
+            app.hapi.companion.feature.chat.attachments.LocalAttachmentTray provides viewModel.attachments,
             LocalMarkdownLinkHandler provides rememberChatLinkHandler(onOpenFile = onOpenFile, onOpenSession = onOpenSession),
             LocalChatInteractions provides interactions,
         ) {
@@ -638,6 +642,9 @@ internal fun ChatScreen(
                             onShareTurn = { shareTurnBlock = it },
                         )
                     }
+                    if (composerState.canSteer && !isOffline && !reconnecting && !showAgentTerminal &&
+                        globalConnectionNotice !is GlobalConnectionNotice.Reconnecting && sessionOutage == null
+                    ) Box(Modifier.align(Alignment.BottomCenter)) { ThinkingDots() }
                     if (!state.loadFailed) state.warning?.let { warning ->
                         Box(Modifier.align(Alignment.TopCenter).padding(8.dp)) {
                             DegradedBanner(warning, viewModel::retry)
@@ -661,6 +668,14 @@ internal fun ChatScreen(
 
     if (attachmentSheetOpen) {
         AttachmentPickerSheet(
+            canAttach = pendingSchedule == null,
+            onSchedule = if (configState.flavor == "codex" && !composerState.isSending &&
+                !composerState.isRestoringAttachments && attachmentItems.isEmpty()
+            ) ({ schedulePicker.value = !schedulePicker.value }) else null,
+            scratchActive = composerState.scratchlistMode,
+            scratchCount = scratchlistCount,
+            onToggleScratch = if (configState.flavor == "codex" && viewModel.scratchlistEnabled)
+                viewModel::toggleScratchlistMode else null,
             onDismiss = {
                 attachmentSheetOpen = false
                 clipboardPick = null

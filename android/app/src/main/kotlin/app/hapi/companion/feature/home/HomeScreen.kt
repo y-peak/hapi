@@ -46,6 +46,7 @@ fun HomeScreen(
     /** null ⇒ no export entry in the session actions sheet (tests / previews). */
     sessionExport: SessionExportSupport? = null,
     peakApi: app.hapi.data.api.HapiApi? = null,
+    onPeakRemoved: (String) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
     var searchExpanded by rememberSaveable(activeHubUrl) { mutableStateOf(state.searchQuery.isNotEmpty()) }
@@ -81,6 +82,7 @@ fun HomeScreen(
             runnerSkewChrome?.let { RunnerSkewBanner(it) }
             SessionListScreen(
                 peakApi = peakApi,
+                onPeakRemoved = onPeakRemoved,
                 viewModel = viewModel,
                 onOpenSession = onOpenSession,
                 modifier = Modifier.fillMaxSize(),

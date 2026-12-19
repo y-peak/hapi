@@ -1,6 +1,15 @@
 package app.hapi.companion.feature.chat.composer
 
 import androidx.compose.animation.animateContentSize
+import app.hapi.companion.feature.chat.attachments.LocalAttachmentTray
+import app.hapi.companion.ui.components.ZoomableImage
+import app.hapi.companion.ui.components.ZoomableImageContent
+import app.hapi.companion.ui.components.ZoomableImageViewerDialog
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.round
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -158,7 +167,8 @@ fun ChatComposer(
     scratchlistCount: Int = 0,
     /** null ⇒ the scratchlist mode toggle is hidden (no store wired). */
     onToggleScratchlist: (() -> Unit)? = null,
-    codexControls: (@Composable () -> Unit)? = null,
+    codexControls: (@Composable (IntRect) -> Unit)? = null,
+    schedulePicker: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -166,7 +176,8 @@ fun ChatComposer(
     var handledFocusRequest by remember { mutableLongStateOf(state.focusRequest) }
     // Schedule panel toggle (B-M16b); opens fresh in the Relative tab each
     // time because the picker composes only while open (web remounts too).
-    var schedulePickerOpen by remember { mutableStateOf(false) }
+    var schedulePickerOpen by schedulePicker
+    var card by remember { mutableStateOf(IntRect.Zero) }
     var focused by remember { mutableStateOf(false) }
     val hasSchedule = pendingSchedule != null
     // An open panel stays interactive while the tray fills (the clock button
@@ -258,6 +269,7 @@ fun ChatComposer(
                 // iOS: black 8%, 8pt blur, 2pt down. Dark relies on the lighter fill.
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onGloballyPositioned { card = IntRect(it.positionInWindow().round(), it.size) }
                     .then(if (dark) Modifier else Modifier.drawWithCache { softShadow(composerSurface, ComposerCornerRadius) }),
             ) {
                 Column(Modifier.animateContentSize()) {
@@ -481,33 +493,16 @@ fun ChatComposer(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (codexControls != null) {
-                                var menu by remember { mutableStateOf(false) }
-                                Box {
+                                if (onAddAttachment != null) {
                                     ComposerToolButton(
                                         iconRes = R.drawable.ic_sym_add,
-                                        contentDescription = "添加附件、定时发送或暂存",
-                                        onClick = { menu = true },
+                                        contentDescription = "附件和工具",
+                                        onClick = onAddAttachment,
                                         slotSize = 42.dp, iconSize = 24.dp,
                                         tint = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                        if (onAddAttachment != null) DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.chat_composer_add_attachment)) },
-                                            enabled = !hasSchedule,
-                                            onClick = { menu = false; onAddAttachment() },
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.chat_schedule_send)) },
-                                            enabled = !state.isSending && !state.isRestoringAttachments && attachments.isEmpty(),
-                                            onClick = { menu = false; schedulePickerOpen = !schedulePickerOpen },
-                                        )
-                                        if (onToggleScratchlist != null) DropdownMenuItem(
-                                            text = { Text(if (state.scratchlistMode) "退出暂存模式" else "暂存模式  ·  $scratchlistCount") },
-                                            onClick = { menu = false; onToggleScratchlist() },
-                                        )
-                                    }
                                 }
-                                Box(Modifier.weight(1f)) { codexControls() }
+                                Box(Modifier.weight(1f)) { codexControls(card) }
                             } else {
                                 if (onAddAttachment != null) {
                                     ComposerToolButton(
@@ -615,6 +610,16 @@ private fun ComposerAttachmentChip(
     onRemove: () -> Unit,
 ) {
     val failed = attachment.status == ComposerAttachmentStatus.Failed
+    val tray = LocalAttachmentTray.current
+    val isImage = attachment.mimeType.startsWith("image/")
+    var expanded by remember(attachment.id) { mutableStateOf(false) }
+    if (expanded) {
+        val bytes = tray?.imageBytes(attachment.id) ?: attachment.previewBytes
+        if (bytes != null) ZoomableImageViewerDialog(
+            images = listOf(ZoomableImage(ZoomableImageContent.Loaded(bytes), attachment.filename)),
+            onDismiss = { expanded = false },
+        )
+    }
     Surface(
         color = if (failed) {
             MaterialTheme.colorScheme.errorContainer
@@ -629,8 +634,8 @@ private fun ComposerAttachmentChip(
         shape = RoundedCornerShape(12.dp),
         border = if (failed) null else BorderStroke(0.5.dp, MaterialTheme.hapi.divider),
         shadowElevation = if (dragging) 6.dp else 0.dp,
-        onClick = { if (failed) onRetry() },
-        enabled = failed,
+        onClick = { if (failed) onRetry() else expanded = true },
+        enabled = failed || isImage,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

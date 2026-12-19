@@ -78,10 +78,8 @@ data class ComposerAttachmentUi(
  *   send body — `previewUrl` is a small JPEG data URL
  *   ([AttachmentPolicy.PREVIEW_MAX_DIMENSION]) so user bubbles render
  *   thumbnails on every client.
- * - **Drafts (v1 simplification)**: unlike the web (IndexedDB attachment
- *   drafts), attachments never persist. Leaving the chat for good discards
- *   un-sent chips via [discardAllDetached] after best-effort hub deletes;
- *   text drafts alone survive.
+ * - The hub owns one tray per session. Navigation no longer drops drafts.
+ *   A configured vault can rehydrate picks after process recreation.
  * - **Inactive sessions (v1 simplification)**: the hub's upload route
  *   requires an active session, and unlike the web this tray does not
  *   resume-then-upload — a pick on an inactive session settles Failed;
@@ -97,6 +95,7 @@ class ComposerAttachments(
     private val encodeDispatcher: CoroutineDispatcher = Dispatchers.Default,
     /** [discardAllDetached] launch target; null ⇒ GlobalScope (production). */
     private val detachedCleanupScope: CoroutineScope? = null,
+    val vault: AttachmentVault? = null,
 ) {
     private class Entry(
         val ui: ComposerAttachmentUi,
@@ -128,7 +127,19 @@ class ComposerAttachments(
         entries.value.any { it.ui.status != ComposerAttachmentStatus.Ready }
 
     /** Add a prepared pick to the tray and start its upload. */
+    init { vault?.restore(::enqueue) }
+
+    fun imageBytes(id: String) = entries.value.firstOrNull { it.ui.id == id }?.bytes
+    fun prepareInBackground(block: suspend () -> Unit) {
+        scope.launch(Dispatchers.Main) { block() }
+    }
+
     fun add(prepared: PreparedAttachment) {
+        vault?.save(prepared)
+        enqueue(prepared)
+    }
+
+    private fun enqueue(prepared: PreparedAttachment) {
         val ui = ComposerAttachmentUi(
             id = prepared.id,
             filename = prepared.filename,
@@ -172,6 +183,7 @@ class ComposerAttachments(
      * file is deleted best-effort.
      */
     fun remove(id: String) {
+        vault?.remove(id)
         synchronized(jobsLock) { uploadJobs.remove(id) }?.cancel()
         var removed: Entry? = null
         entries.update { list ->
@@ -225,6 +237,7 @@ class ComposerAttachments(
         }
         if (taken.isEmpty()) return null
         return taken.map { entry ->
+            vault?.consume(entry.ui.id, entry.bytes?.takeIf { entry.ui.mimeType.startsWith("image/") })
             AttachmentMetadata(
                 id = entry.ui.id,
                 filename = entry.ui.filename,
@@ -270,10 +283,8 @@ class ComposerAttachments(
     }
 
     /**
-     * Leaving the chat for good (ViewModel holder `onCleared`): un-sent
-     * uploads are orphans on the hub — delete them best-effort on a detached
-     * scope, because the owning scope is being cancelled right after (same
-     * pattern as the draft flush). Attachments are NOT part of drafts v1.
+     * Explicit disposal, e.g. when removing a synced copy. Cleanup runs
+     * outside the tray lifetime so it can finish when the owner is cancelled.
      */
     @OptIn(DelicateCoroutinesApi::class)
     fun discardAllDetached() {

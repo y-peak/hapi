@@ -55,12 +55,53 @@ class IndexTest(unittest.TestCase):
             ),
             patch.object(s, "call") as call,
         ):
+            import json
+            call.return_value = json.dumps(dict(session=dict(metadata=dict(codexSessionId=self.tid))))
             self.assertTrue(s.action("fixture", "remove", self.tid)["ok"])
             self.assertEqual(
                 [x.args[1:] for x in call.call_args_list],
-                [("sessions/copy/archive", "POST"), ("sessions/copy", "DELETE")],
+                [("sessions/copy",), ("sessions/copy/archive", "POST"), ("sessions/copy", "DELETE")],
             )
             self.assertEqual(s.titles, {self.tid: "Novel"})
+
+    def test_delete_requires_fresh_confirmation_for_same_thread_and_user(self):
+        s = self.s
+        self.assertFalse(s.action("user", "erase", self.tid)["ok"])
+        token = s.action("user", "erase-request", self.tid)["token"]
+        self.assertEqual(s.commands, {})
+        self.assertFalse(s.action("other", "erase", self.tid, token)["ok"])
+        self.assertFalse(s.action("user", "erase", self.tid, "wrong")["ok"])
+        with patch.object(s.time, "monotonic", return_value=s.seen + 100):
+            self.assertFalse(s.action("user", "erase", self.tid, token)["ok"])
+        s.titles[self.tid] = "changed"
+        self.assertFalse(s.action("user", "erase", self.tid, token)["ok"])
+        self.assertEqual(s.commands, {})
+
+    def test_refused_native_delete_keeps_hub_copy_and_consumes_token(self):
+        s = self.s
+        token = s.action("user", "erase-request", self.tid)["token"]
+        result = []
+        with patch.object(s, "bindings", return_value={self.tid: dict(sid="copy", active=True)}), patch.object(s, "call") as call:
+            t = threading.Thread(target=lambda: result.append(s.action("user", "erase", self.tid, token)))
+            t.start()
+            for _ in range(100):
+                job = s.agent({})
+                if "key" in job:
+                    break
+                s.time.sleep(.01)
+            self.assertEqual(job["op"], "erase")
+            s.agent(dict(key=job["key"], result=dict(ok=False)))
+            t.join(2)
+            self.assertEqual(result, [dict(ok=False)])
+            self.assertFalse(s.action("user", "erase", self.tid, token)["ok"])
+            call.assert_not_called()
+
+    def test_busy_session_cannot_be_removed(self):
+        s = self.s
+        with patch.object(s, "bindings", return_value={self.tid: dict(active=True, sid="copy")}), patch.object(s, "call") as call:
+            call.return_value = '{"session":{"thinking":true}}'
+            self.assertFalse(s.action("fixture", "remove", self.tid)["ok"])
+            call.assert_called_once_with("fixture", "sessions/copy")
 
     def test_expired_heartbeat(self):
         self.s.seen -= 20

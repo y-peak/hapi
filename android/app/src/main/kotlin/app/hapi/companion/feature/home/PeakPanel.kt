@@ -54,12 +54,12 @@ internal class HomeFeed(
     val tab: FeedTab,
     val empty: String,
     val reload: () -> Unit,
-    val card: @Composable (MacThread, Boolean) -> Unit,
+    val card: @Composable (MacThread) -> Unit,
 )
 
 @Composable
 internal fun PeakPanel(
-    api: HapiApi, open: (String) -> Unit, visibleIds: Set<String>,
+    api: HapiApi, open: (String) -> Unit, onRemoved: (String) -> Unit, visibleIds: Set<String>,
     query: String, filters: Boolean, refresh: () -> Unit,
 ): HomeFeed {
     var tab by remember { mutableStateOf(FeedTab.All) }
@@ -68,7 +68,7 @@ internal fun PeakPanel(
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<JSONObject?>(null) }
     var failed by remember { mutableStateOf(false) }
-    var releasing by remember { mutableStateOf<MacThread?>(null) }
+    var challenge by remember { mutableStateOf<Pair<MacThread, String>?>(null) }
     var confirm by remember { mutableStateOf<MacThread?>(null) }
     var offer by remember { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -101,17 +101,23 @@ internal fun PeakPanel(
             }
         }
     }
-    fun action(row: MacThread, op: String) {
+    fun action(row: MacThread, op: String, token: String = "") {
         busy = true
         scope.launch {
             try {
-                val result = JSONObject(api.peakAction(op,row.id))
+                val result = JSONObject(api.peakAction(op, row.id, token))
+                if (op == "erase-request" && result.optBoolean("ok")) {
+                    challenge = row to result.getString("token")
+                    return@launch
+                }
+                if (result.optBoolean("ok") && op in listOf("erase", "remove")) onRemoved(row.sid)
                 state = JSONObject(api.peakStatus())
                 refresh()
                 if (!result.optBoolean("ok")) notify(result.optString("error","操作失败"))
                 else if (op == "restore") {
                     open(result.getString("sid"))
-                } else if (op == "release") notify("手机已断开，历史记录已保留") else notify("已移除服务器正文，Mac 原记录仍在")
+                } else if (op == "erase") notify("已删除 Mac 会话和同步副本")
+                else notify("已移除同步，随时可以从 Mac 恢复")
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { notify("未确认结果，请等待列表刷新后重试") }
             finally { busy = false }
@@ -145,17 +151,38 @@ internal fun PeakPanel(
         !online -> "Mac 离线，暂时没有可显示的会话"
         else -> "在 Mac 上新建 Codex 对话后，标题会显示在这里。"
     }
-    releasing?.let { row ->
-        AlertDialog(onDismissRequest={releasing=null},title={Text("释放会话？")},
-            text={Text("断开手机对这段会话的控制，保留两端历史。回到 Mac 后可点「重试」。")},
-            confirmButton={TextButton(onClick={releasing=null;action(row,"release")}) { Text("释放") }},
-            dismissButton={TextButton(onClick={releasing=null}) { Text("取消") }})
-    }
     confirm?.let { row ->
-        AlertDialog(onDismissRequest={confirm=null},title={Text("移除同步？")},
-            text={Text("从服务器删除「"+row.title+"」的会话正文。保留标题和 Mac 原记录，以后可以重新恢复。")},
-            confirmButton={TextButton(onClick={confirm=null;action(row,"remove")}) { Text("移除") }},
-            dismissButton={TextButton(onClick={confirm=null}) { Text("取消") }})
+        var includeMac by remember(row.id) { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { confirm = null },
+            title = { Text("删除会话？") },
+            text = {
+                Column {
+                    Text(row.title, maxLines = 2)
+                    Spacer(Modifier.height(12.dp))
+                    Text(if (row.sid.isBlank()) "这条会话只保存在 Mac 上，手机仅显示标题。"
+                        else "默认移除手机和服务器的同步副本，保留 Mac 原记录和列表标题，可点恢复。")
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = includeMac, onCheckedChange = { includeMac = it }, enabled = online)
+                        Text("同时删除 Mac 原记录", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && (if (includeMac) online else row.sid.isNotBlank()), onClick = {
+                    confirm = null
+                    action(row, if (includeMac) "erase-request" else "remove")
+                }) { Text(if (includeMac) "下一步" else "移除同步") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("取消") } })
+    }
+    challenge?.let { (row, token) ->
+        AlertDialog(onDismissRequest = { challenge = null }, title = { Text("永久删除 Mac 原记录？") },
+            text = { Text("「" + row.title + "」将从 Mac 和同步列表中删除，无法再点恢复。项目文件不受影响。") },
+            confirmButton = { TextButton(onClick = {
+                challenge = null
+                action(row, "erase", token)
+            }) { Text("永久删除", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { challenge = null }) { Text("取消") } })
     }
     offer?.let { update ->
         fun later() {
@@ -206,10 +233,9 @@ internal fun PeakPanel(
             dismissButton = { if (!installing) TextButton(onClick = { later() }) { Text("稍后") } },
         )
     }
-    return HomeFeed(feed, tab, empty, { reload++ }) { item, native ->
-        MacRow(item, native, online, busy, failed,
+    return HomeFeed(feed, tab, empty, { reload++ }) { item ->
+        MacRow(item, online, busy, failed,
             restore = { action(item, "restore") },
-            release = { releasing = item },
             remove = { confirm = item },
             open = { open(item.sid) })
     }

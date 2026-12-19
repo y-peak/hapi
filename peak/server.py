@@ -2,6 +2,7 @@
 
 import base64
 import hmac
+import hashlib
 import json
 import os
 import pathlib
@@ -22,6 +23,7 @@ titles = json.loads(index.read_text()) if index.exists() else {}
 seen = 0
 lock = threading.RLock()
 commands = {}
+confirmations = {}
 recent_requests = {}
 hub = "http://127.0.0.1:3006/api/"
 release = P("/opt/peak-hapi/releases")
@@ -106,19 +108,56 @@ def mac(payload):
             commands.pop("mac", None)
 
 
-def action(auth, op, tid):
+def action(auth, op, tid, token=""):
+    requester = hashlib.sha256(auth.encode()).digest()
     with lock:
+        for key, entry in list(confirmations.items()):
+            if entry[2] < time.monotonic():
+                confirmations.pop(key)
         if tid not in titles or tid in commands:
             return dict(ok=False, error="会话不存在或正在处理")
-        cmd = dict(op=op, key=uuid.uuid4().hex, event=threading.Event(), sent=False)
-        if op == "remove":
-            cmd["sent"] = True
+        if op == "erase-request":
+            if not online():
+                return dict(ok=False, error="请在 Mac 上线后操作")
+            nonce = uuid.uuid4().hex
+            confirmations[tid] = (requester, nonce, time.monotonic() + 90, titles[tid])
+            return dict(ok=True, token=nonce)
+        if op == "erase":
+            expected = confirmations.get(tid)
+            if (not expected or expected[0] != requester or not isinstance(token, str)
+                    or not hmac.compare_digest(expected[1], token)
+                    or expected[2] < time.monotonic() or titles[tid] != expected[3]):
+                return dict(ok=False, error="确认已失效，请重新选择会话")
+            confirmations.pop(tid)
+        cmd = dict(op=op, key=uuid.uuid4().hex, event=threading.Event(), sent=op in ("remove", "erase"))
         commands[tid] = cmd
     try:
         row = bindings(auth).get(tid)
-        if op == "remove":
+        if op == "remove" and row and row["active"]:
+            snapshot = json.loads(call(auth, "sessions/" + row["sid"]))["session"]
+            if (snapshot.get("thinking") or snapshot.get("pendingRequestsCount") or snapshot.get("attachedJob")
+                    or snapshot.get("metadata", {}).get("codexSessionId") != tid):
+                return dict(ok=False, error="会话正在工作或绑定已变更，请刷新后重试")
+        if op == "erase":
+            if not online():
+                return dict(ok=False, error="Mac 当前离线")
+            with lock:
+                cmd["sent"] = False
+            if not cmd["event"].wait(23):
+                return dict(ok=False, error="Mac 未确认，请刷新检查会话")
+            if not cmd["result"].get("ok"):
+                return cmd["result"]
+        if op in ("remove", "erase"):
             if row:
                 path = "sessions/" + row["sid"]
+                if op == "erase":
+                    # Native deletion may have disconnected the bridge already.
+                    current = bindings(auth).get(tid)
+                    if not current:
+                        return dict(ok=True)
+                    if current["sid"] != row["sid"]:
+                        return dict(ok=False, error="Mac 已删除，服务器绑定已更换，请刷新")
+                    row = current
                 if row["active"]:
                     call(auth, path + "/archive", "POST")
                 for _ in range(20):
@@ -201,9 +240,15 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < n <= 8192:
                 return self.send({}, 400)
             return self.send(mac(json.loads(self.rfile.read(n))))
-        match = re.fullmatch("/api/peak/(restore|remove|release)/([a-f0-9-]{36})", path)
+        match = re.fullmatch("/api/peak/(restore|remove|release|erase-request|erase)/([a-f0-9-]{36})", path)
         if match and self.command == "POST":
-            return self.send(action(auth, *match.groups()))
+            token = ""
+            if match.group(1) == "erase":
+                n = int(self.headers.get("Content-Length", 0))
+                if not 0 < n <= 256:
+                    return self.send({}, 400)
+                token = json.loads(self.rfile.read(n)).get("token")
+            return self.send(action(auth, *match.groups(), token))
         self.send({}, 404)
 
     def do_GET(self):

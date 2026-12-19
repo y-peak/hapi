@@ -9,6 +9,13 @@ class PeakFeedTest {
     private fun feed(threads: List<MacThread>, hub: Set<String> = emptySet(), query: String = "",
                      tab: FeedTab = FeedTab.All) = aggregateFeed(threads, hub, query, false, tab)
 
+    @Test fun activityOrderDoesNotDependOnSync() {
+        val latest = synced.copy(id = "latest")
+        val data = feed(listOf(latest, local), setOf("hub1"))
+        assertEquals(listOf(latest, local), data.ordered)
+        assertEquals(listOf(local, latest), feed(listOf(local, latest), setOf("hub1")).ordered)
+    }
+
     @Test fun firstPairing() {
         val data = feed(listOf(local))
         assertEquals(listOf(local), data.extras)

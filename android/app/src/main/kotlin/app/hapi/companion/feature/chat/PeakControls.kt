@@ -1,6 +1,16 @@
 package app.hapi.companion.feature.chat
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
@@ -80,12 +90,15 @@ private fun effortLabel(value: String?, fallback: String) = when (value) {
     "medium" -> "中"
     "high" -> "高"
     "xhigh" -> "极高"
+    "max" -> "最大"
+    "ultra" -> "超强"
+    "persistent" -> "持续"
     else -> fallback
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PeakControls(config: SessionConfigUi, permissions: () -> Unit, load: () -> Unit, model: (String?) -> Unit, effort: (String?) -> Unit, tier: (String) -> Unit) {
+internal fun PeakControls(card: IntRect, config: SessionConfigUi, permissions: () -> Unit, load: () -> Unit, model: (String?) -> Unit, effort: (String?) -> Unit, tier: (String) -> Unit) {
     var panel by remember { mutableStateOf("") }
     LaunchedEffect(config.active, config.model) { load() }
     val models = config.modelOptions.orEmpty()
@@ -122,79 +135,115 @@ internal fun PeakControls(config: SessionConfigUi, permissions: () -> Unit, load
                     style = style, color = colors.onSurface.copy(alpha = .58f))
             }
             val blue = if (dark) Color(0xFF90CBFF) else Color(0xFF0064C7)
-            DropdownMenu(expanded = panel.isNotEmpty(), onDismissRequest = { panel = "" },
-                modifier = Modifier.width(284.dp).heightIn(max = 360.dp), shape = RoundedCornerShape(22.dp),
-                containerColor = if (dark) Color(0xFF2B2B2B) else colors.surface,
-                shadowElevation = 8.dp) {
-                if (panel == "model") {
-                    DropdownMenuItem(text = { Text("返回推理强度", color = blue) }, onClick = { panel = "level" })
-                    if (config.modelOptionsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    else if (models.isEmpty()) Text("暂时无法获取模型", Modifier.padding(16.dp))
-                    models.forEach { option ->
-                        DropdownMenuItem(text = {
-                            Text(option.label.replace(" · default", " · 默认"),
-                                color = if (option.value == current) blue else colors.onSurface)
-                        }, onClick = { model(option.value); panel = "level" },
-                            trailingIcon = { if (option.value == current) Icon(painterResource(R.drawable.ic_sym_check), null, tint = blue) })
-                    }
-                } else {
-                    var pos by remember(current, selected, levels) { mutableFloatStateOf(selected.toFloat()) }
-                    val level = labels.getOrNull(pos.roundToInt()) ?: "默认"
-                    val fast = SessionConfigSections.displayedServiceTier(config.serviceTier) == "fast"
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-                        if (config.fastModeAvailable) IconButton(
-                            onClick = { tier(if (fast) "standard" else "fast") }, modifier = Modifier.align(Alignment.TopStart)
-                        ) {
-                            Icon(painterResource(R.drawable.ic_sym_bolt), if (fast) "关闭快速模式" else "开启快速模式",
-                                tint = if (fast) blue else colors.onSurfaceVariant)
+            if (panel.isNotEmpty() && card != IntRect.Zero) {
+                ModelPopover(card, dark, panel, onDismiss = { panel = "" }) {
+                    if (panel == "model") {
+                        DropdownMenuItem(text = { Text("返回推理强度", color = blue) }, onClick = { panel = "level" })
+                        if (config.modelOptionsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else if (models.isEmpty()) Text("暂时无法获取模型", Modifier.padding(16.dp))
+                        models.forEach { option ->
+                            DropdownMenuItem(text = {
+                                Text(option.label.replace(" · default", " · 默认"),
+                                    color = if (option.value == current) blue else colors.onSurface)
+                            }, onClick = { model(option.value); panel = "level" },
+                                trailingIcon = { if (option.value == current) Icon(painterResource(R.drawable.ic_sym_check), null, tint = blue) })
                         }
-                        Column(Modifier.align(Alignment.TopCenter).widthIn(max = 180.dp)
-                            .clickable { load(); panel = "model" }.padding(top = 4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(level, color = blue, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
-                            Text("$modelName ›", color = colors.onSurfaceVariant, style = style,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        IconButton(onClick = { pos = -1f; effort(null) }, modifier = Modifier.align(Alignment.TopEnd)) {
-                            Icon(painterResource(R.drawable.ic_sym_refresh), "恢复默认推理强度", tint = colors.onSurfaceVariant)
-                        }
-                    }
-                    if (levels.size > 1) {
-                        val last = levels.lastIndex
-                        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(48.dp)) {
-                            Canvas(Modifier.fillMaxSize()) {
-                                val h = 26.dp.toPx()
-                                val r = h / 2
-                                val start = Offset(0f, center.y - r)
-                                val corner = CornerRadius(r, r)
-                                val step = (size.width - h) / last
-                                drawRoundRect(colors.onSurface.copy(alpha = .13f), start, Size(size.width, h), corner)
-                                if (pos >= 0) drawRoundRect(Color(0xFF0986FA), start, Size(h + step * pos, h), corner)
-                                repeat(levels.size) { i ->
-                                    drawCircle(colors.onSurface.copy(alpha = .32f), 2.4.dp.toPx(), Offset(r + step * i, center.y))
-                                }
-                                if (pos >= 0) drawCircle(Color.White, 15.dp.toPx(), Offset(r + step * pos, center.y))
+                    } else {
+                        var pos by remember(current, selected, levels) { mutableFloatStateOf(selected.toFloat()) }
+                        val level = labels.getOrNull(pos.roundToInt()) ?: "默认"
+                        val fast = SessionConfigSections.displayedServiceTier(config.serviceTier) == "fast"
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                            if (config.fastModeAvailable) IconButton(
+                                onClick = { tier(if (fast) "standard" else "fast") }, modifier = Modifier.align(Alignment.TopStart)
+                            ) {
+                                Icon(painterResource(R.drawable.ic_sym_bolt), if (fast) "关闭快速模式" else "开启快速模式",
+                                    tint = if (fast) blue else colors.onSurfaceVariant)
                             }
-                            Slider(value = pos.coerceAtLeast(0f), onValueChange = { pos = it },
-                                onValueChangeFinished = {
-                                    pos = pos.coerceAtLeast(0f)
-                                    effort(levels[pos.roundToInt()].value)
-                                },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color.Transparent, activeTrackColor = Color.Transparent,
-                                    inactiveTrackColor = Color.Transparent, activeTickColor = Color.Transparent,
-                                    inactiveTickColor = Color.Transparent,
-                                ),
-                                steps = last - 1, valueRange = 0f..last.toFloat(),
-                                modifier = Modifier.fillMaxSize().semantics {
-                                    contentDescription = "推理强度"; stateDescription = level
-                                })
+                            Column(Modifier.align(Alignment.TopCenter).widthIn(max = 180.dp)
+                                .clickable { load(); panel = "model" }.padding(top = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(level, color = blue, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                                Text("$modelName ›", color = colors.onSurfaceVariant, style = style,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            IconButton(onClick = { pos = -1f; effort(null) }, modifier = Modifier.align(Alignment.TopEnd)) {
+                                Icon(painterResource(R.drawable.ic_sym_refresh), "恢复默认推理强度", tint = colors.onSurfaceVariant)
+                            }
                         }
-                    } else if (levels.isNotEmpty()) {
-                        TextButton(onClick = { effort(levels.first().value) }) { Text(labels.first()) }
+                        if (levels.size > 1) {
+                            val last = levels.lastIndex
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(48.dp)) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    val h = 26.dp.toPx()
+                                    val r = h / 2
+                                    val start = Offset(0f, center.y - r)
+                                    val corner = CornerRadius(r, r)
+                                    val step = (size.width - h) / last
+                                    drawRoundRect(colors.onSurface.copy(alpha = .13f), start, Size(size.width, h), corner)
+                                    if (pos >= 0) drawRoundRect(Color(0xFF0986FA), start, Size(h + step * pos, h), corner)
+                                    repeat(levels.size) { i ->
+                                        drawCircle(colors.onSurface.copy(alpha = .32f), 2.4.dp.toPx(), Offset(r + step * i, center.y))
+                                    }
+                                    if (pos >= 0) drawCircle(Color.White, 15.dp.toPx(), Offset(r + step * pos, center.y))
+                                }
+                                Slider(value = pos.coerceAtLeast(0f), onValueChange = { pos = it },
+                                    onValueChangeFinished = {
+                                        pos = pos.coerceAtLeast(0f)
+                                        effort(levels[pos.roundToInt()].value)
+                                    },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = Color.Transparent, activeTrackColor = Color.Transparent,
+                                        inactiveTrackColor = Color.Transparent, activeTickColor = Color.Transparent,
+                                        inactiveTickColor = Color.Transparent,
+                                    ),
+                                    steps = last - 1, valueRange = 0f..last.toFloat(),
+                                    modifier = Modifier.fillMaxSize().semantics {
+                                        contentDescription = "推理强度"; stateDescription = level
+                                    })
+                            }
+                        } else if (levels.isNotEmpty()) {
+                            TextButton(onClick = { effort(levels.first().value) }) { Text(labels.first()) }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+internal data class ModelPosition(val card: IntRect, val gap: Int, val top: Int) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize,
+    ): IntOffset {
+        // Align to the whole card. The model label alone moves with the permission text.
+        val end = if (layoutDirection == LayoutDirection.Ltr) card.right - popupContentSize.width else card.left
+        val x = end.coerceIn(gap, (windowSize.width - popupContentSize.width - gap).coerceAtLeast(gap))
+        return IntOffset(x, (card.top - gap - popupContentSize.height).coerceAtLeast(top))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModelPopover(card: IntRect, dark: Boolean, panel: String, onDismiss: () -> Unit, body: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    val gap = with(density) { 10.dp.roundToPx() }
+    val top = WindowInsets.statusBars.getTop(density) + gap
+    val room = with(density) { (card.top - top - gap).toDp() }
+    val width = with(density) { card.width.toDp() }
+    val fill = if (dark) Color(0xFF2B2B2B) else MaterialTheme.colorScheme.surface
+    val scroll = key(panel) { rememberScrollState() }
+    if (room < 132.dp) {
+        ModalBottomSheet(onDismissRequest = onDismiss, containerColor = fill) {
+            Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(12.dp)) { body() }
+        }
+        return
+    }
+    Popup(popupPositionProvider = ModelPosition(card, gap, top), onDismissRequest = onDismiss,
+        properties = PopupProperties(focusable = true)) {
+        Surface(modifier = Modifier.width(minOf(width, 284.dp)).heightIn(max = minOf(room, 350.dp)),
+            color = fill, shape = RoundedCornerShape(22.dp), shadowElevation = 4.dp,
+            border = androidx.compose.foundation.BorderStroke(.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .55f))) {
+            Column(Modifier.verticalScroll(scroll).padding(vertical = 8.dp)) { body() }
         }
     }
 }

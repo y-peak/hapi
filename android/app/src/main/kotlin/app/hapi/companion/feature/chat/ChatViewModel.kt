@@ -570,6 +570,7 @@ class ChatViewModel(
     /** Global connection banner state (Offline / Reconnecting / Syncing) for chat chrome. */
     val globalConnectionNotice: StateFlow<GlobalConnectionNotice?> = MutableStateFlow(null),
     /** Exponential backoff ladder for cold-open load failure retries. */
+    retainedTray: ComposerAttachments? = null,
     private val coldOpenRetryDelaysMs: List<Long> = DEFAULT_COLD_OPEN_RETRY_DELAYS_MS,
 ) {
     // The holder's scope is a Default worker scope, NOT the coordinator's
@@ -825,7 +826,7 @@ class ChatViewModel(
      * Composer attachment tray (B-M3f). The screen feeds prepared picks in
      * and renders `attachments.items`; [sendMessage] consumes the Ready set.
      */
-    val attachments = ComposerAttachments(api = api, sessionId = sessionId, scope = scope)
+    val attachments = retainedTray ?: ComposerAttachments(api = api, sessionId = sessionId, scope = scope)
     private val queuedOpPending = MutableStateFlow(false)
     private val permissionOverrides = MutableStateFlow<Map<String, PermissionRowOverride>>(emptyMap())
     private val configOpPending = MutableStateFlow(false)
@@ -2385,6 +2386,7 @@ class ChatViewModel(
                     createdAt = createdAt,
                 )
             }
+            if (!attachments.isNullOrEmpty()) this.attachments.vault?.rememberMessage(localId, attachments)
             val request = SendMessageRequest(
                 text = text,
                 localId = localId,

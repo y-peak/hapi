@@ -7,7 +7,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -32,7 +34,7 @@ internal fun ThinkingDots() {
     )
     val ink = MaterialTheme.colorScheme.onSurface
     // Only invalidate the drawing layer, never the text field or transcript.
-    Canvas(Modifier.fillMaxWidth().height(18.dp).semantics { contentDescription = "正在处理" }) {
+    Canvas(Modifier.width(42.dp).height(20.dp).background(MaterialTheme.colorScheme.surface.copy(alpha = .94f), CircleShape).semantics { contentDescription = "正在处理" }) {
         repeat(3) { i ->
             val light = dotLight(phase.value, i)
             drawCircle(

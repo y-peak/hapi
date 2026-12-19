@@ -3,6 +3,7 @@ package app.hapi.companion.feature.home
 internal enum class FeedTab(val label: String) { All("全部会话"), Synced("已同步"), Local("仅本地") }
 internal data class MacThread(val id: String, val title: String, val sid: String, val active: Boolean)
 internal data class PeakFeed(
+    val ordered: List<MacThread>,
     val extras: List<MacThread>,
     val linked: Map<String, MacThread>,
     val syncedCount: Int,
@@ -30,5 +31,10 @@ internal fun aggregateFeed(
         FeedTab.Synced -> extraSynced
         FeedTab.Local -> local
     }
-    return PeakFeed(extras, linked, visibleIds.size + extraSynced.size, local.size)
+    // The Mac index already carries native updated_at order. Never partition
+    // it by readiness. A retained thread keeps its position when restored.
+    val ordered = threads.distinctBy { it.id }.filter {
+        it in extras || (tab != FeedTab.Local && it.sid.isNotEmpty() && it.sid in visibleIds)
+    }
+    return PeakFeed(ordered, extras, linked, visibleIds.size + extraSynced.size, local.size)
 }

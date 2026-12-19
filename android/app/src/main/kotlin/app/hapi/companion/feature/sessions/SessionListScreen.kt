@@ -158,6 +158,7 @@ fun SessionListScreen(
     /** null ⇒ no export entry in the actions sheet (tests / previews). */
     sessionExport: SessionExportSupport? = null,
     peakApi: app.hapi.data.api.HapiApi? = null,
+    onPeakRemoved: (String) -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsState()
     // Compose restores saved state by position, not by rememberSaveable inputs.
@@ -232,7 +233,7 @@ fun SessionListScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             val peak = peakApi?.let { api ->
                 key(viewModel.hubKey) {
-                    PeakPanel(api, onOpenSession, state.rows.mapTo(mutableSetOf()) { it.id },
+                    PeakPanel(api, onOpenSession, onPeakRemoved, state.rows.mapTo(mutableSetOf()) { it.id },
                         state.searchQuery, state.hasActiveFilters) { viewModel.refresh(false) }
                 }
             }
@@ -437,8 +438,10 @@ private fun SessionRows(
 ) {
     // Leave search results in their original relevance order. Switching back
     // restores the folded folders rather than hiding matches during a search.
-    val (pinned, remaining) = remember(rows, grouped) {
-        rows.partition { it.summary.globalPinned == true || (!grouped && it.summary.pinned == true) }
+    val managed = peak?.feed?.ordered.orEmpty()
+    val (pinned, remaining) = remember(rows, grouped, managed) {
+        val ids = managed.mapTo(hashSetOf()) { it.sid }
+        rows.filterNot { it.id in ids }.partition { it.summary.globalPinned == true || (!grouped && it.summary.pinned == true) }
     }
     val indexed = peak?.feed?.linked?.keys.orEmpty()
     val sections = remember(remaining, grouped, indexed) {
@@ -456,8 +459,8 @@ private fun SessionRows(
     LazyColumn(modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 92.dp)) {
         if (peak != null) {
-            items(peak.feed.extras, key = { "mac:" + it.id }) { item ->
-                SessionCard { peak.card(item, false) }
+            items(managed, key = { "mac:" + it.id }) { item ->
+                SessionCard { peak.card(item) }
             }
         }
         if (pinned.isNotEmpty()) {
@@ -475,7 +478,6 @@ private fun SessionRows(
                         row.copy(machine = null, meta = listOfNotNull(folder, branch).joinToString(" · ").ifBlank { null })
                     } else row
                     SwipeableSessionRow(display, onOpen, { onLongPress(row) }, { onSwipePin(row) }, { onSwipeEnd(row) })
-                    if (peak != null) peak.feed.linked[row.id]?.let { peak.card(it, true) }
                 }
             }
         }

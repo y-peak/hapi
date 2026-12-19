@@ -69,7 +69,7 @@ class ActiveWriter(Exception):
     """The original desktop process still owns this thread."""
 
 
-def restore(tid=None, payload=None):
+def restore(tid=None, payload=None, erase=False):
     if payload is None and tid not in catalogue():
         raise ValueError()
     with open(local.base / "lock", "w") as lock:
@@ -103,6 +103,20 @@ def restore(tid=None, payload=None):
             ws.send(json.dumps(dict(method="initialized")))
             if payload is not None:
                 return workspace(payload, call, attach)
+            if erase:
+                thread = call("thread/read", dict(threadId=tid, includeTurns=False))["thread"]
+                if thread["id"] != tid or thread["status"]["type"] not in ("idle", "notLoaded"):
+                    return dict(ok=False, error="会话正在工作，请结束任务后再删除")
+                binding = next((t for t in api.api("peak/status")["threads"] if t["id"] == tid), None)
+                if not binding:
+                    return dict(ok=False, error="会话已变更，请刷新")
+                if binding.get("sid"):
+                    session = api.api("sessions/" + binding["sid"])["session"]
+                    if (session.get("thinking") or session.get("pendingRequestsCount") or session.get("attachedJob")
+                            or session["metadata"].get("codexSessionId") != tid):
+                        return dict(ok=False, error="会话仍有任务或绑定已变化，暂不能删除")
+                call("thread/delete", dict(threadId=tid))
+                return dict(ok=tid not in catalogue())
             if tid not in {r["threadId"] for r in local.loaded()}:
                 result = call("thread/resume", dict(threadId=tid))
                 if result["thread"]["id"] != tid:
@@ -212,6 +226,8 @@ def run():
                     if response["op"] == "mac":
                         rapid_until = time.monotonic() + 60
                         result = restore(payload=response["payload"])
+                    elif response["op"] == "erase":
+                        result = restore(tid=response["id"], erase=True)
                     elif response["op"] == "release":
                         result = release(response["id"])
                     else:

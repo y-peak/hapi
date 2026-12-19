@@ -8,7 +8,17 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,32 +100,49 @@ internal fun FeedTabs(feed: PeakFeed, selected: FeedTab, select: (FeedTab)->Unit
 }
 
 @Composable
-internal fun MacRow(item: MacThread, native: Boolean, online: Boolean, busy: Boolean, failed: Boolean,
-                    restore: ()->Unit, release: ()->Unit, remove: ()->Unit, open: ()->Unit) {
-    val colors=MaterialTheme.colorScheme
-    val local=item.sid.isBlank()
-    Column(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=if(native) 0.dp else 6.dp)) {
-        if(!native) Row(Modifier.padding(top=16.dp),verticalAlignment=Alignment.CenterVertically) {
-            Box(Modifier.size(38.dp).background(accent().copy(alpha=.10f),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center) {
-                Icon(painterResource(R.drawable.ic_sym_chat_bubble),null,Modifier.size(21.dp),tint=accent())
-            }
-            Text(item.title,Modifier.padding(start=12.dp),style=MaterialTheme.typography.titleMedium,
-                maxLines=3,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.SemiBold)
+internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boolean,
+                    restore: () -> Unit, remove: () -> Unit, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val width = with(LocalDensity.current) { 78.dp.toPx() }
+    var revealed by remember(item.id, item.sid) { mutableStateOf(false) }
+    var drag by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    val slide by androidx.compose.animation.core.animateFloatAsState(
+        if (revealed) -width else 0f, label = "delete")
+    val x = if (dragging) drag else slide
+    val canRemove = !busy && !failed
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).semantics {
+        if (canRemove) customActions = listOf(CustomAccessibilityAction("删除") { remove(); true })
+    }) {
+        if (x < 0f) Box(Modifier.matchParentSize().background(colors.error), contentAlignment = Alignment.CenterEnd) {
+            Box(Modifier.width(78.dp).fillMaxHeight().clickable(enabled = canRemove) {
+                revealed = false
+                remove()
+            }, contentAlignment = Alignment.Center) { Text("删除", color = colors.onError) }
         }
-        Row(Modifier.fillMaxWidth().padding(vertical=4.dp),verticalAlignment=Alignment.CenterVertically) {
-            Text(when { local -> "仅本地"; item.active -> "已同步"; else -> "已断开" },
-                Modifier.weight(1f),style=MaterialTheme.typography.labelMedium,
-                color=if(item.active) accent() else colors.onSurfaceVariant)
-            if(!local) {
-                if (item.active) TextButton(enabled=online && !busy,onClick=release) { Text("释放") }
-                TextButton(enabled=!busy && !failed,onClick=remove) { Text("移除同步",color=colors.onSurfaceVariant) }
-                if(!native) TextButton(enabled=!busy,onClick=open) { Text("查看") }
+        Row(Modifier.offset { IntOffset(x.roundToInt(), 0) }.fillMaxWidth().heightIn(min = 72.dp)
+            .background(colors.surface)
+            .draggable(rememberDraggableState { delta -> drag = (drag + delta).coerceIn(-width, 0f) },
+                Orientation.Horizontal, enabled = canRemove,
+                onDragStarted = { drag = slide; dragging = true },
+                onDragStopped = { speed ->
+                    revealed = if (kotlin.math.abs(speed) > 600f) speed < 0 else drag < -width * .4f
+                    dragging = false
+                })
+            .clickable(enabled = !busy && (revealed || item.sid.isNotBlank())) {
+                if (revealed) revealed = false else open()
+            }.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).background(accent().copy(alpha = .09f), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_sym_chat_bubble), null, Modifier.size(20.dp), tint = accent())
             }
-            if(!item.active) Button(enabled=online && !busy,onClick=restore,
-                colors=ButtonDefaults.buttonColors(containerColor=Color(0xFF086C64),contentColor=Color.White),
-                shape=RoundedCornerShape(12.dp)) { Text("恢复") }
+            Text(item.title, Modifier.weight(1f).padding(horizontal = 10.dp),
+                style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!item.active) FilledTonalButton(onClick = restore, enabled = online && !busy && !revealed,
+                contentPadding = PaddingValues(horizontal = 14.dp), shape = RoundedCornerShape(14.dp)) {
+                Text("恢复")
+            }
         }
-        if(local) Text(if(online) "点「恢复」后，才会同步对话内容。" else "Mac 上线后即可恢复。",
-            Modifier.padding(bottom=10.dp),style=MaterialTheme.typography.bodySmall,color=colors.onSurfaceVariant)
     }
 }
