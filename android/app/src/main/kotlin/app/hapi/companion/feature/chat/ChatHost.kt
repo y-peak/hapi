@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.chat
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -71,7 +72,7 @@ internal fun ChatHost(
     val reading = rememberTranscriptReadingState(viewModel.sessionId)
     val transcriptList = rememberLazyListState()
     val keyboard = LocalSoftwareKeyboardController.current
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val reset by viewModel.inspection.reset.collectAsState()
     var handledReset by rememberSaveable(viewModel.sessionId) { mutableLongStateOf(0L) }
     val latestDictation by rememberUpdatedState(dictation)

@@ -113,6 +113,8 @@ internal fun ChatTranscript(
     val reportLayout by rememberUpdatedState(onLayout)
     val reportTail by rememberUpdatedState(onTailDisplayed)
     val isForeground by rememberUpdatedState(foreground)
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val view = androidx.compose.ui.platform.LocalView.current
 
     LaunchedEffect(state.sessionId, listState) {
         var lastVersion = -1L
@@ -210,9 +212,9 @@ internal fun ChatTranscript(
     // Observe tail geometry in an effect instead; drop geometry observation
     // altogether while not following. collectLatest cancels our correction
     // immediately when a reader takes over the scroll.
-    LaunchedEffect(state.sessionId, listState) {
+    LaunchedEffect(state.sessionId, listState, owner, view) {
         snapshotFlow {
-            if (!followsTail || isDragged) null else {
+            if (!isForeground || !followsTail || isDragged) null else {
                 val info = listState.layoutInfo
                 val lastIndex = currentRows.size
                 TailLayout(
@@ -231,7 +233,12 @@ internal fun ChatTranscript(
             // Geometry notifications can arrive during placement. Queue the
             // correction outside that pass; scrollToItem forces remeasurement.
             withContext(Dispatchers.Main) {
-                if (!followsTail || isDragged) return@withContext
+                // onStop can beat the next recomposition. Never force a lazy
+                // list remeasure on a hidden window or on obsolete tail data.
+                if (!isForeground || !view.isAttachedToWindow ||
+                    !owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
+                    !followsTail || isDragged || currentRows.size != tail.lastIndex ||
+                    currentState.messagesVersion != tail.messagesVersion) return@withContext
                 correctingTail = true
                 try {
                     // Includes the fixed history header. The large offset
