@@ -237,7 +237,10 @@ fun SessionListScreen(
                         val meta = row.summary.metadata
                         row.id to meta?.agentSessionId?.takeIf { meta.flavor == "codex" }
                     },
-                        state.searchQuery, state.hasActiveFilters, indexOwner = viewModel) { viewModel.refresh(false) }
+                        state.searchQuery, state.hasActiveFilters, indexOwner = viewModel,
+                        sessions = if (state.lastRefreshedAt != null && !state.isOffline)
+                            state.rows.associateBy { it.id } else emptyMap(),
+                    ) { viewModel.refresh(false) }
                 }
             }
             val hubRows = when {

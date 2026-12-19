@@ -65,6 +65,7 @@ internal fun PeakPanel(
     api: HapiApi, open: (String) -> Unit, onRemoved: (String) -> Unit, visible: Map<String, String?>,
     query: String, filters: Boolean,
     indexOwner: app.hapi.companion.feature.sessions.SessionListViewModel? = null,
+    sessions: Map<String, app.hapi.companion.feature.sessions.SessionRowUi> = emptyMap(),
     refresh: () -> Unit,
 ): HomeFeed {
     var tab by remember { mutableStateOf(FeedTab.All) }
@@ -189,6 +190,29 @@ internal fun PeakPanel(
             val r = rows!!.getJSONObject(i)
             MacThread(r.getString("id"), r.getString("title"), r.optString("sid"), r.optBoolean("active"),
                 sections.find { it.id == r.optString("sectionId") }, r.optLong("position", Long.MAX_VALUE))
+        }
+    }
+    // Resolve unsuccessful native turns once when sessions settle, not on
+    // every sidebar poll. Running notifications have priority on the Mac bridge.
+    val idle = if (!online) emptyMap() else
+        threads.mapNotNull { row ->
+            sessions[row.sid]?.takeIf { row.active && it.summary.active && !it.summary.thinking }?.let {
+                row.sid to it.summary.contentRevision
+            }
+        }.toMap()
+    var outcomes by remember(api) { mutableStateOf(emptyMap<Pair<String, Long?>, String>()) }
+    val canCheck = sessions.values.none { it.summary.thinking }
+    LaunchedEffect(api, idle, canCheck) {
+        outcomes = outcomes.filterKeys { (sid, rev) -> sid in idle && idle[sid] == rev }
+        if (!canCheck) return@LaunchedEffect
+        for (ids in idle.keys.chunked(16)) {
+            try {
+                val states = JSONObject(api.peakTasks(ids)).optJSONObject("states") ?: break
+                outcomes += ids.associate { id ->
+                    (id to idle[id]) to states.optJSONObject(id)?.optString("status").orEmpty()
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { break } // Read receipts still work without the native bridge.
         }
     }
     var managing by remember { mutableStateOf<MacThread?>(null) }
@@ -318,6 +342,7 @@ internal fun PeakPanel(
             restore = { action(item, "restore") },
             remove = { confirm = item },
             open = { open(item.sid) }, manage = { managing = item },
+            badge = if (online) sessions[item.sid]?.turnBadge(outcomes[item.sid to idle[item.sid]]) else null,
             restoring = restoring?.id == item.id, justRestored = restored?.id == item.id)
     }
 }

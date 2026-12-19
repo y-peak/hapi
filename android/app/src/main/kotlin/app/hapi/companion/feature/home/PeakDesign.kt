@@ -85,7 +85,7 @@ internal fun FeedTabs(feed: PeakFeed, selected: FeedTab, select: (FeedTab)->Unit
 @Composable
 internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boolean,
                     restore: () -> Unit, remove: () -> Unit, open: () -> Unit, manage: () -> Unit = {},
-                    restoring: Boolean = false, justRestored: Boolean = false) {
+                    restoring: Boolean = false, justRestored: Boolean = false, badge: TurnBadge? = null) {
     val colors = MaterialTheme.colorScheme
     val width = with(LocalDensity.current) { 78.dp.toPx() }
     var revealed by remember(item.id, item.sid) { mutableStateOf(false) }
@@ -130,10 +130,19 @@ internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boo
                 if (item.section?.pinned == true) ActionIcon(ActionGlyph.Pin)
                 else Icon(painterResource(R.drawable.ic_sym_chat_bubble), null, Modifier.size(20.dp))
             }
-            Text(item.title, Modifier.weight(1f).padding(horizontal = 10.dp),
-                style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val stacked = LocalDensity.current.fontScale > 1.2f ||
+                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 365
+            val showBelow = stacked && item.active && !restoring && !justRestored
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(item.title, style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (showBelow && badge != null) TurnLabel(badge)
+            }
             if (restoring || (justRestored && item.active)) {
                 RestoreStatus(done = !restoring)
+            } else if (!showBelow && item.active && badge != null) {
+                TurnLabel(badge)
             } else if (!item.active) FilledTonalButton(onClick = restore, enabled = online && !busy && !revealed,
                 contentPadding = PaddingValues(horizontal = 14.dp), shape = RoundedCornerShape(14.dp)) {
                 Text("恢复")

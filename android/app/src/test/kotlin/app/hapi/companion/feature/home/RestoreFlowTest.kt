@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import app.hapi.companion.ui.theme.HapiTheme
+import app.hapi.companion.feature.sessions.SessionRowUi
+import app.hapi.protocol.wire.SessionSummary
 import app.hapi.data.api.HapiApi
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -33,6 +35,39 @@ class RestoreFlowTest {
         val visible = mapOf("old" to tid, "echo" to tid, "other" to "other-thread", "no-id" to null)
         assertEquals(setOf("echo"), restoringCopies(old, visible))
         assertEquals(emptySet(), restoringCopies(null, visible))
+    }
+
+    @Test fun sameCardTracksCompletionAndReadReceiptWithoutLosingItsOpenAction() {
+        val running = SessionSummary(id = "hub", active = true, thinking = true, contentRevision = 7)
+        val row = mutableStateOf(SessionRowUi(running, "同名", null, null, "codex", unread = true))
+        var opened = ""
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val body = if (request.url.encodedPath == "/api/peak/status")
+                """{"online":true,"threads":[{"id":"$tid","title":"同名","sid":"hub","active":true}]}"""
+            else """{"states":{"hub":{"status":"completed"}}}"""
+            Response.Builder().request(request).code(200).message("OK").protocol(Protocol.HTTP_1_1)
+                .body(body.toResponseBody()).build()
+        }.build()
+        val api = HapiApi("https://fixture.invalid", client)
+        compose.setContent {
+            HapiTheme {
+                Column {
+                    val panel = PeakPanel(api, { opened = it }, {}, mapOf("hub" to tid), "", false,
+                        sessions = mapOf("hub" to row.value)) {}
+                    panel.feed.ordered.forEach { panel.card(it) }
+                }
+            }
+        }
+        compose.waitUntil(4000) { compose.onAllNodesWithText("进行中").fetchSemanticsNodes().isNotEmpty() }
+        compose.runOnIdle { row.value = row.value.copy(summary = running.copy(thinking = false)) }
+        compose.onNodeWithText("已完成").assertIsDisplayed()
+        compose.onNodeWithText("同名").performClick()
+        assertEquals("hub", opened)
+        compose.onNodeWithText("已完成").assertExists()
+        compose.runOnIdle { row.value = row.value.copy(unread = false) }
+        compose.onNodeWithText("已查看").assertIsDisplayed()
+        compose.onNodeWithText("已完成").assertDoesNotExist()
     }
 
     @Test fun restoreFinishesInListAndOpensOnlyOnTap() = exercise(true)
