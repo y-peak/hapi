@@ -28,6 +28,7 @@ import app.hapi.protocol.chat.AgentReasoningBlock
 import app.hapi.protocol.chat.AggregatedAssistantMeta
 import app.hapi.companion.feature.home.GlobalConnectionNotice
 import app.hapi.companion.feature.sessions.SessionListViewModel
+import app.hapi.companion.feature.sessions.replyTargets
 import app.hapi.companion.feature.sessions.CursorReopenGate
 import app.hapi.companion.feature.sessions.formatReopenError
 import app.hapi.companion.feature.newsession.CursorModels
@@ -196,11 +197,12 @@ internal fun includeEarlierRequests(
     blocks: List<ChatBlock>,
     agent: AgentState?,
     oldestMessage: Long?,
+    targets: Set<String> = agent?.requests?.keys.orEmpty(),
 ): List<ChatBlock> {
     if (oldestMessage == null || agent == null) return blocks
     val earlier = agent.requests.orEmpty().filter { (id, request) ->
         val created = request.createdAt
-        created != null && created < oldestMessage && agent.completedRequests?.containsKey(id) != true
+        id in targets && created != null && created < oldestMessage && agent.completedRequests?.containsKey(id) != true
     }
     if (earlier.isEmpty()) return blocks
     val seen = blocks.mapTo(mutableSetOf()) { it.id }
@@ -3742,8 +3744,10 @@ class ChatViewModel(
         // renders; user blocks survive projection untouched, so every
         // entry's target block keeps its row and position in the list.
         val outlineItems = buildConversationOutline(reduced.blocks)
-        val transcript = if (agentState?.requests.isNullOrEmpty()) reduced.blocks else
-            includeEarlierRequests(reduced.blocks, agentState, normalized.minOfOrNull { it.createdAt })
+        val targets = if (inputs.detail?.thinking == true) emptySet() else
+            replyTargets(agentState, inputs.summary, inputs.detail?.lastUserMessageAt)
+        val transcript = if (targets.isEmpty()) reduced.blocks else
+            includeEarlierRequests(reduced.blocks, agentState, normalized.minOfOrNull { it.createdAt }, targets)
         val visibleBlocks = buildVisibleChatBlocks(
             filterEmptyReasoning(transcript),
             ToolGroupingOptions(hasMoreMessages = window.hasMore, previousGroups = previousGroups),
@@ -3787,7 +3791,7 @@ class ChatViewModel(
             processSteps = visibleBlocks.filterIsInstance<ToolCallBlock>().filter(::opensToolProcess)
                 .associate { it.id to it.children.size },
             permissionOverrides = inputs.permissionOverrides,
-            pendingReplyIds = inputs.detail?.agentState?.requests?.keys.orEmpty(),
+            pendingReplyIds = targets,
             hasMore = window.hasMore,
             isLoadingOlder = window.isLoadingMore,
             isSyncingTail = window.isSyncingTail,

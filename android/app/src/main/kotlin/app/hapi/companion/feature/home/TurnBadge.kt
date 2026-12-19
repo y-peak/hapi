@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.feature.sessions.SessionRowUi
+import app.hapi.companion.feature.sessions.hasCurrentRequest
 import app.hapi.companion.ui.theme.Wash
 import kotlin.math.sin
 
@@ -35,7 +36,7 @@ internal fun SessionRowUi.turnBadge(outcome: String? = null): TurnBadge? {
     return when {
         !summary.active -> null
         summary.thinking || runningJob != null -> TurnBadge.Running
-        summary.pendingRequestsCount > 0 -> TurnBadge.Waiting
+        summary.hasCurrentRequest -> TurnBadge.Waiting
         outcome == "interrupted" -> TurnBadge.Stopped
         outcome == "failed" || (error != null && !error.recovered && error.acknowledgedAt == null) -> TurnBadge.Failed
         !summary.hasConversationContent && (summary.contentRevision ?: 0) == 0L -> null

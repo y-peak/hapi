@@ -19,6 +19,7 @@ import app.hapi.protocol.chat.AgentTextBlock
 import app.hapi.protocol.chat.ChatToolCall
 import app.hapi.protocol.chat.ToolCallBlock
 import app.hapi.protocol.chat.ToolPermission
+import app.hapi.companion.feature.sessions.replyTargets
 import app.hapi.protocol.wire.AgentState
 import app.hapi.protocol.wire.AgentStateRequest
 import app.hapi.protocol.wire.AgentStateCompletedRequest
@@ -71,12 +72,25 @@ class TranscriptResumeTest {
 
     @Test fun pendingQuestionWinsOverApprovalAndIgnoresStaleCards() {
         val state = initial(emptyList()).copy(
+            header = ChatHeaderUi("chat", active = true, thinking = false, subtitle = null),
             blocks = listOf(request("q", "AskUserQuestion"), request("a", "Bash"), request("old", "AskUserQuestion")),
             pendingReplyIds = setOf("a", "q"),
         )
         assertEquals(1, state.replyRow())
         assertEquals(2, state.copy(permissionOverrides = mapOf("q" to PermissionRowOverride.Resolving)).replyRow())
         assertEquals(null, state.copy(pendingReplyIds = emptySet()).replyRow())
+    }
+
+    @Test fun olderAsyncPromptDoesNotReplaceLiveOutputOrHideAnApproval() {
+        val id = "codex-async-question:old"
+        val agent = AgentState(requests = mapOf(
+            id to AgentStateRequest("request_user_input", createdAt = 1),
+            "allow" to AgentStateRequest("Bash", createdAt = 1),
+        ))
+        val targets = replyTargets(agent, null, 2)
+        assertEquals(setOf("allow"), targets)
+        assertEquals(setOf(id, "allow"), replyTargets(agent, null, 1))
+        assertEquals(listOf("allow"), includeEarlierRequests(emptyList(), agent, 3, targets).map { it.id })
     }
 
     @Test fun lateReplyCardIsShownAboveLaterMessagesUntilAnswered() {
@@ -100,7 +114,16 @@ class TranscriptResumeTest {
                 pendingReplyIds = setOf("q"), messagesVersion = 1)
         }
         compose.runOnIdle {
+            // The pending card arrived while this session was still running.
+            assertFalse(list.canScrollForward)
+            state.value = state.value.copy(header = state.value.header.copy(thinking = false))
+        }
+        compose.runOnIdle {
             assertEquals(11, list.firstVisibleItemIndex)
+            state.value = state.value.copy(header = state.value.header.copy(thinking = true))
+        }
+        compose.runOnIdle {
+            assertFalse(list.canScrollForward)
             state.value = state.value.copy(pendingReplyIds = emptySet())
         }
         compose.runOnIdle { assertFalse(list.canScrollForward) }

@@ -4,6 +4,7 @@ import app.hapi.companion.feature.sessions.SessionRowUi
 import app.hapi.data.store.LastSeenState
 import app.hapi.data.store.LastSeenStore
 import app.hapi.protocol.wire.SessionSummary
+import app.hapi.protocol.wire.PendingRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -22,6 +23,15 @@ class TurnBadgeTest {
         assertNull(badge(read = 7))
         assertEquals(TurnBadge.New, badge(base.copy(contentRevision = 8), read = 7))
         assertEquals(TurnBadge.New, badge(base.copy(id = "two"), read = 7))
+    }
+
+    @Test fun olderNonBlockingQuestionDoesNotKeepTheListWaiting() {
+        val old = PendingRequest("codex-async-question:old", "input", "request_user_input", 10)
+        val item = base.copy(lastUserMessageAt = 20, pendingRequestsCount = 1, pendingRequests = listOf(old))
+        assertEquals(TurnBadge.New, badge(item))
+        assertEquals(TurnBadge.Waiting, badge(item.copy(lastUserMessageAt = 9)))
+        assertEquals(TurnBadge.Waiting, badge(item.copy(pendingRequestsCount = 2)))
+        assertEquals(TurnBadge.Waiting, badge(item.copy(pendingRequests = listOf(old.copy(id = "blocking")))))
     }
 
     @Test fun runningAndWaitingOverrideReceipt() {

@@ -69,7 +69,7 @@ private data class TranscriptItem(val block: VisibleChatBlock) {
 // Interactive tools stay outside tool groups. Only live request IDs can
 // designate a reply row, even when an old snapshot still looks actionable.
 internal fun ChatUiState.replyRow(): Int? {
-    if (pendingReplyIds.isEmpty()) return null
+    if (!header.active || header.thinking || pendingReplyIds.isEmpty()) return null
     var approval: Int? = null
     for (i in blocks.indices.reversed()) {
         val tool = (blocks[i] as? ToolCallBlock)?.tool ?: continue
@@ -128,7 +128,8 @@ internal fun ChatTranscript(
     val currentIDs by rememberUpdatedState(rowIDs)
     val currentState by rememberUpdatedState(state)
     var bypassedReply by rememberSaveable(state.sessionId) { mutableStateOf<String?>(null) }
-    val target = remember(state.blocks, state.pendingReplyIds, state.permissionOverrides) { state.replyRow() }
+    val target = remember(state.blocks, state.pendingReplyIds, state.permissionOverrides,
+        state.header.active, state.header.thinking) { state.replyRow() }
     val replyRow by rememberUpdatedState(target?.takeUnless { rows[it - 1].id == bypassedReply })
     val currentJumpToken by rememberUpdatedState(jumpToken)
     val reportViewport by rememberUpdatedState(onViewport)
