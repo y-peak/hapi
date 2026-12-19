@@ -440,15 +440,17 @@ private fun SessionRows(
     val (pinned, remaining) = remember(rows, grouped) {
         rows.partition { it.summary.globalPinned == true || (!grouped && it.summary.pinned == true) }
     }
-    val sections = remember(remaining, grouped) {
+    val indexed = peak?.feed?.linked?.keys.orEmpty()
+    val sections = remember(remaining, grouped, indexed) {
         if (grouped) remaining.groupBy { row ->
             val meta = row.summary.metadata
-            meta?.machineId to projectFolderPath(meta)
+            folderKey(meta?.machineId, projectFolderPath(meta), row.id in indexed)
         } else emptyMap()
     }
     val folderLabels = remember(sections) {
-        sections.keys.groupBy({ it.first }, { it.second }).mapValues { (_, paths) ->
-            projectFolderLabels(paths.filterNotNull().toSet())
+        sections.keys.groupBy({ it.first }, { it.second }).mapValues { (machine, paths) ->
+            val distinct = paths.filterNotNull().toSet()
+            if (machine == INDEXED_MAC) macFolderLabels(distinct) else projectFolderLabels(distinct)
         }
     }
     LazyColumn(modifier = Modifier.fillMaxSize(),
@@ -464,7 +466,15 @@ private fun SessionRows(
         fun androidx.compose.foundation.lazy.LazyListScope.sessionRows(items: List<SessionRowUi>) {
             items(items, key = { "session:${it.id}" }) { row ->
                 SessionCard {
-                    SwipeableSessionRow(row, onOpen, onLongPress, onSwipePin, onSwipeEnd)
+                    val display = if (row.id in indexed) {
+                        val tree = row.summary.metadata?.worktree
+                        val branch = tree?.let { it.name.ifBlank { it.branch } }
+                        val folder = if (!grouped || row in pinned) {
+                            projectFolderPath(row.summary.metadata)?.let { macFolderLabels(setOf(it))[it] }
+                        } else null
+                        row.copy(machine = null, meta = listOfNotNull(folder, branch).joinToString(" · ").ifBlank { null })
+                    } else row
+                    SwipeableSessionRow(display, onOpen, { onLongPress(row) }, { onSwipePin(row) }, { onSwipeEnd(row) })
                     if (peak != null) peak.feed.linked[row.id]?.let { peak.card(it, true) }
                 }
             }
@@ -497,12 +507,15 @@ private fun SessionRows(
                         // Labels already use the shortest distinguishing suffix. Let it wrap
                         // instead of truncating the only part that distinguishes two folders.
                         Text(title, style = MaterialTheme.typography.titleSmall)
-                        first.machine?.let { machine ->
+                        if (machine != INDEXED_MAC) first.machine?.let { machine ->
                             Text(machineFilterLabel(machine), style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
-                    Text(members.size.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Text(members.size.toString(), modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
             if (expanded) sessionRows(members)

@@ -25,3 +25,28 @@ internal fun projectFolderLabels(paths: Set<String>): Map<String, String> {
     }
     return labels
 }
+
+// Per-thread HAPI homes have different machine IDs even on the same indexed Mac.
+internal const val INDEXED_MAC = "peak:local-mac"
+
+internal fun folderKey(machine: String?, path: String?, indexed: Boolean): Pair<String?, String?> =
+    if (indexed) INDEXED_MAC to path?.trimEnd('/') else machine to path
+
+internal fun macFolderLabels(paths: Set<String>): Map<String, String> {
+    val compact = projectFolderLabels(paths)
+    val names = paths.associateWith { path ->
+        when {
+            Regex("""(?:^|/)\d{4}-\d{2}-\d{2}/new-chat$""").containsMatchIn(path) -> "日常对话"
+            else -> path.substringAfterLast('/').ifBlank { path }
+        }
+    }
+    val counts = names.values.groupingBy { it }.eachCount()
+    return names.mapValues { (path, name) ->
+        when {
+            counts[name] == 1 -> name
+            name == "日常对话" && path.endsWith("/new-chat") ->
+                name + " · " + compact.getValue(path).removeSuffix("/new-chat")
+            else -> compact.getValue(path)
+        }
+    }
+}
