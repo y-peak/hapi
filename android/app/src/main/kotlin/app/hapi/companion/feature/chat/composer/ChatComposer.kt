@@ -179,6 +179,12 @@ fun ChatComposer(
     var schedulePickerOpen by schedulePicker
     var card by remember { mutableStateOf(IntRect.Zero) }
     var focused by remember { mutableStateOf(false) }
+    // Release the IME window when the chat is fully hidden. Do not act on a
+    // transient pause (e.g. notification shade) or reset draft/caret state.
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        if (focused) focusManager.clearFocus(force = true)
+    }
     val hasSchedule = pendingSchedule != null
     // An open panel stays interactive while the tray fills (the clock button
     // alone only disables the *entry*): every pick in it would arm the

@@ -27,10 +27,17 @@ import app.hapi.data.push.PushPayload
  */
 object NotificationChannels {
 
+    const val TASK_DONE = "peak_task_done_v1"
+    const val TASK_SYNC = "peak_task_sync_v1"
+
     fun ensureCreated(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         manager.createNotificationChannels(
             listOf(
+                NotificationChannel(TASK_DONE, context.getString(R.string.peak_task_done),
+                    NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) },
+                NotificationChannel(TASK_SYNC, context.getString(R.string.peak_task_sync),
+                    NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) },
                 NotificationChannel(
                     PushPayload.CHANNEL_PERMISSION_REQUESTS,
                     context.getString(R.string.channel_permission_requests),

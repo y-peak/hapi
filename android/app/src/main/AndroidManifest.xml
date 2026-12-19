@@ -12,13 +12,9 @@
          denial just silences the OS surface — in-app SSE is unaffected. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- WorkManager's library manifest merges FOREGROUND_SERVICE in; we
-         never run foreground work (expedited is API 31+ JobScheduler only,
-         see NotificationActionReceiver), so strip it from the merged
-         manifest — Play flags FGS permissions for declaration review. -->
-    <uses-permission
-        android:name="android.permission.FOREGROUND_SERVICE"
-        tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- QR pairing only; the app is fully usable without a camera
          (manual hub URL + token entry), hence required="false". -->
@@ -116,6 +112,11 @@
                 android:value="true" />
         </service>
 
+        <service
+            android:name=".fcm.TaskSyncService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <!-- FCM entry point (B-M4a). Data-only messages per the companion
              contract; inert when no Firebase config is present. -->
         <service
@@ -148,7 +149,7 @@
 
         <!-- HAPI only requests expedited work on API 31+, where JobScheduler
              handles it. Remove WorkManager's unused foreground fallback from
-             the merged manifest so the app declares no FGS capability. -->
+             the merged manifest. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             tools:node="remove" />

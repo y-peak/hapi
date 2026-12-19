@@ -112,6 +112,32 @@ def quota():
         return quota_cache or dict(ok=False)
 
 
+def tasks(auth, ids):
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 16 or not all(
+            isinstance(sid, str) and re.fullmatch("[a-f0-9-]{36}", sid) for sid in ids):
+        return dict(ok=False)
+    selected = bindings(auth)
+    with lock:
+        mapping = {tid: v["sid"] for tid, v in selected.items()
+                   if tid in titles and v["active"] and v["sid"] in ids}
+        if not mapping:
+            return dict(ok=True, states={})
+        if not online() or "tasks" in commands:
+            return dict(ok=False)
+        cmd = dict(op="tasks", key=uuid.uuid4().hex, event=threading.Event(),
+                   sent=False, payload=list(mapping))
+        commands["tasks"] = cmd
+    try:
+        if not cmd["event"].wait(12) or not cmd["result"].get("ok"):
+            return dict(ok=False)
+        result = cmd["result"]
+        return dict(ok=True, now=result["now"],
+                    states={mapping[t]: v for t, v in result["states"].items() if t in mapping})
+    finally:
+        with lock:
+            commands.pop("tasks", None)
+
+
 def mac(payload):
     if (not isinstance(payload, dict) or not all(isinstance(v, str) for v in payload.values())
             or not re.fullmatch("[0-9a-f-]{36}", payload.get("key", ""))):
@@ -275,6 +301,11 @@ class Handler(BaseHTTPRequestHandler):
                     self.end_headers()
                     shutil.copyfileobj(f, self.wfile)
                 return
+        if path == "/api/peak/tasks" and self.command == "POST":
+            n = int(self.headers.get("Content-Length", 0))
+            if not 0 < n <= 1024:
+                return self.send({}, 400)
+            return self.send(tasks(auth, json.loads(self.rfile.read(n))))
         if path == "/api/peak/mac" and self.command == "POST":
             n = int(self.headers.get("Content-Length", 0))
             if not 0 < n <= 8192:

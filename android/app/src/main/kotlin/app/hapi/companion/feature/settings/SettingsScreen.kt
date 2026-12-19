@@ -133,6 +133,21 @@ internal fun SettingsGeneralContent(
     onSetDictationLanguage: (String?) -> Unit = {},
     onBack: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var trace by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+    trace?.let { lines ->
+        AlertDialog(
+            onDismissRequest = { trace = null },
+            title = { Text("切换记录") },
+            text = {
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(lines, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.verticalScroll(rememberScrollState()))
+                }
+            },
+            confirmButton = { TextButton(onClick = { trace = null }) { Text("关闭") } },
+        )
+    }
     var showFollowUpDialog by rememberSaveable { mutableStateOf(false) }
     val followUpLabels = mapOf(
         "steer" to stringResource(R.string.settings_follow_up_steer),
@@ -289,6 +304,21 @@ internal fun SettingsGeneralContent(
             }
 
             SettingsSection(title = stringResource(R.string.settings_section_about)) {
+                SettingsRow(
+                    label = "任务完成通知",
+                    value = "系统设置",
+                    onClick = {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+                    },
+                )
+                SettingsDivider()
+                SettingsRow(
+                    label = "切换记录",
+                    value = "仅本次运行",
+                    onClick = { trace = app.hapi.companion.TaskSwitchTrace.snapshot() },
+                )
+                SettingsDivider()
                 SettingsRow(
                     label = stringResource(R.string.settings_app_version),
                     value = BuildConfig.VERSION_NAME,

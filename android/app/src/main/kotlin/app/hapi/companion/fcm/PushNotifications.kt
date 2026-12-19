@@ -113,6 +113,17 @@ object PushNotifications {
         notify(context, tag, builder.build())
     }
 
+    internal fun taskComplete(context: Context, sessionId: String) {
+        val notification = baseBuilder(context, NotificationChannels.TASK_DONE, sessionId)
+            .setContentTitle(context.getString(R.string.peak_task_done))
+            .setContentText(context.getString(R.string.peak_task_open))
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        notify(context, "task-$sessionId", notification)
+    }
+
     fun cancel(context: Context, tag: String) {
         NotificationManagerCompat.from(context).cancel(tag, NOTIFICATION_ID)
     }

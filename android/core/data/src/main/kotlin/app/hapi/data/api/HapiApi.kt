@@ -201,6 +201,12 @@ class HapiApi internal constructor(
 
     suspend fun peakStatus(): String = requestText("GET", url("api", "peak", "status").build())
 
+    suspend fun peakTasks(ids: Collection<String>): String = requestText(
+        "POST", url("api", "peak", "tasks").build(),
+        kotlinx.serialization.json.JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })
+            .toString().toRequestBody(JSON_MEDIA_TYPE), tier = CallTimeoutTier.ARCHIVE,
+    )
+
     suspend fun peakQuota(): String = requestText("GET", url("api", "peak", "quota").build(), tier = CallTimeoutTier.ARCHIVE)
 
     suspend fun peakAction(action: String, id: String, token: String = ""): String {

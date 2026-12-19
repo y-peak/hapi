@@ -38,6 +38,18 @@ class HapiApiTest {
     private val jwt = fakeJwt(expSeconds = 4_000_000_000)
 
     @Test
+    fun peakTasksUsesAuthenticatedPostWithOnlySessionIds() = runBlocking {
+        val body = """{"ok":true,"states":{}}"""
+        server.enqueue(MockResponse().setBody(body))
+        assertEquals(body, session.api.peakTasks(listOf("one", "two")))
+        val req = server.takeRequest()
+        assertEquals("/api/peak/tasks", req.path)
+        assertEquals("POST", req.method)
+        assertEquals("Bearer $jwt", req.getHeader("Authorization"))
+        assertEquals("""["one","two"]""", req.body.readUtf8())
+    }
+
+    @Test
     fun peakProgressUsesDownloadedBytes() = runBlocking {
         val body = "x".repeat(250_000)
         server.enqueue(MockResponse().setBody(body))

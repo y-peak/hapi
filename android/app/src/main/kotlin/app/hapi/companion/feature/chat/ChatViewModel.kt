@@ -572,6 +572,7 @@ class ChatViewModel(
     /** Exponential backoff ladder for cold-open load failure retries. */
     retainedTray: ComposerAttachments? = null,
     val loadPeakQuota: (suspend () -> String)? = null,
+    private val prepareTaskNotification: () -> Unit = {},
     private val coldOpenRetryDelaysMs: List<Long> = DEFAULT_COLD_OPEN_RETRY_DELAYS_MS,
 ) {
     // The holder's scope is a Default worker scope, NOT the coordinator's
@@ -2396,6 +2397,7 @@ class ChatViewModel(
                 deliveryMode = deliveryMode,
             )
             return try {
+                if (scheduledAt == null) prepareTaskNotification()
                 api.sendMessage(sessionId, request)
                 store.updateStatus(localId, successStatus())
                 true

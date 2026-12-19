@@ -8,17 +8,20 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import app.hapi.companion.di.AppGraph
 import app.hapi.companion.di.LocalAppGraph
 import app.hapi.companion.fcm.PushNotifications
+import app.hapi.companion.fcm.TaskSyncService
 import app.hapi.companion.feature.settings.ThemeMode
 import app.hapi.companion.feature.settings.ThemeSettings
 import app.hapi.companion.feature.share.parseSharedIntent
@@ -27,7 +30,10 @@ import app.hapi.companion.ui.markdown.CodeWrapState
 import app.hapi.companion.ui.markdown.LocalCodeWrap
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.protocol.pairing.BindLink
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -51,12 +57,22 @@ class MainActivity : AppCompatActivity() {
 
     private val notificationPermissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            // Denial is respected silently: pushes still arrive and update in-app
-            // state via SSE; only the OS notification surface stays quiet.
+            if (it) startRunningTasks()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TaskSwitchTrace.record(if (savedInstanceState == null) "创建窗口" else "重建窗口")
+        lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> TaskSwitchTrace.record("可见")
+                Lifecycle.Event.ON_RESUME -> TaskSwitchTrace.record("回到前台")
+                Lifecycle.Event.ON_PAUSE -> TaskSwitchTrace.record("暂停")
+                Lifecycle.Event.ON_STOP -> TaskSwitchTrace.record("进入后台")
+                Lifecycle.Event.ON_DESTROY -> TaskSwitchTrace.record("关闭窗口")
+                else -> Unit
+            }
+        })
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= 30) {
             // Compose's imePadding is the single keyboard-inset owner. With the
@@ -69,7 +85,7 @@ class MainActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         }
-        if (savedInstanceState == null) {
+        if (shouldRouteLaunch(intent.flags, savedInstanceState != null)) {
             // Only a fresh launch consumes the launching intent — after a
             // config change / process restore the same (already-consumed)
             // intent is redelivered and must not resurrect the confirm card
@@ -107,10 +123,37 @@ class MainActivity : AppCompatActivity() {
             }
         }
         maybeRequestNotificationPermission()
+        if (!PushBinding.isAvailable(this)) lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                appGraph.activeHubGraph.collectLatest { hub ->
+                    hub ?: return@collectLatest
+                    hub.sessionStore.sessions.map { rows ->
+                        rows.filter { it.active && it.thinking }.map { it.id }.toSet()
+                    }.distinctUntilChanged().collect { ids ->
+                        if (ids.isNotEmpty()) TaskSyncService.watch(applicationContext, hub, ids)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startRunningTasks() {
+        val hub = appGraph.activeHubGraph.value ?: return
+        val ids = hub.sessionStore.sessions.value.filter { it.active && it.thinking }.map { it.id }.toSet()
+        if (ids.isNotEmpty()) TaskSyncService.watch(applicationContext, hub, ids)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        TaskSwitchTrace.record(if (hasFocus) "获得焦点" else "失去焦点")
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!shouldRouteLaunch(intent.flags, restored = false)) {
+            TaskSwitchTrace.record("从最近任务返回")
+            return
+        }
         handleBindIntent(intent)
         handleOpenSessionIntent(intent)
         handleShareIntent(intent)
@@ -148,20 +191,15 @@ class MainActivity : AppCompatActivity() {
         appGraph.pendingOpenSessionId.value = sessionId
     }
 
-    /**
-     * POST_NOTIFICATIONS (API 33+) — asked only once a hub is actually
-     * paired (never on the pristine first open) and only when push can work
-     * at all ([PushBinding.isAvailable]). Waiting on the roster flow means a
-     * fresh pairing in this very session triggers the prompt right away.
-     */
+    /** Both local task notifications and FCM need the runtime permission. */
     private fun maybeRequestNotificationPermission() {
         if (Build.VERSION.SDK_INT < 33) return
-        if (!PushBinding.isAvailable(this)) return
         lifecycleScope.launch {
             appGraph.hubRegistry.state.first { it.hubs.isNotEmpty() }
-            val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-            if (!granted) {
+            val prefs = getSharedPreferences("peak", MODE_PRIVATE)
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                !prefs.getBoolean("notificationsAsked", false)) {
+                prefs.edit().putBoolean("notificationsAsked", true).apply()
                 notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }

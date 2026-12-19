@@ -195,6 +195,38 @@ def shared_desktop():
                           stdout=subprocess.DEVNULL).returncode == 0
 
 
+def task_states(ids):
+    """Only read turn metadata. Never resume a thread or request its items."""
+    allowed = catalogue()
+    states = {}
+    with unix_connect(str(local.sock), open_timeout=2, close_timeout=1) as ws:
+        deadline = time.monotonic() + 5
+
+        def rpc(i, method, params):
+            ws.send(json.dumps(dict(id=i, method=method, params=params)))
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError()
+                r = json.loads(ws.recv(timeout=remaining))
+                if r.get("id") == i and "method" not in r:
+                    return r.get("result") or {}
+
+        rpc(1, "initialize", dict(clientInfo=dict(name="peak_tasks", version="1"),
+                                  capabilities=dict(experimentalApi=True)))
+        ws.send(json.dumps(dict(method="initialized")))
+        for index, tid in enumerate(ids[:16], 2):
+            if tid not in allowed:
+                continue
+            rows = rpc(index, "thread/turns/list", dict(
+                threadId=tid, limit=1, itemsView="notLoaded", sortDirection="desc",
+            )).get("data")
+            if rows:
+                row = rows[0]
+                states[tid] = {k: row.get(k) for k in ("id", "status", "startedAt", "completedAt")}
+    return dict(ok=True, now=int(time.time()), states=states)
+
+
 def run():
     rapid_until = 0
     previous = None
@@ -216,7 +248,9 @@ def run():
             delay = 1
             if "key" in response:
                 try:
-                    if response["op"] == "quota":
+                    if response["op"] == "tasks":
+                        result = task_states(response["payload"])
+                    elif response["op"] == "quota":
                         result = read_quota(unix_connect, local.sock)
                     elif response["op"] == "mac":
                         rapid_until = time.monotonic() + 60

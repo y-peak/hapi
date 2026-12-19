@@ -1131,6 +1131,9 @@ private class ChatViewModelHolder(
         drafts = hubGraph.chatDrafts,
         retainedTray = hubGraph.tray(sessionId),
         loadPeakQuota = hubGraph.session.api::peakQuota,
+        prepareTaskNotification = {
+            app.hapi.companion.fcm.TaskSyncService.watch(appContext, hubGraph, setOf(sessionId))
+        },
         scratchlist = hubGraph.scratchlistStore,
         recentSkills = hubGraph.recentSkills(sessionId),
         lifecycleForeground = hubGraph.lifecycleForeground,

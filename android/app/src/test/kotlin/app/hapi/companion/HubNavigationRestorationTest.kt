@@ -34,6 +34,13 @@ class HubNavigationRestorationTest {
     private lateinit var navController: NavHostController
     private var firstComposedDestination: String? = null
 
+    @Test fun firstReturnFromBackgroundKeepsTheOpenChat() = withNavigation { scenario ->
+        openChat()
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        assertDestination(Routes.CHAT, SESSION)
+    }
+
     @Test fun sameHubRecreationKeepsTheExactOpenChat() = withNavigation { scenario ->
         openChat()
         scenario.recreate()

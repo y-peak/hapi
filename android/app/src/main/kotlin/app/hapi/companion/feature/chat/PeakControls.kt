@@ -100,6 +100,10 @@ private fun effortLabel(value: String?, fallback: String) = when (value) {
 @Composable
 internal fun PeakControls(card: IntRect, config: SessionConfigUi, permissions: () -> Unit, load: () -> Unit, model: (String?) -> Unit, effort: (String?) -> Unit, tier: (String) -> Unit) {
     var panel by remember { mutableStateOf("") }
+    // This Popup owns a separate focusable Android window.
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+        panel = ""
+    }
     LaunchedEffect(config.active, config.model) { load() }
     val models = config.modelOptions.orEmpty()
     val levels = config.effortOptions.orEmpty().filter { it.value != null }
