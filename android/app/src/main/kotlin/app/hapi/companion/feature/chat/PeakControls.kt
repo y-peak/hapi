@@ -1,6 +1,8 @@
 package app.hapi.companion.feature.chat
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -15,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.protocol.catalog.PermissionMode
 import kotlin.math.roundToInt
+import app.hapi.companion.ui.theme.hapi
 
 @Composable
 internal fun PeakTuneIcon(label: String) {
@@ -78,7 +81,7 @@ private fun effortLabel(value: String?, fallback: String) = when (value) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PeakControls(config: SessionConfigUi, load: () -> Unit, model: (String?) -> Unit, effort: (String?) -> Unit) {
+internal fun PeakControls(config: SessionConfigUi, permissions: () -> Unit, load: () -> Unit, model: (String?) -> Unit, effort: (String?) -> Unit) {
     var panel by remember { mutableStateOf("") }
     LaunchedEffect(config.active, config.model) { load() }
     val models = config.modelOptions.orEmpty()
@@ -87,17 +90,35 @@ internal fun PeakControls(config: SessionConfigUi, load: () -> Unit, model: (Str
     val selected = levels.indexOfFirst { it.value == normalizedCurrentEffort(config) }
     val labels = levels.map { effortLabel(it.value, it.label) }
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { load(); panel = "model" }, modifier = Modifier.weight(1f, fill = false)) {
-            Text(models.find { it.value == current }?.label?.removeSuffix(" · default") ?: current ?: "默认模型",
-                Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            DownMark()
+    val mode = config.permissionMode ?: "default"
+    val access = when (mode) {
+        "yolo" -> "完全访问"
+        "read-only" -> "只读"
+        "autoReview", "auto" -> "自动"
+        "default" -> "默认权限"
+        else -> config.permissionModes.find { it.wireId == mode }?.label ?: mode
+    }
+    val style = MaterialTheme.typography.bodyMedium
+    val dark = MaterialTheme.hapi.isDark
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.height(48.dp).widthIn(max = 80.dp).clickable(onClick = permissions),
+            contentAlignment = Alignment.CenterStart) {
+            Text(access, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (mode != "yolo") colors.onSurfaceVariant
+                    else if (dark) Color(0xFFFF722E) else Color(0xFFB94109))
+        }
+        Spacer(Modifier.width(6.dp))
+        Box(Modifier.weight(1f).height(48.dp).clickable { load(); panel = "model" },
+            contentAlignment = Alignment.CenterEnd) {
+            val label = models.find { it.value == current }?.label?.removeSuffix(" · default") ?: current ?: "默认模型"
+            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style, color = colors.onSurface)
         }
         if (levels.isNotEmpty()) {
-            Text("·", color = colors.outline)
-            TextButton(onClick = { panel = "effort" }) {
-                Text("推理  " + (labels.getOrNull(selected) ?: config.effort ?: "默认"))
-                DownMark()
+            val level = labels.getOrNull(selected) ?: config.effort ?: "默认"
+            Box(Modifier.height(48.dp).widthIn(min = 36.dp, max = 50.dp)
+                .clickable { panel = "effort" }.semantics { contentDescription = "推理强度 $level" }
+                .padding(start = 5.dp), contentAlignment = Alignment.CenterStart) {
+                Text(level, style = style, maxLines = 1, color = colors.onSurface.copy(alpha = .58f))
             }
         }
     }
@@ -144,15 +165,5 @@ internal fun PeakControls(config: SessionConfigUi, load: () -> Unit, model: (Str
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun DownMark() {
-    val ink = MaterialTheme.colorScheme.primary
-    Canvas(Modifier.padding(start = 6.dp).size(10.dp)) {
-        val mid = Offset(size.width / 2f, size.height * .7f)
-        drawLine(ink, Offset(0f, size.height * .3f), mid, 1.5.dp.toPx(), StrokeCap.Round)
-        drawLine(ink, mid, Offset(size.width, size.height * .3f), 1.5.dp.toPx(), StrokeCap.Round)
     }
 }

@@ -246,7 +246,23 @@ internal fun ChatScreen(
             }
         }
     }
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { viewModel.appendDictatedText(it) }
+        }
+    }
     val onDictationToggle: () -> Unit = toggle@{
+        if (!dictationAvailable && dictationState == DictationState.Idle) {
+            try {
+                speech.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))
+            } catch (_: android.content.ActivityNotFoundException) {
+                scope.launch { snackbarHostState.showSnackbar("设备没有可用的语音识别服务") }
+            }
+            return@toggle
+        }
         val controller = dictation ?: return@toggle
         // Stopping never needs the permission; starting checks + requests it.
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -435,11 +451,10 @@ internal fun ChatScreen(
                     )
                 },
                 actions = {
-                    // Two icons max (device feedback: four icons squeezed the
-                    // title out) — session controls,
-                    // everything else in the overflow menu.
-                    IconButton(onClick = { configSheetOpen = true }) {
-                        PeakTuneIcon(stringResource(R.string.chat_open_settings))
+                    if (configState.flavor != "codex") {
+                        IconButton(onClick = { configSheetOpen = true }) {
+                            PeakTuneIcon(stringResource(R.string.chat_open_settings))
+                        }
                     }
                     val inputTranslationAvailable by viewModel.inputTranslationAvailable.collectAsState()
                     SessionOverflowMenu(
@@ -508,7 +523,14 @@ internal fun ChatScreen(
                         onEdit = viewModel::editQueuedMessage,
                         onCancel = viewModel::cancelQueuedMessage,
                     )
+                    if (composerState.canSteer && !isOffline && !reconnecting &&
+                        globalConnectionNotice !is GlobalConnectionNotice.Reconnecting && sessionOutage == null
+                    ) ThinkingDots()
                     ChatComposer(
+                        codexControls = if (configState.flavor == "codex") {
+                            { PeakControls(configState, { configSheetOpen = true }, viewModel::loadModelOptions,
+                                viewModel::setModel, viewModel::setEffort) }
+                        } else null,
                         state = composerState,
                         onTextChange = viewModel::onComposerChange,
                         onSend = { viewModel.sendMessage() },
@@ -537,7 +559,7 @@ internal fun ChatScreen(
                         pendingSchedule = pendingSchedule,
                         onScheduleSelected = viewModel::setPendingSchedule,
                         onClearSchedule = { viewModel.setPendingSchedule(null) },
-                        dictation = if (dictationAvailable) dictationState else null,
+                        dictation = if (dictationAvailable || configState.flavor == "codex") dictationState else null,
                         onDictationToggle = onDictationToggle,
                         onDictationCancel = { dictation?.cancel() },
                         scratchlistCount = scratchlistCount,
@@ -547,9 +569,6 @@ internal fun ChatScreen(
                             null
                         },
                     )
-                    if (configState.flavor == "codex") {
-                        PeakControls(configState, viewModel::loadModelOptions, viewModel::setModel, viewModel::setEffort)
-                    }
                 }
             }
         },

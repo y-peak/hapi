@@ -158,6 +158,7 @@ fun ChatComposer(
     scratchlistCount: Int = 0,
     /** null ⇒ the scratchlist mode toggle is hidden (no store wired). */
     onToggleScratchlist: (() -> Unit)? = null,
+    codexControls: (@Composable () -> Unit)? = null,
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -197,10 +198,10 @@ fun ChatComposer(
     val gate = composerSendGate(state, attachments)
     val recording = dictation as? DictationState.Recording
     val dictationBusy = dictation is DictationState.Starting || dictation is DictationState.Transcribing
-    val collapsed = !focused && state.text.isEmpty() && attachments.isEmpty() && !hasSchedule &&
+    val collapsed = codexControls == null && !focused && state.text.isEmpty() && attachments.isEmpty() && !hasSchedule &&
         !schedulePickerOpen && !state.scratchlistMode && !state.isRestoringAttachments &&
         recording == null && !dictationBusy && !state.isImportingShare
-    val composerSurface = MaterialTheme.hapi.composerSurface
+    val composerSurface = if (codexControls != null && MaterialTheme.hapi.isDark) Color(0xFF363636) else MaterialTheme.hapi.composerSurface
 
     // Opaque strip, deliberately not a Surface: Surface clips its content, which
     // cut the card's and popups' soft shadows into a hard top edge.
@@ -443,13 +444,13 @@ fun ChatComposer(
                                     start = if (collapsed && onAddAttachment != null) 2.dp else 16.dp,
                                     end = if (collapsed) 4.dp else 16.dp,
                                     top = if (collapsed) 13.dp else 14.dp,
-                                    bottom = if (collapsed) 13.dp else 6.dp,
+                                    bottom = if (collapsed) 13.dp else if (codexControls != null) 12.dp else 6.dp,
                                 ),
                             decorationBox = { inner ->
                                 Box {
                                     if (state.text.isEmpty()) {
                                         Text(
-                                            text = stringResource(R.string.chat_composer_placeholder),
+                                            text = if (codexControls != null) "和 Codex 一起工作" else stringResource(R.string.chat_composer_placeholder),
                                             style = HapiTypography.body,
                                             color = MaterialTheme.hapi.hint,
                                             maxLines = 1,
@@ -479,44 +480,74 @@ fun ChatComposer(
                                 .padding(start = 2.dp, end = 3.dp, bottom = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (onAddAttachment != null) {
+                            if (codexControls != null) {
+                                var menu by remember { mutableStateOf(false) }
+                                Box {
+                                    ComposerToolButton(
+                                        iconRes = R.drawable.ic_sym_add,
+                                        contentDescription = "添加附件、定时发送或暂存",
+                                        onClick = { menu = true },
+                                        slotSize = 42.dp, iconSize = 24.dp,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                        if (onAddAttachment != null) DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.chat_composer_add_attachment)) },
+                                            enabled = !hasSchedule,
+                                            onClick = { menu = false; onAddAttachment() },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.chat_schedule_send)) },
+                                            enabled = !state.isSending && !state.isRestoringAttachments && attachments.isEmpty(),
+                                            onClick = { menu = false; schedulePickerOpen = !schedulePickerOpen },
+                                        )
+                                        if (onToggleScratchlist != null) DropdownMenuItem(
+                                            text = { Text(if (state.scratchlistMode) "退出暂存模式" else "暂存模式  ·  $scratchlistCount") },
+                                            onClick = { menu = false; onToggleScratchlist() },
+                                        )
+                                    }
+                                }
+                                Box(Modifier.weight(1f)) { codexControls() }
+                            } else {
+                                if (onAddAttachment != null) {
+                                    ComposerToolButton(
+                                        iconRes = R.drawable.ic_sym_add,
+                                        contentDescription = stringResource(R.string.chat_composer_add_attachment),
+                                        onClick = onAddAttachment,
+                                        // web: attachments and a schedule are mutually
+                                        // exclusive (`disabled={controlsDisabled || hasSchedule}`).
+                                        enabled = !hasSchedule,
+                                    )
+                                }
+                                // Clock (B-M16b, web ComposerButtons schedule slot):
+                                // toggles the picker; a pending pick only tints it —
+                                // clearing is the capsule's ×, never a silent tap.
+                                // Disabled while sending or with attachments on the
+                                // tray (web `controlsDisabled || hasAttachments`).
                                 ComposerToolButton(
-                                    iconRes = R.drawable.ic_sym_add,
-                                    contentDescription = stringResource(R.string.chat_composer_add_attachment),
-                                    onClick = onAddAttachment,
-                                    // web: attachments and a schedule are mutually
-                                    // exclusive (`disabled={controlsDisabled || hasSchedule}`).
-                                    enabled = !hasSchedule,
+                                    iconRes = R.drawable.ic_sym_schedule,
+                                    contentDescription = stringResource(R.string.chat_schedule_send),
+                                    onClick = { schedulePickerOpen = !schedulePickerOpen },
+                                    enabled = !state.isSending && !state.isRestoringAttachments && attachments.isEmpty(),
+                                    tint = if (hasSchedule || schedulePickerOpen) MaterialTheme.colorScheme.primary else null,
                                 )
-                            }
-                            // Clock (B-M16b, web ComposerButtons schedule slot):
-                            // toggles the picker; a pending pick only tints it —
-                            // clearing is the capsule's ×, never a silent tap.
-                            // Disabled while sending or with attachments on the
-                            // tray (web `controlsDisabled || hasAttachments`).
-                            ComposerToolButton(
-                                iconRes = R.drawable.ic_sym_schedule,
-                                contentDescription = stringResource(R.string.chat_schedule_send),
-                                onClick = { schedulePickerOpen = !schedulePickerOpen },
-                                enabled = !state.isSending && !state.isRestoringAttachments && attachments.isEmpty(),
-                                tint = if (hasSchedule || schedulePickerOpen) MaterialTheme.colorScheme.primary else null,
-                            )
-                            // Scratchlist mode (web `ToolbarItemSlot item="scratchlist"`):
-                            // while on, Send parks the draft instead of delivering.
-                            if (onToggleScratchlist != null) {
-                                ScratchlistToggleButton(
-                                    // The toggle shows and flips the mode itself
-                                    // (web aria-pressed={scratchlistMode}); the
-                                    // routing only drives Send and the banner.
-                                    active = state.scratchlistMode,
-                                    count = scratchlistCount,
-                                    onToggle = onToggleScratchlist,
-                                )
+                                // Scratchlist mode (web `ToolbarItemSlot item="scratchlist"`):
+                                // while on, Send parks the draft instead of delivering.
+                                if (onToggleScratchlist != null) {
+                                    ScratchlistToggleButton(
+                                        // The toggle shows and flips the mode itself
+                                        // (web aria-pressed={scratchlistMode}); the
+                                        // routing only drives Send and the banner.
+                                        active = state.scratchlistMode,
+                                        count = scratchlistCount,
+                                        onToggle = onToggleScratchlist,
+                                    )
+                                }
                             }
                             if (dictation != null) {
                                 MicButton(state = dictation, onToggle = onDictationToggle)
                             }
-                            Spacer(modifier = Modifier.weight(1f))
+                            if (codexControls == null) Spacer(modifier = Modifier.weight(1f))
                             PrimaryActionButton(
                                 state = state,
                                 gate = gate,
@@ -1122,7 +1153,8 @@ private fun MicButton(state: DictationState, onToggle: () -> Unit) {
             if (recording) R.string.chat_composer_stop_recording else R.string.chat_composer_mic,
         ),
         onClick = onToggle,
-        tint = if (recording) MaterialTheme.colorScheme.error else null,
+        tint = if (recording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+        slotSize = 38.dp,
     )
 }
 
@@ -1165,13 +1197,12 @@ private fun PrimaryActionButton(
             ComposerPrimaryAction.Stop -> ComposerFilledButton(
                 contentDescription = stringResource(R.string.chat_composer_abort),
                 onClick = onAbort,
-                // Accent, not alarm red: stopping a turn is routine.
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.onSurface,
             ) {
                 Icon(
                     painterResource(R.drawable.ic_sym_stop_filled),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = MaterialTheme.colorScheme.surface,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -1197,7 +1228,7 @@ private fun PrimaryActionButton(
                 color = when {
                     !canSubmit -> MaterialTheme.colorScheme.surfaceContainerHighest
                     routesToScratchlist -> MaterialTheme.hapi.warningFill
-                    else -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.onSurface
                 },
             ) {
                 Icon(
@@ -1206,7 +1237,7 @@ private fun PrimaryActionButton(
                     tint = when {
                         !canSubmit -> MaterialTheme.hapi.hint
                         routesToScratchlist -> MaterialTheme.hapi.onWarningFill
-                        else -> MaterialTheme.colorScheme.onPrimary
+                        else -> MaterialTheme.colorScheme.surface
                     },
                     modifier = Modifier.size(20.dp),
                 )
