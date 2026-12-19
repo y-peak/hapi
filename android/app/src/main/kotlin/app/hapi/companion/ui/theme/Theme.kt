@@ -203,7 +203,7 @@ fun HapiTheme(
     content: @Composable () -> Unit,
 ) {
     val clock = LocalDaylight.current
-    val sky = clock.sky()
+    val sky = clock.sky
     val useCycle = natural && !oled
     val dark = if (useCycle) clock.isNight else darkTheme
     val active = themePalette(dark, dynamicColor, oled, preset, sky)

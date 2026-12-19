@@ -26,7 +26,6 @@ import app.hapi.companion.ui.theme.LocalDaylight
 import app.hapi.companion.ui.theme.LocalNightAmount
 import app.hapi.companion.ui.theme.Sky
 import app.hapi.companion.ui.theme.ramp
-import app.hapi.companion.ui.theme.sky
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -49,7 +48,7 @@ internal fun PeakLandscape(
 ) {
     val shade = LocalNightAmount.current
     val time = LocalDaylight.current
-    val sky = remember(time) { time.sky() }
+    val sky = time.sky
     val pulse = remember { Animatable(0f) }
     val owner = LocalLifecycleOwner.current
     if (!compact && time.stars > .05f && android.animation.ValueAnimator.areAnimatorsEnabled()) {

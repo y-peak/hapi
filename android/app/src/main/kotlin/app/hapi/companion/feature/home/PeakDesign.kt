@@ -5,7 +5,6 @@ import app.hapi.companion.ui.components.titleSky
 import app.hapi.companion.ui.theme.LocalDaylight
 import app.hapi.companion.ui.theme.LocalNightAmount
 import app.hapi.companion.ui.theme.readableOn
-import app.hapi.companion.ui.theme.sky
 import app.hapi.companion.ui.theme.TintTile
 import app.hapi.companion.ui.theme.Wash
 import androidx.compose.foundation.combinedClickable
@@ -44,7 +43,7 @@ import app.hapi.companion.R
 
 @Composable
 internal fun PeakHeader(status: String, online: Boolean, updateLabel: String?, update: () -> Unit) {
-    val backdrop = LocalDaylight.current.sky().titleSky(LocalNightAmount.current)
+    val backdrop = LocalDaylight.current.sky.titleSky(LocalNightAmount.current)
     val dark = backdrop.luminance() < .179f
     val ink = (if (dark) Color.White else Color(0xFF23355A)).readableOn(backdrop)
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(23.dp))) {

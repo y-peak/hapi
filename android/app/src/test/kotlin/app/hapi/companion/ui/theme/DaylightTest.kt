@@ -28,10 +28,23 @@ class DaylightTest {
         assertEquals(0f, Daylight(12f, .1f).stars, .001f)
     }
 
+    @Test fun hourlyScenesAndTwilightStopsAreDistinct() {
+        val hours = (0..23).map { it.toFloat() } + listOf(5.5f, 6.5f, 17.5f, 18.5f, 18.75f, 19.5f)
+        val scenes = hours.map { Daylight(it, .25f) }
+        assertEquals(30, scenes.map { it.sky.top }.distinct().size)
+        assertEquals(3f, scenes.minBy { it.light }.hour, 0f)
+        assertEquals(12f, scenes.maxBy { it.light }.hour, 0f)
+        assertEquals(scenes.first().sky, Daylight(24f, .25f).sky)
+        for (i in 0 until 24) {
+            val midpoint = Daylight(i + .3f, .25f)
+            assertNotEquals(scenes[i].sky, midpoint.sky)
+        }
+    }
+
     @Test fun fullDayHasNoAbruptPaletteChangesEvenAtMidnight() {
-        var last = Daylight(0f, 0f).sky()
+        var last = Daylight(0f, 0f).sky
         for (minute in 1..1440) {
-            val now = Daylight((minute % 1440) / 60f, 0f).sky()
+            val now = Daylight((minute % 1440) / 60f, 0f).sky
             fun close(a: Color, b: Color) {
                 for (bit in listOf(0, 8, 16)) {
                     assertTrue("minute $minute", abs(((a.toArgb() shr bit) and 255) -
@@ -40,6 +53,9 @@ class DaylightTest {
             }
             close(last.top, now.top)
             close(last.edge, now.edge)
+            close(last.far, now.far)
+            close(last.face, now.face)
+            close(last.near, now.near)
             close(last.accent, now.accent)
             last = now
         }
@@ -54,7 +70,7 @@ class DaylightTest {
         for (dark in listOf(false, true)) {
             val shell = peakScheme(if (dark) darkColorScheme() else lightColorScheme(), dark, false)
             for (minute in 0 until 1440 step 5) {
-                val sky = Daylight(minute / 60f, .1f).sky()
+                val sky = Daylight(minute / 60f, .1f).sky
                 val scheme = shell.inDaylight(sky, dark, false, false)
                 check(scheme.onBackground, scheme.background)
                 check(scheme.onSurface, scheme.surface)
@@ -75,7 +91,7 @@ class DaylightTest {
         var previous = Daylight(0f, .5f).light
         for (minute in 1..1440) {
             val time = Daylight((minute % 1440) / 60f, .5f)
-            val sky = time.sky()
+            val sky = time.sky
             val colors = naturalSurfaces(
                 night.inDaylight(sky, true, false, false),
                 day.inDaylight(sky, false, false, false),

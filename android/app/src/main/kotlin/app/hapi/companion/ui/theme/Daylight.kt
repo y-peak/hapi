@@ -23,6 +23,9 @@ import kotlin.math.floor
 
 // A local, illustrated day. The stylised horizon follows wall time, never GPS.
 internal data class Daylight(val hour: Float, val phase: Float) {
+    private val sample = sampleDay(hour)
+    val sky = sample.sky
+    val light = perceptualLight(sample.level)
     val sun = (hour - 5.5f) / 13f
     val moon = ((hour + 6f) % 24f) / 12f
     val stars = ramp(17.5f, 19.5f, hour) + 1f - ramp(4.5f, 6.5f, hour)
@@ -77,31 +80,54 @@ internal data class Sky(
     )
 }
 
-private fun sky(a: Long, b: Long, c: Long, d: Long, e: Long, f: Long) =
-    Sky(Color(a), Color(b), Color(c), Color(d), Color(e), Color(f))
+private data class LightStop(val hour: Float, val level: Float, val sky: Sky)
 
-private val midnight = sky(0xff152451, 0xff7279c6, 0xff515b9e, 0xff91a5e8, 0xff182e59, 0xff6475ed)
-private val blueHour = sky(0xff414b96, 0xfff4adbb, 0xff786caf, 0xffc8a6dc, 0xff31386f, 0xff9255cb)
+private fun stop(hour: Float, level: Float, top: Long, edge: Long, far: Long, face: Long, near: Long, accent: Long) =
+    LightStop(hour, level, Sky(Color(top), Color(edge), Color(far), Color(face), Color(near), Color(accent)))
+
+// One visual score for the landscape and the surrounding surfaces. Extra stops
+// capture the warm horizon at dawn and the much shorter afterglow at dusk.
+private val midnight = stop(0f, .025f, 0xff141f50, 0xff696cb4, 0xff4a5093, 0xff879edf, 0xff15274e, 0xff596ed7)
 private val daylightStops = listOf(
-    0f to midnight,
-    4.5f to sky(0xff233665, 0xff809ad2, 0xff526bae, 0xff8cbde3, 0xff213965, 0xff4d76cd),
-    5.4f to blueHour,
-    6.5f to sky(0xffafaeef, 0xffffd7ab, 0xffb499cc, 0xffffcfcd, 0xff696bb5, 0xffc25983),
-    8.5f to sky(0xff93c9fa, 0xffffefd1, 0xff93b1e7, 0xffdaedfc, 0xff427bbe, 0xff387cca),
-    12f to sky(0xff80c8ff, 0xffc7faef, 0xff78b7df, 0xffd6faff, 0xff396ebd, 0xff197fbc),
-    15f to sky(0xff9db9ff, 0xfffeecc6, 0xff8aace5, 0xfff9f1dc, 0xff4e67b3, 0xff535ccc),
-    17f to sky(0xffc5acee, 0xffffcd99, 0xffba88bc, 0xffffcfbf, 0xff6754a2, 0xffb54a83),
-    18f to sky(0xff9376cb, 0xffffa780, 0xffab649a, 0xffffb194, 0xff533d8b, 0xffc4497f),
-    18.8f to blueHour,
-    20.5f to sky(0xff302865, 0xffa590d9, 0xff6556a9, 0xffac91e4, 0xff2c285e, 0xff805ade),
-    24f to midnight,
+    midnight,
+    stop(1f, .015f, 0xff101b40, 0xff5064a3, 0xff3c5188, 0xff7d97cf, 0xff122345, 0xff4766bf),
+    stop(2f, .007f, 0xff0a1936, 0xff36588a, 0xff324872, 0xff6991bd, 0xff0f213d, 0xff3d62ac),
+    stop(3f, 0f,    0xff080f29, 0xff314472, 0xff293961, 0xff647fac, 0xff0b1831, 0xff384e9b),
+    stop(4f, .035f, 0xff1c204e, 0xff5d66a3, 0xff474d84, 0xff807fbd, 0xff1d2450, 0xff5957b4),
+    stop(5f, .10f,  0xff41467f, 0xffbf98c4, 0xff715f9d, 0xffb195ce, 0xff383969, 0xff8050b4),
+    stop(5.5f,.18f, 0xff6866a4, 0xfffab5b8, 0xff9076aa, 0xffe7acd0, 0xff49447c, 0xff9d548f),
+    stop(6f, .27f,  0xff998bca, 0xffffc49e, 0xffad89b6, 0xffffbbab, 0xff625592, 0xffb15383),
+    stop(6.5f,.50f, 0xffbfaae1, 0xffffd1a3, 0xffbd97c6, 0xffffd2c2, 0xff7262aa, 0xffc25983),
+    stop(7f, .73f,  0xffffc19f, 0xffffedd1, 0xffc3a1bc, 0xffffe9c4, 0xff8369a1, 0xffb75568),
+    stop(8f, .85f,  0xff98dedf, 0xfffff1cb, 0xff88b6cc, 0xffe2fff3, 0xff407fa1, 0xff197d92),
+    stop(9f, .92f,  0xff8fc2f9, 0xffe8f9f1, 0xff8bafe4, 0xffe6f9ff, 0xff4978be, 0xff3975cb),
+    stop(10f,.96f,  0xff77baff, 0xffd9f2ff, 0xff79a9eb, 0xffdeefff, 0xff3e6fc1, 0xff3568cc),
+    stop(11f,.985f, 0xff70cbee, 0xffd0f8ef, 0xff69b4d6, 0xffccf6ff, 0xff397eb0, 0xff1b779e),
+    stop(12f,1f,    0xff86ceff, 0xffebfbff, 0xff85bdea, 0xfff1fcff, 0xff3c71bc, 0xff2673bf),
+    stop(13f,.99f,  0xff82baff, 0xffd3ebff, 0xff8cabee, 0xffdff8ff, 0xff406bc4, 0xff3e63bf),
+    stop(14f,.98f,  0xff73bede, 0xffc3f5ec, 0xff73b6cf, 0xffd1fcfa, 0xff367eac, 0xff217a9e),
+    stop(15f,.96f,  0xff94bbf4, 0xfff9f0d8, 0xff8aace5, 0xfff9f1dc, 0xff506eb8, 0xff535ccc),
+    stop(16f,.91f,  0xffb1b3ef, 0xffffe3b7, 0xffaf9dce, 0xffffe9be, 0xff7264ab, 0xff8754ac),
+    stop(17f,.84f,  0xffe8abbb, 0xffffce84, 0xffc787a7, 0xffffe2a8, 0xff82539b, 0xffaf4979),
+    stop(17.5f,.79f,0xffd78aba, 0xffffb177, 0xffbc719a, 0xffffd59a, 0xff743f88, 0xffbd496d),
+    stop(18f,.73f,  0xffa676c3, 0xffff9983, 0xffaa608d, 0xffffb382, 0xff56367e, 0xffc4497f),
+    stop(18.5f,.58f,0xff7957ae, 0xfffa90aa, 0xff915ca2, 0xfff5a3bd, 0xff483275, 0xffac45a3),
+    stop(18.75f,.50f,0xff614d9f,0xffe789b9, 0xff795599, 0xffd894c2, 0xff402e6c, 0xff9c47ad),
+    stop(19f,.42f,  0xff504596, 0xffc788c8, 0xff685698, 0xffc28dd0, 0xff372d68, 0xff8f48b9),
+    stop(19.5f,.27f,0xff334681, 0xff888ce3, 0xff545eac, 0xffa895e5, 0xff253068, 0xff6857ca),
+    stop(20f,.19f,  0xff203971, 0xff748edb, 0xff4a64ad, 0xff9eb7ef, 0xff192f61, 0xff445fc9),
+    stop(21f,.13f,  0xff342763, 0xff9980cf, 0xff6353a0, 0xffaf95de, 0xff2d235d, 0xff7c58d1),
+    stop(22f,.07f,  0xff241d53, 0xff776bc3, 0xff534894, 0xff9894db, 0xff211e50, 0xff6e50c0),
+    stop(23f,.04f,  0xff192352, 0xff6679bd, 0xff475b99, 0xff889ede, 0xff182955, 0xff5366ca),
+    midnight.copy(hour = 24f),
 )
 
-internal fun Daylight.sky(): Sky {
-    val i = daylightStops.indexOfFirst { it.first >= hour }.coerceAtLeast(1)
-    val (a, start) = daylightStops[i - 1]
-    val (b, end) = daylightStops[i]
-    return start.mix(end, ramp(a, b, hour))
+private fun sampleDay(hour: Float): LightStop {
+    val i = daylightStops.indexOfFirst { it.hour >= hour }.coerceAtLeast(1)
+    val a = daylightStops[i - 1]
+    val b = daylightStops[i]
+    val position = ((hour - a.hour) / (b.hour - a.hour)).coerceIn(0f, 1f)
+    return LightStop(hour, a.level + (b.level - a.level) * position, a.sky.mix(b.sky, ramp(a.hour, b.hour, hour)))
 }
 
 // Tint surfaces more than content. Preserve status colours, explicit palettes and pure OLED blacks.
@@ -112,7 +138,7 @@ internal fun ColorScheme.inDaylight(sky: Sky, dark: Boolean, oled: Boolean, pres
         if (oled && base == Color.Black) return base
         return lerp(base, wash, weight * strength * if (dark) .55f else 1f)
     }
-    val accent = if (dark) lerp(sky.accent, Color.White, .59f) else sky.accent
+    val accent = if (dark) lerp(sky.accent, Color.White, .50f) else sky.accent
     return copy(
         background = tint(background, .20f), surface = tint(surface, .07f),
         surfaceVariant = tint(surfaceVariant, .19f), surfaceTint = lerp(surfaceTint, accent, .30f * strength),
@@ -131,26 +157,14 @@ internal fun ColorScheme.inDaylight(sky: Sky, dark: Boolean, oled: Boolean, pres
 
 // Perceptual light, not display brightness. Keep a long blue hour but pass
 // through mid-grey relatively quickly, where neither ink has much contrast.
-private val lightLevels = listOf(
-    0f to .015f, 3f to 0f, 5f to .10f, 6f to .27f, 6.5f to .50f,
-    7f to .73f, 10f to .96f, 12f to 1f, 15f to .96f, 17f to .84f,
-    18f to .73f, 18.75f to .50f, 19.5f to .27f, 22f to .07f, 24f to .015f,
-)
-
-internal val Daylight.light: Float
-    get() {
-        val i = lightLevels.indexOfFirst { it.first >= hour }.coerceAtLeast(1)
-        val (a, from) = lightLevels[i - 1]
-        val (b, to) = lightLevels[i]
-        val x = ((hour - a) / (b - a)).coerceIn(0f, 1f)
-        val level = from + (to - from) * x
-        val distance = (level - .5f) * 2f
-        // Preserve colour in the warm shoulder hours instead of spending
-        // the whole morning and evening on desaturated mid-tones.
-        val remainder = 1f - kotlin.math.abs(distance)
-        val eased = remainder * remainder * (.30f + .70f * remainder) * .5f
-        return if (level < .5f) eased else 1f - eased
-    }
+private fun perceptualLight(level: Float): Float {
+    val distance = (level - .5f) * 2f
+    // Preserve colour in the warm shoulder hours instead of spending
+    // the whole morning and evening on desaturated mid-tones.
+    val remainder = 1f - kotlin.math.abs(distance)
+    val eased = remainder * remainder * (.30f + .70f * remainder) * .5f
+    return if (level < .5f) eased else 1f - eased
+}
 
 internal val Daylight.isNight: Boolean get() = light < .5f
 
