@@ -29,6 +29,8 @@ import app.hapi.protocol.chat.AggregatedAssistantMeta
 import app.hapi.companion.feature.home.GlobalConnectionNotice
 import app.hapi.companion.feature.sessions.SessionListViewModel
 import app.hapi.companion.feature.sessions.replyTargets
+import app.hapi.companion.feature.sessions.isAsyncQuestion
+import app.hapi.companion.feature.sessions.lookupQuestions
 import app.hapi.companion.feature.sessions.CursorReopenGate
 import app.hapi.companion.feature.sessions.formatReopenError
 import app.hapi.companion.feature.newsession.CursorModels
@@ -596,6 +598,7 @@ class ChatViewModel(
     /** Exponential backoff ladder for cold-open load failure retries. */
     retainedTray: ComposerAttachments? = null,
     val loadPeakQuota: (suspend () -> String)? = null,
+    private val loadPeakQuestions: (suspend (Collection<String>) -> String)? = null,
     private val prepareTaskNotification: () -> Unit = {},
     private val coldOpenRetryDelaysMs: List<Long> = DEFAULT_COLD_OPEN_RETRY_DELAYS_MS,
 ) {
@@ -634,6 +637,7 @@ class ChatViewModel(
     private var outlinePageBudget = 0
     private var readerFollowsTail = true
     private var transcriptVisible = true
+    private val questionScreenVisible = MutableStateFlow(true)
     internal val inspection = ChatInspectionState()
     private val transcriptProjection = TranscriptProjection()
     val reconnecting: StateFlow<Boolean> = sseEngine.reconnecting(subscriptionKey)
@@ -742,6 +746,7 @@ class ChatViewModel(
     @MainThread
     internal fun setTranscriptVisible(visible: Boolean) {
         transcriptVisible = visible
+        questionScreenVisible.value = visible
         if (!visible) {
             historyDemand = false
             outlinePageBudget = 0
@@ -988,7 +993,30 @@ class ChatViewModel(
 
     private class NormalizeCacheEntry(val source: WindowMessage, val normalized: NormalizedMessage?)
 
+    private data class QuestionScope(val ids: Set<String>, val thinking: Boolean, val startedAt: Long?)
+
+    private fun questionScope(detail: Session?): QuestionScope? {
+        if (detail?.active != true) return null
+        val ids = detail.agentState?.requests?.keys.orEmpty().filterTo(mutableSetOf(), ::isAsyncQuestion)
+        return if (ids.isEmpty()) null else QuestionScope(ids, detail.thinking, detail.activeTurnStartedAt)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun liveQuestions() = combine(sessionStore.sessionDetail(sessionId), lifecycleForeground,
+        questionScreenVisible) { detail, foreground, visible ->
+        if (foreground && visible) questionScope(detail) else null
+    }.distinctUntilChanged().flatMapLatest { key ->
+        flow<Pair<QuestionScope?, Set<String>>> {
+            emit(null to emptySet())
+            val fetch = loadPeakQuestions
+            if (key != null && fetch != null) {
+                emit(key to lookupQuestions(listOf(sessionId), fetch)[sessionId].orEmpty())
+            }
+        }
+    }
+
     private data class PipelineInputs(
+        val confirmed: Pair<QuestionScope?, Set<String>>,
         val window: MessageWindowState,
         val detail: Session?,
         val summary: SessionSummary?,
@@ -1012,6 +1040,7 @@ class ChatViewModel(
                 permissionOverrides,
                 translateInputByDefault,
                 historyActionPending,
+                liveQuestions(),
             ) { values: Array<Any?> -> pipelineInputs(values) }
         }
         // The web samples pipeline runs through React batching; here: emit the
@@ -3669,6 +3698,7 @@ class ChatViewModel(
             permissionOverrides = values[5] as Map<String, PermissionRowOverride>,
             translateInputByDefault = values[6] as Boolean,
             historyActionPending = values[7] as Boolean,
+            confirmed = values[8] as Pair<QuestionScope?, Set<String>>,
         )
     }
 
@@ -3723,7 +3753,16 @@ class ChatViewModel(
         }
         normalizeCache.keys.retainAll(seen)
 
-        val agentState = inputs.detail?.agentState
+        val confirmed = inputs.confirmed.second.takeIf { inputs.confirmed.first == questionScope(inputs.detail) }.orEmpty()
+        val original = inputs.detail?.agentState
+        val targets = replyTargets(original, confirmed)
+        // Preserve the historical text, but never synthesize a live control
+        // for a question from a finished turn or a superseded batch.
+        val agentState = original?.let { state ->
+            val requests = state.requests
+            if (requests == null || requests.size == targets.size) state
+            else state.copy(requests = requests.filterKeys { it in targets })
+        }
         val reduced = reduceChatBlocks(normalized, agentState)
         // Derived before projection: the visible blocks below drop tool
         // results and children, but the status derivation needs both.
@@ -3744,8 +3783,6 @@ class ChatViewModel(
         // renders; user blocks survive projection untouched, so every
         // entry's target block keeps its row and position in the list.
         val outlineItems = buildConversationOutline(reduced.blocks)
-        val targets = if (inputs.detail?.thinking == true) emptySet() else
-            replyTargets(agentState, inputs.summary, inputs.detail?.lastUserMessageAt)
         val transcript = if (targets.isEmpty()) reduced.blocks else
             includeEarlierRequests(reduced.blocks, agentState, normalized.minOfOrNull { it.createdAt }, targets)
         val visibleBlocks = buildVisibleChatBlocks(
@@ -3766,7 +3803,7 @@ class ChatViewModel(
         markdownCache.prepare(sources - previousMarkdownSources)
         previousMarkdownSources = sources
 
-        prunePermissionOverrides(agentState, inputs.permissionOverrides)
+        prunePermissionOverrides(original, inputs.permissionOverrides)
 
         val isEmpty = visibleBlocks.isEmpty()
         // syncGeneration 0 = no tail sync has even begun (the moment between

@@ -884,7 +884,8 @@ private fun TitleLine(row: SessionRowUi) {
 private fun MetaLine(row: SessionRowUi) {
     val summary = row.summary
     val meta = listOfNotNull(row.meta, row.machine?.let { machineFilterLabel(it) }).joinToString(" · ")
-    val hasPending = summary.pendingRequestsCount > 0
+    val requests = summary.openRequests(emptySet())
+    val hasPending = requests.isNotEmpty() || summary.hasUnlistedRequest
     val todoProgress = summary.todoProgress
     if (meta.isEmpty() && !hasPending && todoProgress == null) return
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -905,9 +906,9 @@ private fun MetaLine(row: SessionRowUi) {
                 todoProgress?.let { TodoChip(it) }
                 if (hasPending) {
                     PendingBadge(
-                        count = summary.pendingRequestsCount,
-                        kinds = summary.pendingRequestKinds,
-                        requests = summary.pendingRequests,
+                        count = if (summary.hasUnlistedRequest) summary.pendingRequestsCount else requests.size,
+                        kinds = if (requests.isEmpty()) summary.pendingRequestKinds else requests.map { it.kind },
+                        requests = requests,
                     )
                 }
             }

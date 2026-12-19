@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.feature.sessions.MacRemovalDialog
+import app.hapi.companion.feature.sessions.isAsyncQuestion
+import app.hapi.companion.feature.sessions.lookupQuestions
 import app.hapi.data.api.HapiApi
 import kotlinx.coroutines.*
 import org.json.JSONObject
@@ -146,6 +148,20 @@ internal fun PeakPanel(
                 sections.find { it.id == r.optString("sectionId") }, r.optLong("position", Long.MAX_VALUE))
         }
     }
+    // Invalidate old confirmations synchronously on a change of candidates,
+    // turn activity or binding. A late response cannot overwrite a newer lookup.
+    val pending = if (!online) emptyMap() else threads.mapNotNull { row ->
+        val summary = sessions[row.sid]?.summary ?: return@mapNotNull null
+        if (!row.active || !summary.active) return@mapNotNull null
+        val ids = summary.pendingRequests.map { it.id }.filter(::isAsyncQuestion)
+        if (ids.isEmpty()) null else row.sid to (summary.thinking to ids)
+    }.toMap()
+    var confirmed by remember(api, pending) { mutableStateOf(emptyMap<String, Set<String>>()) }
+    LaunchedEffect(api, pending) {
+        for (ids in pending.keys.chunked(16)) {
+            confirmed += lookupQuestions(ids, api::peakQuestions)
+        }
+    }
     // Resolve unsuccessful native turns once when sessions settle, not on
     // every sidebar poll. Running notifications have priority on the Mac bridge.
     val idle = if (!online) emptyMap() else
@@ -248,7 +264,8 @@ internal fun PeakPanel(
             restore = { action(item, "restore") },
             remove = { confirm = item },
             open = { open(item.sid) }, manage = { managing = item },
-            badge = if (online) sessions[item.sid]?.turnBadge(outcomes[item.sid to idle[item.sid]]) else null,
+            badge = if (online) sessions[item.sid]?.turnBadge(
+                outcomes[item.sid to idle[item.sid]], confirmed[item.sid].orEmpty()) else null,
             restoring = restoring?.id == item.id, justRestored = restored?.id == item.id)
     }
 }

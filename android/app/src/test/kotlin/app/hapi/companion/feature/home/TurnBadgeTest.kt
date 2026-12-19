@@ -13,9 +13,9 @@ class TurnBadgeTest {
     private val base = SessionSummary(id = "one", active = true, contentRevision = 7,
         hasConversationContent = true)
 
-    private fun badge(s: SessionSummary = base, read: Long = 6, outcome: String? = null): TurnBadge? {
+    private fun badge(s: SessionSummary = base, read: Long = 6, outcome: String? = null, confirmed: Set<String> = emptySet()): TurnBadge? {
         val seen = LastSeenState(lastSeen = mapOf("one" to read))
-        return SessionRowUi(s, "同名", null, null, "codex", LastSeenStore.isUnread(s, seen)).turnBadge(outcome)
+        return SessionRowUi(s, "同名", null, null, "codex", LastSeenStore.isUnread(s, seen)).turnBadge(outcome, confirmed)
     }
 
     @Test fun newResponseAfterViewingReturnsToUnreadForOnlyThatSession() {
@@ -29,8 +29,13 @@ class TurnBadgeTest {
         val old = PendingRequest("codex-async-question:old", "input", "request_user_input", 10)
         val item = base.copy(lastUserMessageAt = 20, pendingRequestsCount = 1, pendingRequests = listOf(old))
         assertEquals(TurnBadge.New, badge(item))
-        assertEquals(TurnBadge.Waiting, badge(item.copy(lastUserMessageAt = 9)))
-        assertEquals(TurnBadge.Waiting, badge(item.copy(pendingRequestsCount = 2)))
+        assertEquals(TurnBadge.New, badge(item.copy(lastUserMessageAt = 9)))
+        assertEquals(TurnBadge.New, badge(item.copy(lastUserMessageAt = null)))
+        assertEquals(TurnBadge.New, badge(item.copy(pendingRequestsCount = 2)))
+        assertEquals(TurnBadge.Stopped, badge(item, outcome = "interrupted"))
+        assertEquals(TurnBadge.Failed, badge(item, outcome = "failed"))
+        assertEquals(TurnBadge.Running, badge(item.copy(thinking = true), confirmed = setOf("other")))
+        assertEquals(TurnBadge.Waiting, badge(item.copy(thinking = true), confirmed = setOf(old.id)))
         assertEquals(TurnBadge.Waiting, badge(item.copy(pendingRequests = listOf(old.copy(id = "blocking")))))
     }
 

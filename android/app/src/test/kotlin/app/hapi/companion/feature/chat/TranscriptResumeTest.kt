@@ -87,10 +87,26 @@ class TranscriptResumeTest {
             id to AgentStateRequest("request_user_input", createdAt = 1),
             "allow" to AgentStateRequest("Bash", createdAt = 1),
         ))
-        val targets = replyTargets(agent, null, 2)
+        val targets = replyTargets(agent, emptySet())
         assertEquals(setOf("allow"), targets)
-        assertEquals(setOf(id, "allow"), replyTargets(agent, null, 1))
+        assertEquals(setOf(id, "allow"), replyTargets(agent, setOf(id)))
         assertEquals(listOf("allow"), includeEarlierRequests(emptyList(), agent, 3, targets).map { it.id })
+    }
+
+    @Test fun onlyMatchedCurrentQuestionCanPositionAnActiveTranscript() {
+        val old = "codex-async-question:old"
+        val current = "codex-async-question:current"
+        val agent = AgentState(requests = listOf(old, current).associateWith {
+            AgentStateRequest("request_user_input")
+        })
+        val state = initial(emptyList()).copy(
+            blocks = listOf(request(old, "request_user_input"), request(current, "request_user_input")),
+            pendingReplyIds = replyTargets(agent, setOf(current)),
+        )
+        assertEquals(2, state.replyRow())
+        val remaining = agent.copy(requests = agent.requests?.minus(current))
+        assertEquals(null, state.copy(pendingReplyIds = replyTargets(remaining, setOf(current))).replyRow())
+        assertEquals(null, state.copy(pendingReplyIds = replyTargets(agent, emptySet())).replyRow())
     }
 
     @Test fun lateReplyCardIsShownAboveLaterMessagesUntilAnswered() {

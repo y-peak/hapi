@@ -17,7 +17,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.feature.sessions.SessionRowUi
-import app.hapi.companion.feature.sessions.hasCurrentRequest
+import app.hapi.companion.feature.sessions.hasUnlistedRequest
+import app.hapi.companion.feature.sessions.openRequests
 import app.hapi.companion.ui.theme.Wash
 import kotlin.math.sin
 
@@ -31,14 +32,16 @@ internal enum class TurnBadge(val label: String, val wash: Wash?) {
 
 /** Use the same revision and read receipt as the transcript, never the
  * last time a title was tapped. A connected runner isn't necessarily busy. */
-internal fun SessionRowUi.turnBadge(outcome: String? = null): TurnBadge? {
+internal fun SessionRowUi.turnBadge(outcome: String? = null, confirmed: Set<String> = emptySet()): TurnBadge? {
+    val open = summary.openRequests(confirmed)
     val error = summary.metadata?.lastModelError
     return when {
         !summary.active -> null
+        open.any { it.id in confirmed } -> TurnBadge.Waiting
         summary.thinking || runningJob != null -> TurnBadge.Running
-        summary.hasCurrentRequest -> TurnBadge.Waiting
         outcome == "interrupted" -> TurnBadge.Stopped
         outcome == "failed" || (error != null && !error.recovered && error.acknowledgedAt == null) -> TurnBadge.Failed
+        open.isNotEmpty() || summary.hasUnlistedRequest -> TurnBadge.Waiting
         !summary.hasConversationContent && (summary.contentRevision ?: 0) == 0L -> null
         unread -> TurnBadge.New
         else -> null

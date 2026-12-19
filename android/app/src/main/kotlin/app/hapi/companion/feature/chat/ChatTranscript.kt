@@ -47,6 +47,7 @@ import app.hapi.companion.feature.chat.share.ShareTurnSelection
 import app.hapi.data.store.ChatHistoryPagingState
 import app.hapi.protocol.chat.AggregatedAssistantMeta
 import app.hapi.protocol.chat.CliOutputBlock
+import app.hapi.companion.feature.sessions.isAsyncQuestion
 import app.hapi.protocol.chat.isAskUserQuestionToolName
 import app.hapi.protocol.chat.isRequestUserInputToolName
 import app.hapi.protocol.chat.ToolCallBlock
@@ -69,13 +70,14 @@ private data class TranscriptItem(val block: VisibleChatBlock) {
 // Interactive tools stay outside tool groups. Only live request IDs can
 // designate a reply row, even when an old snapshot still looks actionable.
 internal fun ChatUiState.replyRow(): Int? {
-    if (!header.active || header.thinking || pendingReplyIds.isEmpty()) return null
+    if (!header.active || pendingReplyIds.isEmpty()) return null
     var approval: Int? = null
     for (i in blocks.indices.reversed()) {
         val tool = (blocks[i] as? ToolCallBlock)?.tool ?: continue
         val permission = tool.permission ?: continue
         if (permission.status != "pending" || permission.id !in pendingReplyIds ||
             permission.id in permissionOverrides) continue
+        if (header.thinking && !isAsyncQuestion(permission.id)) continue
         // Index zero is the history header.
         if (isAskUserQuestionToolName(tool.name) || isRequestUserInputToolName(tool.name)) return i + 1
         if (approval == null) approval = i + 1
