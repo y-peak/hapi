@@ -1,6 +1,5 @@
 package app.hapi.companion.feature.home
 
-import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -8,7 +7,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.hapi.companion.BuildConfig
 import app.hapi.companion.feature.sessions.MacRemovalDialog
 import app.hapi.data.api.HapiApi
 import kotlinx.coroutines.*
@@ -48,14 +46,8 @@ internal fun PeakPanel(
     var failed by remember { mutableStateOf(false) }
     var challenge by remember { mutableStateOf<Pair<MacThread, String>?>(null) }
     var confirm by remember { mutableStateOf<MacThread?>(null) }
-    var offer by remember(api) { mutableStateOf<JSONObject?>(null) }
+    val updates = LocalUpdateCenter.current
     val transfer by peakUpdates.state.collectAsState()
-    var showProgress by remember { mutableStateOf(false) }
-    var retryUpdate by remember { mutableStateOf(false) }
-    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_STOP) {
-        showProgress = false
-    }
     var busy by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf<MacThread?>(null) }
     var restored by remember { mutableStateOf<MacThread?>(null) }
@@ -65,36 +57,22 @@ internal fun PeakPanel(
             restored = null
         }
     }
-    var trigger by remember { mutableIntStateOf(0) }
-    var lastCheck by remember { mutableIntStateOf(0) }
-    val prefs = remember { context.getSharedPreferences("peak", Context.MODE_PRIVATE) }
     val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     fun notify(text: String) {
         main.post { Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show() }
     }
-    LaunchedEffect(api, trigger, reload, restoring) {
+    LaunchedEffect(api, reload, restoring, updates) {
         // Keep the existing row stable until the Hub confirms its new binding.
         if (restoring != null) return@LaunchedEffect
         var retry = 1000L
-        var manual = trigger > lastCheck
         while (isActive) {
             try {
                 val data = JSONObject(api.peakStatus())
-                val update = data.optJSONObject("update")
+                updates?.observe(data)
                 if (failed) refresh()
                 failed = false
                 state = data
                 retry = 1000
-                if (update != null && update.optInt("code") > BuildConfig.VERSION_CODE) {
-                    val target = UpdateTarget(update.getInt("code"), update.getString("sha256"))
-                    if (offer == null && shouldOfferUpdate(target, peakUpdates.state.value, manual,
-                            prefs.getLong("later", 0), System.currentTimeMillis())) {
-                        offer = update
-                        retryUpdate = peakUpdates.state.value == Transfer.Failed(target)
-                    }
-                } else if (manual) notify("当前已是最新版 " + BuildConfig.VERSION_NAME)
-                lastCheck = trigger
-                manual = false
                 delay(5000L)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
@@ -227,21 +205,11 @@ internal fun PeakPanel(
     }
     val hidden = restoringCopies(restoring ?: restored, visible)
     val feed = aggregateFeed(threads, visible.keys - hidden, query, filters, tab)
-    val button = when (val active = transfer) {
-        is Transfer.Downloading -> if (active.percent >= 100) "正在校验" else "下载 ${active.percent}%"
-        is Transfer.Ready -> "继续安装"
-        is Transfer.Failed -> "重试更新"
-        null -> "检查更新"
-    }
-    if (query.isBlank()) PeakHeader(status, online, button) {
-        when (val active = peakUpdates.state.value) {
-            is Transfer.Downloading -> showProgress = true
-            is Transfer.Ready -> context.startActivity(active.target.installIntent(context))
-            else -> trigger++
-        }
+    if (query.isBlank()) PeakHeader(status, online, updateButton(updates?.latest, transfer)) {
+        updates?.open()
     }
     FeedTabs(feed, tab) { tab = it }
-    if (busy && restoring == null && offer == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (busy && restoring == null && updates?.offer == null) LinearProgressIndicator(Modifier.fillMaxWidth())
     val empty = when {
         failed -> "暂时连不上服务器，正在重试…"
         state == null -> "正在读取会话…"
@@ -273,65 +241,6 @@ internal fun PeakPanel(
                     action(row, "erase", pendingErase.second)
                 }
             },
-        )
-    }
-    if (showProgress) {
-        when (val active = transfer) {
-            null -> Unit
-            is Transfer.Downloading -> UpdateProgress(active.percent) { showProgress = false }
-            else -> LaunchedEffect(active) {
-                if (!showProgress || active != peakUpdates.state.value) return@LaunchedEffect
-                showProgress = false
-                if (owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                    when (active) {
-                        is Transfer.Ready -> context.startActivity(active.target.installIntent(context))
-                        is Transfer.Failed -> {
-                            notify("下载或校验失败，请重试")
-                            trigger++
-                        }
-                        else -> Unit
-                    }
-                }
-            }
-        }
-    }
-    offer?.let { update ->
-        fun later() {
-            prefs.edit().putLong("later",System.currentTimeMillis()+86400000).apply()
-            offer=null
-        }
-        var expanded by remember { mutableStateOf(false) }
-        val notes = update.optString("notes")
-        AlertDialog(
-            onDismissRequest = { later() },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    app.hapi.companion.ui.components.PeakMark(Modifier.size(42.dp))
-                    Text("发现新版本", style = MaterialTheme.typography.titleLarge,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                }
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (retryUpdate) Text("下载或校验失败，请重试", color = MaterialTheme.colorScheme.error)
-                    else if (!expanded) Text(notes.substringBefore("。").substringBefore("\n").take(36).ifBlank { "体验最新改进" })
-                    TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
-                        Text(if (expanded) "收起详情" else "更新详情", style = MaterialTheme.typography.labelMedium)
-                    }
-                    if (expanded) Text(update.optString("name") + "\n" + notes, style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    offer = null
-                    val target = UpdateTarget(update.getInt("code"), update.getString("sha256"))
-                    peakUpdates.start(context, target)
-                    showProgress = true
-                }) { Text(if (retryUpdate) "重试" else "立即更新") }
-            },
-            dismissButton = { TextButton(onClick = { later() }) { Text("稍后") } },
         )
     }
     return HomeFeed(feed, tab, empty, { reload++ }, hidden, state == null && !failed && !fallback) { item ->

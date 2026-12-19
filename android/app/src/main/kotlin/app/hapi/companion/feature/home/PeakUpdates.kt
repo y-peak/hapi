@@ -117,15 +117,6 @@ internal class UpdateStore {
     }
 }
 
-internal fun shouldOfferUpdate(
-    target: UpdateTarget, transfer: Transfer?, manual: Boolean, deferredUntil: Long, now: Long,
-): Boolean {
-    if (target.code <= BuildConfig.VERSION_CODE || transfer is Transfer.Downloading) return false
-    if (transfer is Transfer.Ready && transfer.target.code >= target.code) return false
-    if (transfer is Transfer.Failed && transfer.target == target) return manual
-    return manual || now >= deferredUntil
-}
-
 /** Private notification target. No installer is launched by the background service. */
 class UpdateInstallActivity : ComponentActivity() {
     private val permission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {

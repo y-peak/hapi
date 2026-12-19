@@ -40,6 +40,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
+import kotlinx.coroutines.launch
 import app.hapi.companion.BuildConfig
 import app.hapi.companion.R
 import app.hapi.companion.ui.theme.ColorThemePreset
@@ -332,6 +333,16 @@ internal fun SettingsGeneralContent(
                     onClick = { trace = app.hapi.companion.TaskSwitchTrace.snapshot() },
                 )
                 SettingsDivider()
+                val updates = app.hapi.companion.feature.home.LocalUpdateCenter.current
+                if (updates != null) {
+                    val updateScope = androidx.compose.runtime.rememberCoroutineScope()
+                    SettingsRow(
+                        label = "检查更新",
+                        value = if (updates.checking) "检查中…" else if (updates.latest != null) "有新版本" else null,
+                        onClick = { updateScope.launch { updates.check(true) } },
+                    )
+                    SettingsDivider()
+                }
                 SettingsRow(
                     label = stringResource(R.string.settings_app_version),
                     value = BuildConfig.VERSION_NAME,

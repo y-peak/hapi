@@ -20,19 +20,21 @@ class UpdateDownloadTest {
     private val app get() = RuntimeEnvironment.getApplication()
     private val target = UpdateTarget(BuildConfig.VERSION_CODE + 1, "a".repeat(64))
 
-    @Test fun pollsCannotReopenOrReplaceAnActiveDownloadOrAnAlreadyVerifiedOffer() {
-        val newer = target.copy(code = target.code + 1)
-        for (manual in listOf(false, true)) {
-            assertFalse(shouldOfferUpdate(target, Transfer.Downloading(target, 50), manual, 0, 10))
-            assertFalse(shouldOfferUpdate(newer, Transfer.Downloading(target, 100), manual, 0, 10))
-            assertFalse(shouldOfferUpdate(target, Transfer.Ready(target), manual, 0, 10))
-        }
-        assertFalse(shouldOfferUpdate(target, Transfer.Ready(newer), false, 0, 10))
-        assertFalse(shouldOfferUpdate(target, Transfer.Failed(target), false, 0, 10))
-        assertTrue(shouldOfferUpdate(target, Transfer.Failed(target), true, 0, 10))
-        assertTrue(shouldOfferUpdate(newer, Transfer.Ready(target), false, 0, 10))
-        assertFalse(shouldOfferUpdate(target, null, false, 11, 10))
-        assertTrue(shouldOfferUpdate(target, null, true, 11, 10))
+    @Test fun activeDownloadAndVerifiedInstallStayAccessibleWithoutNewOffers() {
+        val update = AvailableUpdate(target, "new", "")
+        val newer = update.copy(target = target.copy(code = target.code + 1))
+        val progress = Transfer.Downloading(target, 50)
+        val ready = Transfer.Ready(target)
+        assertFalse(canAnnounce(update, progress))
+        assertFalse(canAnnounce(newer, progress))
+        assertFalse(canAnnounce(update, ready))
+        assertFalse(canAnnounce(update, Transfer.Ready(newer.target)))
+        assertFalse(canAnnounce(update, Transfer.Failed(target)))
+        assertTrue(canAnnounce(newer, ready))
+        assertEquals("下载 50%", updateButton(newer, progress))
+        assertEquals("继续安装", updateButton(update, ready))
+        assertEquals("重试更新", updateButton(update, Transfer.Failed(target)))
+        assertEquals("有新版本", updateButton(newer, ready))
     }
 
     @Test fun serviceIsStartedOnceAndAnotherTapPreservesProgress() {
@@ -55,7 +57,7 @@ class UpdateDownloadTest {
             .putInt("version", target.code).putString("digest", target.sha256).commit()
         peakUpdates.restore(app)
         assertEquals(Transfer.Ready(target), peakUpdates.state.value)
-        assertFalse(shouldOfferUpdate(target, peakUpdates.state.value, false, 0, 5000))
+        assertFalse(canAnnounce(AvailableUpdate(target, "new", ""), peakUpdates.state.value))
     }
 
     @Test fun progressAndVerifiedResultHaveSeparateTapActions() {

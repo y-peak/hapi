@@ -51,6 +51,19 @@ class UpdateProgressTest {
         }
     }
 
+    @Test fun headerHasNoDefaultUpdateButtonAndOffersANewBuildOnlyOnTap() {
+        val label = androidx.compose.runtime.mutableStateOf<String?>(null)
+        var opened = 0
+        compose.setContent { HapiTheme { PeakHeader("Mac 在线", true, label.value) { opened++ } } }
+        compose.onNodeWithText("检查更新").assertDoesNotExist()
+        compose.onNodeWithText("有新版本").assertDoesNotExist()
+        compose.runOnIdle { label.value = "有新版本" }
+        compose.onNodeWithText("有新版本").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(opened == 0) }
+        compose.onNodeWithText("有新版本").performClick()
+        compose.runOnIdle { assertTrue(opened == 1) }
+    }
+
     @Test fun tappingOutsideMinimizesWithoutStartingAnotherTransfer() {
         val visible = androidx.compose.runtime.mutableStateOf(true)
         val store = UpdateStore()

@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import app.hapi.companion.feature.home.UpdateHost
+import app.hapi.companion.feature.home.UpdateNotice
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -121,7 +123,10 @@ class MainActivity : AppCompatActivity() {
                         scope.launch { appGraph.codeWrapPrefs.setWrap(enabled) }
                     },
                 ) {
-                    PeakLaunch(intro) { HapiNavigation() }
+                    val hub by appGraph.activeHubGraph.collectAsState()
+                    PeakLaunch(intro) {
+                        UpdateHost(hub?.session?.api) { HapiNavigation() }
+                    }
                 }
             }
         }
@@ -196,6 +201,10 @@ class MainActivity : AppCompatActivity() {
 
     /** Notification tap: stash the target session for `HapiNavigation`. */
     private fun handleOpenSessionIntent(intent: Intent?) {
+        if (intent?.action == UpdateNotice.ACTION) {
+            UpdateNotice.tapped = true
+            return
+        }
         if (intent?.action != PushNotifications.ACTION_OPEN_SESSION) return
         val sessionId = intent.getStringExtra(PushNotifications.EXTRA_SESSION_ID) ?: return
         appGraph.pendingOpenSessionId.value = sessionId
