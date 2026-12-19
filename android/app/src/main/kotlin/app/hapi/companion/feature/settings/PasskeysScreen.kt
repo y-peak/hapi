@@ -31,7 +31,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import app.hapi.companion.ui.theme.PeakTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -75,7 +75,7 @@ fun PasskeysScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            PeakTopBar(
                 title = { Text(stringResource(R.string.settings_passkeys)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -141,7 +141,7 @@ fun PasskeysScreen(
                 } else {
                     Surface(
                         shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column {

@@ -236,18 +236,23 @@ fun HapiTheme(
     }
     val extendedColors = presetPalette?.extendedColors(baseExtendedColors) ?: baseExtendedColors
 
+    val shell = if (oled || presetPalette != null) colorScheme else
+        peakScheme(colorScheme, darkTheme, schemeSource is ThemeSchemeSource.Dynamic)
     CompositionLocalProvider(
+        LocalChatScheme provides colorScheme,
         LocalHapiExtendedColors provides extendedColors,
         LocalThemeSchemeSource provides schemeSource,
     ) {
         MaterialTheme(
-            colorScheme = colorScheme,
+            colorScheme = shell,
+            shapes = peakShapes,
             typography = typography,
             content = content,
         )
     }
 }
 
+private val LocalChatScheme = staticCompositionLocalOf<ColorScheme?> { null }
 internal val LocalThemeSchemeSource = staticCompositionLocalOf<ThemeSchemeSource> { ThemeSchemeSource.StaticLight }
 
 /**
@@ -259,14 +264,11 @@ internal val LocalThemeSchemeSource = staticCompositionLocalOf<ThemeSchemeSource
 @Composable
 fun NeutralChatSurfaces(content: @Composable () -> Unit) {
     val source = LocalThemeSchemeSource.current
-    if (source !is ThemeSchemeSource.Dynamic) {
-        content()
-        return
-    }
+    val base = LocalChatScheme.current ?: MaterialTheme.colorScheme
     MaterialTheme(
-        colorScheme = MaterialTheme.colorScheme.withNeutralSurfaces(source.dark),
+        colorScheme = if (source is ThemeSchemeSource.Dynamic) base.withNeutralSurfaces(source.dark) else base,
         typography = MaterialTheme.typography,
-        shapes = MaterialTheme.shapes,
+        shapes = androidx.compose.material3.Shapes(),
         content = content,
     )
 }

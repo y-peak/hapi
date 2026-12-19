@@ -131,12 +131,55 @@ internal fun PeakPanel(
         online -> "Mac 在线"
         else -> "Mac 离线"
     }
+    val sections = remember(state) {
+        val data = state?.optJSONArray("sections")
+        List(data?.length() ?: 0) { i ->
+            val section = data!!.getJSONObject(i)
+            val pinned = section.optBoolean("pinned")
+            MacSection(section.getString("id"), if (pinned) "置顶" else section.getString("name"), pinned)
+        }.sortedByDescending { it.pinned }
+    }
     val threads = remember(state) {
         val rows = state?.optJSONArray("threads")
         List(rows?.length() ?: 0) { i ->
             val r = rows!!.getJSONObject(i)
-            MacThread(r.getString("id"), r.getString("title"), r.optString("sid"), r.optBoolean("active"))
+            MacThread(r.getString("id"), r.getString("title"), r.optString("sid"), r.optBoolean("active"),
+                sections.find { it.id == r.optString("sectionId") }, r.optLong("position", Long.MAX_VALUE))
         }
+    }
+    var managing by remember { mutableStateOf<MacThread?>(null) }
+    managing?.let { row ->
+        ThreadMenu(row, sections, online && !busy,
+            dismiss = { managing = null },
+            remove = { managing = null; confirm = row },
+            submit = { op, value ->
+                managing = null
+                busy = true
+                val payload = JSONObject().put("op", op).put("key", java.util.UUID.randomUUID().toString())
+                    .put("tid", row.id).put("value", value).put("from", row.section?.id.orEmpty())
+                scope.launch {
+                    try {
+                        val result = JSONObject(api.peakMac(payload.toString()))
+                        if (!result.optBoolean("ok")) {
+                            notify(result.optString("error", "操作未完成，请刷新列表"))
+                        } else if (op == "fork") {
+                            open(result.getString("sid"))
+                        } else if (op == "rename" && row.sid.isNotBlank()) {
+                            try {
+                                api.renameSession(row.sid, value)
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { notify("Mac 已重命名，聊天页标题暂未更新") }
+                        }
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { notify("未收到 Mac 确认，请刷新列表查看结果") }
+                    finally {
+                        busy = false
+                        reload++
+                        refresh()
+                    }
+                }
+            },
+        )
     }
     val feed = aggregateFeed(threads, visibleIds, query, filters, tab)
     if (query.isBlank()) PeakHeader(status, online) { trigger++ }
@@ -190,7 +233,15 @@ internal fun PeakPanel(
         }
         AlertDialog(
             onDismissRequest = { later() },
-            title = { Text("发现新版本", style = MaterialTheme.typography.titleLarge) },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    app.hapi.companion.ui.components.PeakMark(Modifier.size(42.dp))
+                    Text("发现新版本", style = MaterialTheme.typography.titleLarge,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (error) Text("下载或校验失败，请重试", color = MaterialTheme.colorScheme.error)
@@ -221,6 +272,6 @@ internal fun PeakPanel(
         MacRow(item, online, busy, failed,
             restore = { action(item, "restore") },
             remove = { confirm = item },
-            open = { open(item.sid) })
+            open = { open(item.sid) }, manage = { managing = item })
     }
 }

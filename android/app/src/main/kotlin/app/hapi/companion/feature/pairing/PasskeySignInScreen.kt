@@ -52,7 +52,7 @@ fun PasskeySignInScreen(
         ((state as? PairingUiState.Error)?.error as? PairingError.Passkey)?.issue == PasskeyIssue.HubAddressRequired
     LaunchedEffect(addressRequired) { if (addressRequired) manual = true }
 
-    Surface(modifier = Modifier.fillMaxSize()) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -61,6 +61,7 @@ fun PasskeySignInScreen(
                 .padding(24.dp),
             verticalArrangement = Arrangement.Center,
         ) {
+            app.hapi.companion.ui.components.PeakMark(Modifier.padding(bottom = 18.dp))
             Text(
                 text = stringResource(R.string.pairing_passkey_title),
                 style = MaterialTheme.typography.headlineMedium,

@@ -36,7 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import app.hapi.companion.ui.theme.PeakTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -81,7 +81,7 @@ fun NewSessionScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            PeakTopBar(
                 title = { Text(stringResource(R.string.new_session_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

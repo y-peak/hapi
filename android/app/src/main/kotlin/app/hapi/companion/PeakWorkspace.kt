@@ -1,7 +1,10 @@
 package app.hapi.companion
 
+import app.hapi.companion.ui.theme.TintTile
+import app.hapi.companion.ui.theme.Wash
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -114,7 +117,7 @@ internal fun PeakWorkspace(
     fun matches(text: String) = text.contains(query.trim(), ignoreCase = true)
     LaunchedEffect(Unit) { run("list") }
     BackHandler(enabled = busy) {}
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 14.dp)) {
+    Column(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding().imePadding().padding(horizontal = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(enabled = !busy, onClick = back) { Glyph(R.drawable.ic_sym_close, "关闭") }
             Text("新建对话", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -122,8 +125,9 @@ internal fun PeakWorkspace(
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                app.hapi.companion.ui.components.PeakMark(Modifier.padding(bottom = 16.dp))
                 Text("想做点什么？", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-                TextButton(enabled = ready && !busy, onClick = { browse(Picker.Browse) }) {
+                FilledTonalButton(enabled = ready && !busy, onClick = { browse(Picker.Browse) }, modifier = Modifier.padding(top = 12.dp)) {
                     FolderIcon()
                     Spacer(Modifier.width(8.dp))
                     Text(if (chosen == Place()) "浏览 Mac 文件夹" else chosen.label,
@@ -148,8 +152,8 @@ internal fun PeakWorkspace(
                 }
             }
         }
-        Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), color = colors.surfaceContainerHigh,
-            shape = RoundedCornerShape(24.dp)) {
+        Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), color = colors.surface, shadowElevation = 2.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant), shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.padding(14.dp)) {
                 BasicTextField(message, { message = it }, Modifier.fillMaxWidth().heightIn(min = 54.dp),
                     enabled = !busy, maxLines = 5, cursorBrush = SolidColor(colors.primary),
@@ -336,9 +340,11 @@ private fun FolderIcon(computer: Boolean = false) {
 @Composable
 private fun PickRow(title: String, subtitle: String = "", checked: Boolean = false,
     computer: Boolean = false, enabled: Boolean = true, icon: Int? = null, action: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = action).padding(vertical = 14.dp),
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = action).padding(vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) Glyph(icon) else FolderIcon(computer)
+        TintTile(when { computer -> Wash.Iris; checked -> Wash.Mint; icon != null -> Wash.Rose; else -> Wash.Sky }) {
+            if (icon != null) Glyph(icon) else FolderIcon(computer)
+        }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodySmall,

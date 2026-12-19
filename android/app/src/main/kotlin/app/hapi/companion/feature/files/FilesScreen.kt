@@ -43,7 +43,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import app.hapi.companion.ui.theme.PeakTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -144,7 +144,7 @@ fun FilesScreen(
         modifier = modifier.fillMaxSize(),
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
+            PeakTopBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.files_back))
@@ -584,12 +584,9 @@ private fun DirectoryRow(row: BrowseRow.Dir, onToggle: (String) -> Unit) {
             tint = MaterialTheme.hapi.hint,
             modifier = Modifier.size(18.dp),
         )
-        Icon(
-            FolderGlyph,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp),
-        )
+        app.hapi.companion.ui.theme.TintTile(app.hapi.companion.ui.theme.Wash.Sky, Modifier.size(30.dp)) {
+            Icon(FolderGlyph, contentDescription = null, modifier = Modifier.size(18.dp))
+        }
         Text(
             text = row.name,
             style = MaterialTheme.typography.bodyMedium,

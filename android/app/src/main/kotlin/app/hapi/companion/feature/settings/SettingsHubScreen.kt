@@ -1,5 +1,7 @@
 package app.hapi.companion.feature.settings
 
+import app.hapi.companion.ui.theme.TintTile
+import app.hapi.companion.ui.theme.Wash
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,7 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import app.hapi.companion.ui.theme.PeakTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,7 +62,7 @@ internal fun SettingsHubContent(
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(
+            PeakTopBar(
                 title = { Text(stringResource(R.string.settings_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -82,7 +84,7 @@ internal fun SettingsHubContent(
         ) {
             Surface(
                 shape = MaterialTheme.shapes.medium,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column {
@@ -90,7 +92,7 @@ internal fun SettingsHubContent(
                         if (index > 0) {
                             SettingsHubDivider()
                         }
-                        SettingsHubRow(entry = entry, onClick = { onOpenCategory(entry.route) })
+                        SettingsHubRow(entry = entry, wash = Wash.entries[index % Wash.entries.size], onClick = { onOpenCategory(entry.route) })
                     }
                 }
             }
@@ -100,7 +102,7 @@ internal fun SettingsHubContent(
 
 /** M3-list-item-style row: leading icon, title + summary, trailing chevron. */
 @Composable
-private fun SettingsHubRow(entry: SettingsHubEntry, onClick: () -> Unit) {
+private fun SettingsHubRow(entry: SettingsHubEntry, wash: Wash, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -108,11 +110,7 @@ private fun SettingsHubRow(entry: SettingsHubEntry, onClick: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            entry.icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        TintTile(wash) { Icon(entry.icon, contentDescription = null) }
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -143,6 +141,6 @@ private fun SettingsHubRow(entry: SettingsHubEntry, onClick: () -> Unit) {
 private fun SettingsHubDivider() {
     HorizontalDivider(
         color = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.padding(horizontal = 16.dp),
+        modifier = Modifier.padding(start = 70.dp, end = 16.dp),
     )
 }

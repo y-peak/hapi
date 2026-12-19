@@ -1,7 +1,17 @@
 package app.hapi.companion.feature.home
 
 internal enum class FeedTab(val label: String) { All("全部会话"), Synced("已同步"), Local("仅本地") }
-internal data class MacThread(val id: String, val title: String, val sid: String, val active: Boolean)
+internal data class MacSection(val id: String, val name: String, val pinned: Boolean)
+internal data class MacThread(
+    val id: String, val title: String, val sid: String, val active: Boolean,
+    val section: MacSection? = null, val position: Long = Long.MAX_VALUE,
+)
+
+internal fun sidebarOrder(rows: List<MacThread>): List<MacThread> = rows.sortedWith(
+    compareBy<MacThread> { when (it.section?.pinned) { true -> 0; false -> 1; null -> 2 } }
+        .thenBy { it.section?.id }.thenBy { if (it.section == null) 0L else it.position }
+)
+
 internal data class PeakFeed(
     val ordered: List<MacThread>,
     val extras: List<MacThread>,
@@ -36,5 +46,5 @@ internal fun aggregateFeed(
     val ordered = threads.distinctBy { it.id }.filter {
         it in extras || (tab != FeedTab.Local && it.sid.isNotEmpty() && it.sid in visibleIds)
     }
-    return PeakFeed(ordered, extras, linked, visibleIds.size + extraSynced.size, local.size)
+    return PeakFeed(sidebarOrder(ordered), extras, linked, visibleIds.size + extraSynced.size, local.size)
 }

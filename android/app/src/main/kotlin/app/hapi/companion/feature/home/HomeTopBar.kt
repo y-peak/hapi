@@ -98,6 +98,9 @@ internal fun HomeTopBar(
 
     Crossfade(targetState = searchExpanded, animationSpec = tween(150), label = "home-search") { searching ->
         CenterAlignedTopAppBar(
+            colors = androidx.compose.material3.TopAppBarDefaults.centerAlignedTopAppBarColors(
+                containerColor = MaterialTheme.colorScheme.background,
+            ),
             title = {
                 if (searching) {
                     HomeSearchField(searchQuery, onSearchQueryChange, hideKeyboard, closeSearch)
@@ -107,6 +110,7 @@ internal fun HomeTopBar(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             stringResource(R.string.sessions_section_sessions),
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

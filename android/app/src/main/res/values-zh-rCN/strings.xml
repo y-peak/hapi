@@ -182,7 +182,7 @@
     <string name="settings_summary_contract_desc">默认关闭。开启后会要求受支持的智能体在每轮结束时追加 AGENT_NOTIFY_SUMMARY 行，供通知和后台工作记录使用，对新开/恢复的会话生效。(已支持：Claude、Codex、OpenCode、远程 Grok、Cursor ACP；暂不支持：本地 Grok)</string>
     <string name="settings_section_insights">洞察</string>
     <string name="settings_usage_summary">各代理与模型的 Token 用量</string>
-    <string name="settings_storage_summary">Hub 数据库磁盘占用</string>
+    <string name="settings_storage_summary">查看 Hub 的磁盘占用</string>
 
     <string name="settings_section_about">关于</string>
     <string name="settings_app_version">应用版本</string>
@@ -980,8 +980,8 @@
     <string name="passkey_error_failed">通行密钥请求失败。</string>
     <string name="passkey_error_failed_detail">通行密钥请求失败：%1$s</string>
     <string name="settings_passkeys">通行密钥</string>
-    <string name="settings_passkeys_summary">无需访问令牌即可登录此 hub</string>
-    <string name="settings_passkeys_description">通行密钥让本应用无需访问令牌即可登录此 hub。它们与 hub 当前的访问令牌绑定：轮换令牌后会失效。</string>
+    <string name="settings_passkeys_summary">使用通行密钥登录 Hub</string>
+    <string name="settings_passkeys_description">通行密钥让本应用使用通行密钥登录 Hub。它们与 hub 当前的访问令牌绑定：轮换令牌后会失效。</string>
     <string name="settings_passkeys_add">添加通行密钥</string>
     <string name="settings_passkeys_add_message">为此通行密钥命名，方便日后识别。</string>
     <string name="settings_passkeys_name_label">名称</string>
@@ -1013,7 +1013,7 @@
     <string name="chat_model_error_failed">无法更新模型错误</string>
     <!-- Machines settings (web /settings/machines twin) -->
     <string name="settings_machines">设备</string>
-    <string name="settings_machines_summary">给设备起自己的名字。这里只列出当前在线的设备。</string>
+    <string name="settings_machines_summary">查看在线设备，修改设备名称</string>
     <string name="machines_your">我的设备</string>
     <string name="machines_empty">没有在线设备。</string>
     <string name="machines_rename">重命名 %1$s</string>

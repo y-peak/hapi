@@ -1,0 +1,78 @@
+"""Native Codex sidebar operations. All writes go through the app server."""
+import sqlite3
+import time
+import uuid
+
+# Built-in section, stable across Codex profiles (unlike a localized display name).
+PINNED = "01984de2-8f74-7c91-a3b2-5c5e937cf318"
+OPERATIONS = {"rename", "move", "create-section", "fork"}
+
+
+def snapshot(codex):
+    with sqlite3.connect((codex / "state_5.sqlite").as_uri() + "?mode=ro", uri=True) as db:
+        db.execute("BEGIN")
+        sections = [dict(id=sid, name=name, pinned=sid == PINNED)
+                    for sid, name in db.execute("SELECT id,name FROM thread_sections ORDER BY id")]
+        rows = db.execute("""SELECT id,coalesce(nullif(name,''),title),thread_section_id,section_position
+            FROM threads WHERE archived=0 AND agent_path IS NULL AND attached_thread_parent_id IS NULL
+            AND source IN ('vscode','cli','exec','appServer') ORDER BY updated_at DESC""")
+        titles, locations = {}, {}
+        for tid, label, section, position in rows:
+            tid = str(uuid.UUID(tid))
+            titles[tid] = " ".join((label or "").split())[:80] or "未命名 " + tid[-6:]
+            if section:
+                locations[tid] = dict(sectionId=section, position=position)
+        return titles, dict(sections=sections, locations=locations)
+
+
+def organize(payload, call, attach, codex):
+    titles, sidebar = snapshot(codex)
+    tid, op, value = payload["tid"], payload["op"], payload["value"].strip()
+    if tid not in titles or op not in OPERATIONS:
+        return dict(ok=False, error="会话已变更，请刷新")
+    if op in ("rename", "create-section") and (
+            not value or len(value) > (80 if op == "rename" else 40) or any(ord(c) < 32 for c in value)):
+        return dict(ok=False, error="请输入有效名称")
+    if op == "rename":
+        call("thread/name/set", dict(threadId=tid, name=value))
+        return dict(ok=True)
+    if op in ("move", "create-section"):
+        sections = sidebar["sections"]
+        current = sidebar["locations"].get(tid, {}).get("sectionId", "")
+        if current != payload["from"]:
+            return dict(ok=False, error="会话所在分区已改变，请刷新")
+        if op == "create-section":
+            if any(s["name"].casefold() == value.casefold() for s in sections) or value in ("置顶", "最近"):
+                return dict(ok=False, error="分区名称已存在")
+            value = call("threadSection/create", dict(name=value))["section"]["id"]
+        elif value and value not in {s["id"] for s in sections}:
+            return dict(ok=False, error="分区已不存在，请刷新")
+        try:
+            if value != current:
+                call("thread/section/move", dict(threadId=tid, sectionId=value or None))
+        except Exception:
+            if op == "create-section":
+                return dict(ok=False, error="已创建分区，请刷新后再移动会话")
+            raise
+        return dict(ok=True)
+
+    # Keep history local until the selected child is explicitly attached. Never
+    # resume or send a message to the source, or automatically continue a goal.
+    child = call("thread/fork", dict(threadId=tid, excludeTurns=True, ephemeral=False,
+                                     deferGoalContinuation=True))["thread"]
+    cid = str(uuid.UUID(child["id"]))
+    if cid == tid or child.get("forkedFromId") != tid:
+        raise ValueError("fork identity")
+    try:
+        label = titles[tid][:64] + time.strftime(" · 分支 %H:%M:%S")
+        call("thread/name/set", dict(threadId=cid, name=label))
+        deadline = time.monotonic() + 5
+        while cid not in snapshot(codex)[0] and time.monotonic() < deadline:
+            time.sleep(.1)
+        if cid in snapshot(codex)[0]:
+            result = attach(cid)
+            if result.get("ok"):
+                return result
+    except Exception:
+        pass
+    return dict(ok=False, error="分支已在 Mac 创建，请刷新列表并恢复新分支")

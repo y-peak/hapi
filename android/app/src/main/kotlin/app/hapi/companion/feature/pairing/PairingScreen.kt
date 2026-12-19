@@ -48,7 +48,7 @@ fun PairingScreen(
     onDismissPrefill: () -> Unit,
     onDismissError: () -> Unit,
 ) {
-    Surface(modifier = Modifier.fillMaxSize()) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -62,6 +62,7 @@ fun PairingScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
+            app.hapi.companion.ui.components.PeakMark(Modifier.padding(bottom = 18.dp))
             Text(
                 text = stringResource(R.string.pairing_title),
                 style = MaterialTheme.typography.headlineMedium,

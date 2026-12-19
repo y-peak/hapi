@@ -41,12 +41,13 @@ class PeakActionsTest {
         compose.setContent {
             HapiTheme {
                 SessionOverflowMenu(
-                    active = true, onRename = {}, onReopen = {}, onDelete = { actions += "delete" },
+                    active = true, onReopen = {}, onDelete = { actions += "delete" },
                     onOpenFiles = {}, onOpenOutline = { actions += "outline" }, onExport = {},
                 )
             }
         }
         compose.onNodeWithContentDescription("会话操作").performClick()
+        compose.onNodeWithText("重命名").assertDoesNotExist()
         compose.onNodeWithText("重新打开").assertDoesNotExist()
         compose.onNodeWithText("草稿夹").assertDoesNotExist()
         compose.onNodeWithText("会话大纲").assertIsDisplayed().performClick()

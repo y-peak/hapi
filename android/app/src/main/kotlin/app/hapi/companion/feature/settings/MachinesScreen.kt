@@ -28,7 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import app.hapi.companion.ui.theme.PeakTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -72,7 +72,7 @@ fun MachinesScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            PeakTopBar(
                 title = { Text(stringResource(R.string.settings_machines)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -116,7 +116,7 @@ internal fun MachineListContent(
 ) {
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column {

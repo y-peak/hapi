@@ -84,7 +84,6 @@ import app.hapi.companion.feature.home.ReconnectingBanner
 import app.hapi.companion.feature.home.connectionFailureReasonText
 import app.hapi.companion.feature.sessions.DeleteSessionDialog
 import app.hapi.companion.feature.sessions.CursorReopenGateReason
-import app.hapi.companion.feature.sessions.RenameSessionDialog
 import app.hapi.companion.feature.sessions.SessionExportDialog
 import app.hapi.companion.feature.sessions.SessionExportSupport
 import app.hapi.companion.ui.markdown.LocalMarkdownRenderCache
@@ -172,7 +171,6 @@ internal fun ChatScreen(
         if (cursorReopenGate.probeUnverified) stringResource(R.string.sessions_reopen_cursor_unverified) else null
     val toolbarHeight = maxOf(64.dp, with(LocalDensity.current) { 24.sp.toDp() + 16.sp.toDp() } + 16.dp)
     var configSheetOpen by remember { mutableStateOf(false) }
-    var renameDialogOpen by remember { mutableStateOf(false) }
     var deleteDialogOpen by remember { mutableStateOf(false) }
     var messageInfoBlock by remember { mutableStateOf<VisibleChatBlock?>(null) }
     // Web terminalVisible (SessionChat state): survives rotation, resets on a
@@ -473,7 +471,6 @@ internal fun ChatScreen(
                             null
                         },
                         onOpenOutline = { outlineSheetOpen = true },
-                        onRename = { renameDialogOpen = true },
                         translateInputEnabled = state.header.translateInput,
                         // Web parity: offered when the hub has a provider, or to
                         // switch off a session that was left translating.
@@ -713,16 +710,6 @@ internal fun ChatScreen(
                 outlineSheetOpen = false
                 viewModel.dismissOutlinePaging()
             },
-        )
-    }
-    if (renameDialogOpen) {
-        RenameSessionDialog(
-            initialName = state.header.name ?: state.header.title,
-            onConfirm = { name ->
-                renameDialogOpen = false
-                viewModel.renameSession(name)
-            },
-            onDismiss = { renameDialogOpen = false },
         )
     }
     if (deleteDialogOpen) {

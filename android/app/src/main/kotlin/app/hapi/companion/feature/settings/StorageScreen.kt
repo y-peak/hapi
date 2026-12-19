@@ -26,7 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import app.hapi.companion.ui.theme.PeakTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,7 +61,7 @@ fun StorageScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            PeakTopBar(
                 title = { Text(stringResource(R.string.settings_storage)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -130,7 +130,7 @@ internal fun DashboardError(
 ) {
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -164,7 +164,7 @@ internal fun StorageUsageCard(usage: SqliteStorageUsageResponse, modifier: Modif
     val slices = StorageMath.slices(usage)
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

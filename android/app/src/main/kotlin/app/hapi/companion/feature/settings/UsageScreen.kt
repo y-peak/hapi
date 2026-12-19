@@ -25,7 +25,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import app.hapi.companion.ui.theme.PeakTopBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,7 +58,7 @@ fun UsageScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            PeakTopBar(
                 title = { Text(stringResource(R.string.settings_usage)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -195,7 +195,7 @@ internal fun UsageStatTiles(summary: UsageSummaryResponse) {
 private fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
         modifier = modifier,
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -219,7 +219,7 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
 private fun UsageSection(title: String, content: @Composable () -> Unit) {
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surface,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column {
@@ -290,21 +290,23 @@ internal fun UsageBarList(rows: List<UsageSummaryBucket>) {
     }
 }
 
-/** Thin rounded share bar (web 6px track twin); min 2% so tiny rows register. */
+/** Rounded share bar; min 2% so tiny rows register. */
 @Composable
 private fun ShareTrack(fraction: Float) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 6.dp)
-            .height(6.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(3.dp)),
+            .height(9.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(6.dp)),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
-                .height(6.dp)
-                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp)),
+                .height(9.dp)
+                .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(
+                    MaterialTheme.colorScheme.primary, androidx.compose.ui.graphics.Color(0xFF69BDF3),
+                )), RoundedCornerShape(6.dp)),
         )
     }
 }

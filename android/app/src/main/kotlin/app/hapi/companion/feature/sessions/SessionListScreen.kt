@@ -295,6 +295,9 @@ fun SessionListScreen(
         onNewSession?.let { openNewSession ->
             FloatingActionButton(
                 onClick = openNewSession,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(21.dp),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(16.dp),
@@ -420,7 +423,7 @@ private fun SessionCard(content: @Composable () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = androidx.compose.foundation.BorderStroke(.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .68f)),
     ) { Column { content() } }
 }
 
@@ -459,8 +462,16 @@ private fun SessionRows(
     LazyColumn(modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 92.dp)) {
         if (peak != null) {
-            items(managed, key = { "mac:" + it.id }) { item ->
-                SessionCard { peak.card(item) }
+            val showLabels = managed.any { it.section != null }
+            managed.groupBy { it.section }.forEach { (section, members) ->
+                if (showLabels) {
+                    item(key = "mac-section:" + (section?.id ?: "recent")) {
+                        SectionHeader(section?.name ?: "最近")
+                    }
+                }
+                items(members, key = { "mac:" + it.id }) { item ->
+                    SessionCard { peak.card(item) }
+                }
             }
         }
         if (pinned.isNotEmpty()) {

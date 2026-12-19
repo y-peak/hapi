@@ -3,7 +3,7 @@
 import json
 from mac_workspace import workspace
 from quota import read_quota
-import sqlite3
+from thread_actions import OPERATIONS, organize, snapshot
 import time
 import subprocess
 import pathlib
@@ -25,18 +25,7 @@ assert len(secret) == 64
 
 
 def catalogue():
-    with sqlite3.connect(
-        (codex / "state_5.sqlite").as_uri() + "?mode=ro", uri=True
-    ) as db:
-        rows = db.execute("""select id,coalesce(nullif(name,''),title) from threads
-            where archived=0 and agent_path is null and attached_thread_parent_id is null
-            and source in ('vscode','cli','exec','appServer') order by updated_at desc""")
-        return {
-            str(uuid.UUID(t)): (
-                " ".join((label or "").split())[:80] or "未命名 " + t[-6:]
-            )
-            for t, label in rows
-        }
+    return snapshot(codex)[0]
 
 
 def post(data):
@@ -103,6 +92,8 @@ def restore(tid=None, payload=None, erase=False):
             call("initialize", dict(clientInfo=dict(name="peak_remote", version="2"), capabilities=dict(experimentalApi=True)))
             ws.send(json.dumps(dict(method="initialized")))
             if payload is not None:
+                if payload["op"] in OPERATIONS:
+                    return organize(payload, call, attach, codex)
                 return workspace(payload, call, attach)
             if erase:
                 thread = call("thread/read", dict(threadId=tid, includeTurns=False))["thread"]
@@ -215,11 +206,12 @@ def run():
                 subprocess.run(
                     ["/bin/sh", str(here / "start.sh")], check=True, timeout=18
                 )
-            titles = catalogue()
-            if list(titles.items()) != previous:
-                body["titles"] = titles
+            titles, sidebar = snapshot(codex)
+            current = (list(titles.items()), sidebar)
+            if current != previous:
+                body.update(titles=titles, sidebar=sidebar)
             response = post(body)
-            previous = list(titles.items()) if response.get("index", True) else None
+            previous = current if response.get("index", True) else None
             body = {}
             delay = 1
             if "key" in response:
@@ -229,6 +221,7 @@ def run():
                     elif response["op"] == "mac":
                         rapid_until = time.monotonic() + 60
                         result = restore(payload=response["payload"])
+                        previous = None
                     elif response["op"] == "erase":
                         result = restore(tid=response["id"], erase=True)
                     elif response["op"] == "release":

@@ -20,6 +20,7 @@ root = P.cwd()
 index = root / "titles.json"
 secret = (root / "worker.key").read_text().strip()
 titles = json.loads(index.read_text()) if index.exists() else {}
+sidebar = None
 seen = 0
 lock = threading.RLock()
 commands = {}
@@ -49,9 +50,10 @@ def online():
 
 
 def agent(data):
-    global titles, seen
+    global titles, seen, sidebar
     with lock:
         if "titles" in data:
+            sidebar = data.get("sidebar")
             new = {str(uuid.UUID(k)): str(v)[:100] for k, v in data["titles"].items()}
             if list(new.items()) != list(titles.items()):
                 tmp = index.with_suffix(".tmp")
@@ -69,7 +71,7 @@ def agent(data):
             if not cmd["sent"]:
                 cmd["sent"] = True
                 return dict(id=tid, key=cmd["key"], op=cmd["op"], payload=cmd.get("payload"))
-        return dict(index=index.exists())
+        return dict(index=index.exists() and sidebar is not None)
 
 
 def call(auth, path, method="GET"):
@@ -111,12 +113,18 @@ def quota():
 
 
 def mac(payload):
-    if (not isinstance(payload, dict) or set(payload) != {"op", "root", "path", "name", "key"}
-            or not all(isinstance(v, str) for v in payload.values())
-            or payload["op"] not in ("list", "folder", "project", "start")
-            or not re.fullmatch("[0-9a-f-]{36}", payload["key"])):
+    if (not isinstance(payload, dict) or not all(isinstance(v, str) for v in payload.values())
+            or not re.fullmatch("[0-9a-f-]{36}", payload.get("key", ""))):
         return dict(ok=False, error="无效请求")
     with lock:
+        if payload.get("op") in ("rename", "move", "create-section", "fork"):
+            if (set(payload) != {"op", "key", "tid", "value", "from"}
+                    or payload["tid"] not in titles or payload["tid"] in commands
+                    or len(payload["value"]) > 80):
+                return dict(ok=False, error="会话已变更或请求无效")
+        elif (set(payload) != {"op", "root", "path", "name", "key"}
+              or payload["op"] not in ("list", "folder", "project", "start")):
+            return dict(ok=False, error="无效请求")
         if not online() or "mac" in commands:
             return dict(ok=False, error="Mac 离线或正忙，请稍后重试")
         if payload["op"] != "list":
@@ -144,7 +152,8 @@ def action(auth, op, tid, token=""):
         for key, entry in list(confirmations.items()):
             if entry[2] < time.monotonic():
                 confirmations.pop(key)
-        if tid not in titles or tid in commands:
+        if (tid not in titles or tid in commands
+                or commands.get("mac", {}).get("payload", {}).get("tid") == tid):
             return dict(ok=False, error="会话不存在或正在处理")
         if op == "erase-request":
             if not online():
@@ -245,16 +254,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(quota())
             if path == "/api/peak/status":
                 ids = bindings(auth)
-                return self.send(
-                    dict(
-                        online=online(),
-                        update=update,
-                        threads=[
-                            dict(id=k, title=v, **ids.get(k, {}))
-                            for k, v in titles.items()
-                        ],
+                with lock:
+                    layout = sidebar or {}
+                    placements = layout.get("locations", {})
+                    result = dict(
+                        online=online(), update=update, sections=layout.get("sections", []),
+                        threads=[dict(id=k, title=v, **ids.get(k, {}), **placements.get(k, {}))
+                                 for k, v in titles.items()],
                     )
-                )
+                return self.send(result)
             if update and path == "/api/peak/apk/" + str(update["code"]):
                 with (release / (str(update["code"]) + ".apk")).open("rb") as f:
                     self.send_response(200)

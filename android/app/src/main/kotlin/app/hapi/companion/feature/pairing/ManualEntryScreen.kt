@@ -45,7 +45,7 @@ fun ManualEntryScreen(
     var accessToken by rememberSaveable { mutableStateOf("") }
     val validating = state is PairingUiState.Validating
 
-    Surface(modifier = Modifier.fillMaxSize()) {
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -54,6 +54,7 @@ fun ManualEntryScreen(
                 .padding(24.dp),
             verticalArrangement = Arrangement.Center,
         ) {
+            app.hapi.companion.ui.components.PeakMark(Modifier.padding(bottom = 18.dp))
             Text(
                 text = stringResource(R.string.pairing_manual_title),
                 style = MaterialTheme.typography.headlineMedium,
