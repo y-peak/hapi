@@ -48,3 +48,8 @@ internal fun aggregateFeed(
     }
     return PeakFeed(sidebarOrder(ordered), extras, linked, visibleIds.size + extraSynced.size, local.size)
 }
+
+// A Hub session may arrive via SSE before the restore response supplies its
+// binding. Hide only the matching native id, never a similarly titled fork.
+internal fun restoringCopies(row: MacThread?, visible: Map<String, String?>): Set<String> =
+    if (row == null) emptySet() else visible.filter { (sid, tid) -> tid == row.id && sid != row.sid }.keys

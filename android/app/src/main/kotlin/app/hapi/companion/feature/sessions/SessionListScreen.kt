@@ -233,11 +233,18 @@ fun SessionListScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             val peak = peakApi?.let { api ->
                 key(viewModel.hubKey) {
-                    PeakPanel(api, onOpenSession, onPeakRemoved, state.rows.mapTo(mutableSetOf()) { it.id },
+                    PeakPanel(api, onOpenSession, onPeakRemoved, state.rows.associate { row ->
+                        val meta = row.summary.metadata
+                        row.id to meta?.agentSessionId?.takeIf { meta.flavor == "codex" }
+                    },
                         state.searchQuery, state.hasActiveFilters) { viewModel.refresh(false) }
                 }
             }
-            val hubRows = if (peak?.tab == FeedTab.Local) emptyList() else state.rows
+            val hubRows = when {
+                peak?.tab == FeedTab.Local -> emptyList()
+                peak == null || peak.hiddenCopies.isEmpty() -> state.rows
+                else -> state.rows.filterNot { it.id in peak.hiddenCopies }
+            }
             if (state.isOffline) {
                 OfflineNotice(lastRefreshedAt = state.lastRefreshedAt, onRetry = viewModel::refresh)
             }

@@ -55,12 +55,13 @@ internal class HomeFeed(
     val tab: FeedTab,
     val empty: String,
     val reload: () -> Unit,
+    val hiddenCopies: Set<String>,
     val card: @Composable (MacThread) -> Unit,
 )
 
 @Composable
 internal fun PeakPanel(
-    api: HapiApi, open: (String) -> Unit, onRemoved: (String) -> Unit, visibleIds: Set<String>,
+    api: HapiApi, open: (String) -> Unit, onRemoved: (String) -> Unit, visible: Map<String, String?>,
     query: String, filters: Boolean, refresh: () -> Unit,
 ): HomeFeed {
     var tab by remember { mutableStateOf(FeedTab.All) }
@@ -73,11 +74,24 @@ internal fun PeakPanel(
     var confirm by remember { mutableStateOf<MacThread?>(null) }
     var offer by remember { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var restoring by remember { mutableStateOf<MacThread?>(null) }
+    var restored by remember { mutableStateOf<MacThread?>(null) }
+    LaunchedEffect(restored) {
+        if (restored != null) {
+            delay(2000L)
+            restored = null
+        }
+    }
     var trigger by remember { mutableIntStateOf(0) }
     var lastCheck by remember { mutableIntStateOf(0) }
     val prefs = remember { context.getSharedPreferences("peak", Context.MODE_PRIVATE) }
-    fun notify(text: String) = Toast.makeText(context,text,Toast.LENGTH_LONG).show()
-    LaunchedEffect(api, trigger, reload) {
+    val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    fun notify(text: String) {
+        main.post { Toast.makeText(context.applicationContext, text, Toast.LENGTH_LONG).show() }
+    }
+    LaunchedEffect(api, trigger, reload, restoring) {
+        // Keep the existing row stable until the Hub confirms its new binding.
+        if (restoring != null) return@LaunchedEffect
         var retry = 1000L
         var manual = trigger > lastCheck
         while (isActive) {
@@ -103,7 +117,12 @@ internal fun PeakPanel(
         }
     }
     fun action(row: MacThread, op: String, token: String = "") {
+        if (busy) return
         busy = true
+        if (op == "restore") {
+            restored = null
+            restoring = row
+        }
         scope.launch {
             try {
                 val result = JSONObject(api.peakAction(op, row.id, token))
@@ -112,16 +131,29 @@ internal fun PeakPanel(
                     return@launch
                 }
                 if (result.optBoolean("ok") && op in listOf("erase", "remove")) onRemoved(row.sid)
-                state = JSONObject(api.peakStatus())
+                if (op == "restore") {
+                    if (result.optBoolean("ok")) {
+                        val sid = result.getString("sid").also { require(it.isNotBlank()) }
+                        restored = row.copy(sid = sid, active = true)
+                        state = state?.withRestoredBinding(row.id, sid)
+                        if (tab == FeedTab.Local) notify("已同步，可在「已同步」中查看")
+                    } else notify(result.optString("error", "恢复失败，请重试"))
+                } else {
+                    state = JSONObject(api.peakStatus())
+                    if (!result.optBoolean("ok")) notify(result.optString("error","操作失败"))
+                    else if (op == "erase") notify("已删除 Mac 会话和同步副本")
+                    else notify("已移除同步，随时可以从 Mac 恢复")
+                }
                 refresh()
-                if (!result.optBoolean("ok")) notify(result.optString("error","操作失败"))
-                else if (op == "restore") {
-                    open(result.getString("sid"))
-                } else if (op == "erase") notify("已删除 Mac 会话和同步副本")
-                else notify("已移除同步，随时可以从 Mac 恢复")
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { notify("未确认结果，请等待列表刷新后重试") }
-            finally { busy = false }
+            finally {
+                busy = false
+                if (op == "restore") {
+                    restoring = null
+                    reload++
+                }
+            }
         }
     }
     val online = !failed && state?.optBoolean("online") == true
@@ -181,10 +213,11 @@ internal fun PeakPanel(
             },
         )
     }
-    val feed = aggregateFeed(threads, visibleIds, query, filters, tab)
+    val hidden = restoringCopies(restoring ?: restored, visible)
+    val feed = aggregateFeed(threads, visible.keys - hidden, query, filters, tab)
     if (query.isBlank()) PeakHeader(status, online) { trigger++ }
     FeedTabs(feed, tab) { tab = it }
-    if ((busy && offer == null) || (state == null && !failed)) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if ((busy && restoring == null && offer == null) || (state == null && !failed)) LinearProgressIndicator(Modifier.fillMaxWidth())
     val empty = when {
         failed -> "暂时连不上服务器，正在重试…"
         state == null -> "正在读取会话…"
@@ -268,10 +301,25 @@ internal fun PeakPanel(
             dismissButton = { TextButton(onClick = { later() }) { Text("稍后") } },
         )
     }
-    return HomeFeed(feed, tab, empty, { reload++ }) { item ->
+    return HomeFeed(feed, tab, empty, { reload++ }, hidden) { item ->
         MacRow(item, online, busy, failed,
             restore = { action(item, "restore") },
             remove = { confirm = item },
-            open = { open(item.sid) }, manage = { managing = item })
+            open = { open(item.sid) }, manage = { managing = item },
+            restoring = restoring?.id == item.id, justRestored = restored?.id == item.id)
     }
+}
+
+// Apply the confirmed binding immediately, even if the next index poll is slow.
+internal fun JSONObject.withRestoredBinding(tid: String, sid: String): JSONObject {
+    val updated = JSONObject(toString())
+    val rows = updated.getJSONArray("threads")
+    for (i in 0 until rows.length()) {
+        val thread = rows.getJSONObject(i)
+        if (thread.getString("id") == tid) {
+            thread.put("sid", sid).put("active", true)
+            break
+        }
+    }
+    return updated
 }

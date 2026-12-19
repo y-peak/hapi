@@ -84,7 +84,8 @@ internal fun FeedTabs(feed: PeakFeed, selected: FeedTab, select: (FeedTab)->Unit
 
 @Composable
 internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boolean,
-                    restore: () -> Unit, remove: () -> Unit, open: () -> Unit, manage: () -> Unit = {}) {
+                    restore: () -> Unit, remove: () -> Unit, open: () -> Unit, manage: () -> Unit = {},
+                    restoring: Boolean = false, justRestored: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     val width = with(LocalDensity.current) { 78.dp.toPx() }
     var revealed by remember(item.id, item.sid) { mutableStateOf(false) }
@@ -131,7 +132,9 @@ internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boo
             }
             Text(item.title, Modifier.weight(1f).padding(horizontal = 10.dp),
                 style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (!item.active) FilledTonalButton(onClick = restore, enabled = online && !busy && !revealed,
+            if (restoring || (justRestored && item.active)) {
+                RestoreStatus(done = !restoring)
+            } else if (!item.active) FilledTonalButton(onClick = restore, enabled = online && !busy && !revealed,
                 contentPadding = PaddingValues(horizontal = 14.dp), shape = RoundedCornerShape(14.dp)) {
                 Text("恢复")
             }
