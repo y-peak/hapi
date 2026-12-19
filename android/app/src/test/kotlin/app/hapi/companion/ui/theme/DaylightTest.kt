@@ -1,0 +1,71 @@
+package app.hapi.companion.ui.theme
+
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlin.math.abs
+import org.junit.Assert.*
+import org.junit.Test
+
+class DaylightTest {
+    @Test fun wallClockFollowsZoneWhilePhaseFollowsInstant() {
+        val instant = Instant.parse("2000-01-06T18:14:00Z")
+        val utc = Daylight.at(instant, ZoneOffset.UTC)
+        val local = Daylight.at(instant, ZoneId.of("Asia/Shanghai"))
+        assertEquals(2f + 14f / 60, local.hour, .001f)
+        assertEquals(0f, local.phase, .001f)
+        assertEquals(utc.phase, local.phase, 0f)
+        assertEquals(.5f, Daylight.at(instant.plusSeconds(1275720), ZoneOffset.UTC).phase, .001f)
+        assertTrue(local.moon in .5f..1f)
+        assertTrue(local.sun < 0f)
+        assertEquals(1f, local.stars, .001f)
+        assertEquals(.5f, Daylight(12f, .1f).sun, .001f)
+        assertEquals(0f, Daylight(12f, .1f).stars, .001f)
+    }
+
+    @Test fun fullDayHasNoAbruptPaletteChangesEvenAtMidnight() {
+        var last = Daylight(0f, 0f).sky()
+        for (minute in 1..1440) {
+            val now = Daylight((minute % 1440) / 60f, 0f).sky()
+            fun close(a: Color, b: Color) {
+                for (bit in listOf(0, 8, 16)) {
+                    assertTrue("minute $minute", abs(((a.toArgb() shr bit) and 255) -
+                        ((b.toArgb() shr bit) and 255)) <= 6)
+                }
+            }
+            close(last.top, now.top)
+            close(last.edge, now.edge)
+            close(last.accent, now.accent)
+            last = now
+        }
+    }
+
+    @Test fun textContrastAndOledBlackAreStable() {
+        fun check(ink: Color, bg: Color) {
+            val a = ink.luminance()
+            val b = bg.luminance()
+            assertTrue((maxOf(a, b) + .05f) / (minOf(a, b) + .05f) >= 4.5f)
+        }
+        for (dark in listOf(false, true)) {
+            val shell = peakScheme(if (dark) darkColorScheme() else lightColorScheme(), dark, false)
+            for (minute in 0 until 1440 step 5) {
+                val sky = Daylight(minute / 60f, .1f).sky()
+                val scheme = shell.inDaylight(sky, dark, false, false)
+                check(scheme.onBackground, scheme.background)
+                check(scheme.onSurface, scheme.surface)
+                check(scheme.onPrimary, scheme.primary)
+                check(scheme.onPrimaryContainer, scheme.primaryContainer)
+                assertEquals(shell.error, scheme.error)
+                val oled = shell.copy(background = Color.Black, surface = Color.Black)
+                    .inDaylight(sky, true, true, false)
+                assertEquals(Color.Black, oled.background)
+                assertEquals(Color.Black, oled.surface)
+            }
+        }
+    }
+}

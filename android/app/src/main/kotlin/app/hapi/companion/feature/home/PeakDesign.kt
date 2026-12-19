@@ -42,7 +42,7 @@ internal fun PeakHeader(status: String, online: Boolean, updateLabel: String?, u
     val dark = MaterialTheme.colorScheme.surface.luminance() < .45f
     val ink = if (dark) Color.White else Color(0xFF23355A)
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(23.dp))) {
-        PeakLandscape(Modifier.matchParentSize())
+        PeakLandscape(Modifier.matchParentSize(), reserveEnd = updateLabel != null)
         Row(Modifier.fillMaxWidth().padding(start=18.dp,end=12.dp,top=18.dp,bottom=18.dp),
             verticalAlignment=Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

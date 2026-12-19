@@ -31,6 +31,8 @@ import app.hapi.companion.push.PushBinding
 import app.hapi.companion.ui.markdown.CodeWrapState
 import app.hapi.companion.ui.markdown.LocalCodeWrap
 import app.hapi.companion.ui.theme.HapiTheme
+import app.hapi.companion.ui.theme.LocalDaylight
+import app.hapi.companion.ui.theme.rememberDaylight
 import app.hapi.protocol.pairing.BindLink
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -100,32 +102,34 @@ class MainActivity : AppCompatActivity() {
         val intro = app.firstWindow && android.animation.ValueAnimator.areAnimatorsEnabled()
         app.firstWindow = false
         setContent {
-            // Follow-system default renders for the first frames while the
-            // DataStore read completes; the persisted choice then applies.
-            val theme by appGraph.themePrefs.settings.collectAsState(initial = ThemeSettings())
-            val codeWrap by appGraph.codeWrapPrefs.wrap.collectAsState(initial = false)
-            val scope = rememberCoroutineScope()
-            HapiTheme(
-                darkTheme = when (theme.mode) {
-                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                    ThemeMode.LIGHT -> false
-                    ThemeMode.DARK, ThemeMode.OLED -> true
-                },
-                dynamicColor = theme.dynamicColor,
-                oled = theme.mode == ThemeMode.OLED,
-                preset = theme.preset,
-            ) {
-                CompositionLocalProvider(
-                    LocalAppGraph provides appGraph,
-                    // The DataStore flow re-emits after every write, so all
-                    // code blocks recompose together (web same-tab broadcast).
-                    LocalCodeWrap provides CodeWrapState(codeWrap) { enabled ->
-                        scope.launch { appGraph.codeWrapPrefs.setWrap(enabled) }
+            CompositionLocalProvider(LocalDaylight provides rememberDaylight()) {
+                // Follow-system default renders for the first frames while the
+                // DataStore read completes; the persisted choice then applies.
+                val theme by appGraph.themePrefs.settings.collectAsState(initial = ThemeSettings())
+                val codeWrap by appGraph.codeWrapPrefs.wrap.collectAsState(initial = false)
+                val scope = rememberCoroutineScope()
+                HapiTheme(
+                    darkTheme = when (theme.mode) {
+                        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                        ThemeMode.LIGHT -> false
+                        ThemeMode.DARK, ThemeMode.OLED -> true
                     },
+                    dynamicColor = theme.dynamicColor,
+                    oled = theme.mode == ThemeMode.OLED,
+                    preset = theme.preset,
                 ) {
-                    val hub by appGraph.activeHubGraph.collectAsState()
-                    PeakLaunch(intro) {
-                        UpdateHost(hub?.session?.api) { HapiNavigation() }
+                    CompositionLocalProvider(
+                        LocalAppGraph provides appGraph,
+                        // The DataStore flow re-emits after every write, so all
+                        // code blocks recompose together (web same-tab broadcast).
+                        LocalCodeWrap provides CodeWrapState(codeWrap) { enabled ->
+                            scope.launch { appGraph.codeWrapPrefs.setWrap(enabled) }
+                        },
+                    ) {
+                        val hub by appGraph.activeHubGraph.collectAsState()
+                        PeakLaunch(intro) {
+                            UpdateHost(hub?.session?.api) { HapiNavigation() }
+                        }
                     }
                 }
             }

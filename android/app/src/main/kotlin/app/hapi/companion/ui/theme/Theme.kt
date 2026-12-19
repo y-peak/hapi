@@ -244,7 +244,7 @@ fun HapiTheme(
         LocalThemeSchemeSource provides schemeSource,
     ) {
         MaterialTheme(
-            colorScheme = shell,
+            colorScheme = shell.inDaylight(LocalDaylight.current.sky(), darkTheme, oled, presetPalette != null),
             shapes = peakShapes,
             typography = typography,
             content = content,
