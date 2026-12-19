@@ -45,7 +45,9 @@ class SessionStoreTest {
                 summary("active", active = true, updatedAt = 100),
             )
         )
+        assertEquals(false, store.hasLiveList.value)
         store.refresh()
+        assertEquals(true, store.hasLiveList.value)
         assertEquals(listOf("pinned", "active", "old-inactive"), store.sessions.value.map { it.id })
     }
 

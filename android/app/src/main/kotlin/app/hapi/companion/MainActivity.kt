@@ -130,6 +130,7 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 appGraph.activeHubGraph.collectLatest { hub ->
                     hub ?: return@collectLatest
+                    hub.sessionStore.hasLiveList.first { it }
                     hub.sessionStore.sessions.map { rows ->
                         rows.filter { it.active && it.thinking }.map { it.id }.toSet()
                     }.distinctUntilChanged().collect { ids ->
@@ -142,6 +143,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startRunningTasks() {
         val hub = appGraph.activeHubGraph.value ?: return
+        if (!hub.sessionStore.hasLiveList.value) return
         val ids = hub.sessionStore.sessions.value.filter { it.active && it.thinking }.map { it.id }.toSet()
         if (ids.isNotEmpty()) TaskSyncService.watch(applicationContext, hub, ids)
     }

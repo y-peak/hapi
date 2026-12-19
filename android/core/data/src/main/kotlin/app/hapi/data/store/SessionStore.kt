@@ -156,6 +156,10 @@ class SessionStore(
     private val _sessions = MutableStateFlow(snapshot?.load()?.let(::sortSessionSummaries) ?: emptyList())
     override val sessions: StateFlow<List<SessionSummary>> = _sessions.asStateFlow()
 
+    // Disk snapshots can contain a turn which finished while the process was dead.
+    private val refreshed = MutableStateFlow(false)
+    val hasLiveList = refreshed.asStateFlow()
+
     private val _details = MutableStateFlow<Map<String, Session>>(emptyMap())
 
     /** All cached details; per-id observation via [sessionDetail]. */
@@ -220,6 +224,7 @@ class SessionStore(
                     )
                 })
             }
+            refreshed.value = true
         }
     }
 
