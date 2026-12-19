@@ -410,7 +410,7 @@ fun ChatComposer(
                             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp),
                         )
                     }
-                    if (voiceOpen && dictation != null) {
+                    if (voiceOpen) {
                         VoicePanel(dictation, voicePreview, voiceLevel,
                             onDictationCancel.takeIf { canCancelVoice }, onDictationToggle)
                         return@composerBody
