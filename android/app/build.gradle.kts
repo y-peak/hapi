@@ -99,9 +99,9 @@ android {
         applicationId = "io.github.ypeak.remote"
         minSdk = 26
         targetSdk = 36
-        versionCode = providers.gradleProperty("peakVersionCode").orNull?.toInt() ?: maxOf(2200, gitCommitCount ?: 1)
+        versionCode = providers.gradleProperty("peakVersionCode").orNull?.toInt() ?: maxOf(2201, gitCommitCount ?: 1)
         // Tracks the hapi CLI/hub release train.
-        versionName = providers.gradleProperty("hapiVersionName").orElse("0.37.3-peak.16").get()
+        versionName = providers.gradleProperty("hapiVersionName").orElse("0.37.3-peak.17").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
