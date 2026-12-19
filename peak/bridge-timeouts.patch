@@ -1,0 +1,48 @@
+diff --git a/cli/package.json b/cli/package.json
+index 2c7e4a51..b5538885 100644
+--- a/cli/package.json
++++ b/cli/package.json
+@@ -21,7 +21,7 @@
+   ],
+   "imports": {
+     "#embedded-assets": {
+-      "bun": "./src/runtime/embeddedAssets.bun.ts",
++      "bun": "./src/runtime/embeddedAssets.stub.ts",
+       "default": "./src/runtime/embeddedAssets.stub.ts"
+     }
+   },
+diff --git a/cli/src/api/apiSession.ts b/cli/src/api/apiSession.ts
+index fd9bcd56..d3a66c31 100644
+--- a/cli/src/api/apiSession.ts
++++ b/cli/src/api/apiSession.ts
+@@ -138,7 +138,7 @@ export { SESSION_KEEP_ALIVE_INTERVAL_MS }
+ const MAX_PENDING_DROPPABLE_EVENTS = 256
+ const MATERIALIZATION_RETRY_MIN_MS = 1_000
+ const MATERIALIZATION_RETRY_MAX_MS = 30_000
+-const UPDATE_METADATA_ACK_TIMEOUT_MS = 5_000
++const UPDATE_METADATA_ACK_TIMEOUT_MS = 45_000
+ 
+ function isTransientMaterializationError(error: unknown): boolean {
+     if (!axios.isAxiosError(error)) {
+diff --git a/cli/src/codex/shared/attached.ts b/cli/src/codex/shared/attached.ts
+index 26b4a491..a5b5570e 100644
+--- a/cli/src/codex/shared/attached.ts
++++ b/cli/src/codex/shared/attached.ts
+@@ -169,7 +169,7 @@ export async function runAttachedRuntime(raw: AttachedOptions, onReady?: (ready:
+             session = bootstrap.session;
+             if (seed !== undefined && bootstrap.sessionInfo.metadata?.conversationHistoryDiverged) throw new AttachedHistoryChangedError();
+             const verifyHubBinding = async () => {
+-                if (!await bootstrap.session.flushMetadata()) throw new Error('Cannot persist attached runtime metadata');
++                if (!await bootstrap.session.flushMetadata(60000)) throw new Error('Cannot persist attached runtime metadata');
+                 const persisted = await (await ApiClient.create()).getSession(bootstrap.session.sessionId);
+                 if (persisted.metadata?.codexRuntime?.kind !== 'attached' || persisted.metadata.codexRuntime.bindingId !== bindingId) {
+                     throw new Error('Hub does not preserve attached runtime identity; update CLI, Hub and Runner together');
+@@ -205,7 +205,7 @@ export async function runAttachedRuntime(raw: AttachedOptions, onReady?: (ready:
+             await saveRuntime(runtime!); assertRunning();
+             await verifyHubBinding(); assertRunning();
+             await root.activate(); assertRunning();
+-            if (!await root.session.flush()) throw new Error('Cannot confirm attached session readiness');
++            if (!await root.session.flush({timeoutMs: 60000})) throw new Error('Cannot confirm attached session readiness');
+             assertRunning();
+             // The desktop supervisor hosts many independent runtime records on
+             // one PID. Do not register it as a Runner-managed process.

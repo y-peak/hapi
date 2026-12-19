@@ -12,7 +12,8 @@ import re
 P = pathlib.Path
 home = P.home()
 base = home / ".hapi/peak"
-hapi = str(home / ".local/bin/hapi")
+patched = base / "cli/bun-darwin-arm64/hapi"
+hapi = str(patched if patched.exists() else home / ".local/bin/hapi")
 sock = home / ".codex/app-server-control/app-server-control.sock"
 
 
@@ -43,6 +44,17 @@ def connect(row):
     root = base / tid
     root.mkdir(mode=0o700, exist_ok=True)
     sidfile = root / "session"
+    current = root / "current"
+    if not sidfile.exists() and current.exists():
+        # An interrupted replay can create a Hub row before the readiness banner.
+        view = root / str(uuid.UUID(current.read_text())).replace("-", "")
+        for record in (view / "codex-runtimes").glob("*.json"):
+            for sid, info in json.loads(record.read_text()).get("sessions", {}).items():
+                if info.get("threadId") == tid:
+                    sidfile.write_text(str(uuid.UUID(sid)))
+                    break
+            if sidfile.exists():
+                break
     if sidfile.exists():
         sid = sidfile.read_text().strip()
         status = sp.check_output(
@@ -63,18 +75,26 @@ def connect(row):
         ).decode()
         if status == "200":
             s = api("sessions/" + sid)["session"]
+            if s["metadata"].get("codexSessionId", tid) != tid:
+                raise ValueError("session identity mismatch")
             if s["active"]:
                 return "这段对话已连接，直接在手机上打开即可。"
         elif status == "404":
+            current.unlink(missing_ok=True)
             sidfile.unlink()
         else:
             raise ValueError(status)
-    if not sidfile.exists():
+    if not current.exists():
         new = root / uuid.uuid4().hex
         new.mkdir(mode=0o700)
         shutil.copyfile(home / ".hapi/settings.json", new / "settings.json")
         (root / "current").write_text(new.name)
-    view = root / (root / "current").read_text()
+    view = root / uuid.UUID(current.read_text()).hex
+    if not sidfile.exists():
+        existing = next((r for r in api("peak/status")["threads"] if r["id"] == tid), {})
+        if existing.get("sid"):
+            raise RuntimeError("Existing remote copy without a verified local binding")
+
     log = view / "connect.log"
     with open(log, "w") as f:
         p = sp.Popen(
@@ -86,7 +106,7 @@ def connect(row):
             start_new_session=True,
             cwd=home,
         )
-    for _ in range(120):
+    for _ in range(320):
         m = re.search(r"Attached HAPI session: ([a-f0-9-]{36})", log.read_text())
         if m and p.poll() is None:
             sidfile.write_text(str(uuid.UUID(m[1])))

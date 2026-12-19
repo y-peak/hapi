@@ -11,3 +11,7 @@
 ## 发布更新
 
 使用已有签名配置构建 Android release，传入递增的 -PpeakVersionCode 和 -PhapiVersionName。用 apksigner 验证证书与已发布版本一致。先将签名包写入 /opt/peak-hapi/releases/版本号.apk（这里的版本号是数字 versionCode），再以原子替换方式发布同目录的 latest.json。字段为 code（整数）、name、sha256（小写十六进制）、notes。客户端进入已配对主页后检查，也可手动检查。下载安装包需要有效 Hub 登录，安装前核对哈希、包名、版本号和签名，最终由 Android 确认安装。
+
+### 长会话恢复
+
+Mac 桥接优先使用 ~/.hapi/peak/cli/bun-darwin-arm64/hapi。用 v0.37.3 的单独工作树应用 peak/bridge-timeouts.patch，在仓库根目录使用 Bun 1.4.4 执行 `bun install --frozen-lockfile --ignore-scripts --filter ./cli`，进入 cli 目录执行 `bun run scripts/build-executable.ts --outdir "$HOME/.hapi/peak/cli"`。该构建只用于 attach，不包含内嵌中继等资源，保留官方 hapi。长历史回放允许 60 秒等待元数据和消息确认。客户端首次连接超时后会检查本地运行记录并复用已分配的 Hub ID，无法确认归属时停止创建新副本。

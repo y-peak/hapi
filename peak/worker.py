@@ -106,7 +106,9 @@ def restore(tid, retry=False):
                 result = call("thread/resume", dict(threadId=tid))
                 if result["thread"]["id"] != tid:
                     raise ValueError()
-            local.connect(dict(threadId=tid))
+            message = local.connect(dict(threadId=tid))
+            if message.startswith("暂时"):
+                return dict(ok=False, error="连接未完成，已保留原会话，请刷新后重试")
             sid = (local.base / tid / "session").read_text().strip()
             s = api.api("sessions/" + sid)["session"]
             if not s["active"] or s["metadata"]["codexSessionId"] != tid:
