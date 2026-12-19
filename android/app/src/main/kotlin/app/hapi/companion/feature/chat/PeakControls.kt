@@ -17,6 +17,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.hapi.protocol.catalog.PermissionMode
 import kotlin.math.roundToInt
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import app.hapi.companion.R
 import app.hapi.companion.ui.theme.hapi
 
 @Composable
@@ -81,11 +85,11 @@ private fun effortLabel(value: String?, fallback: String) = when (value) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PeakControls(config: SessionConfigUi, permissions: () -> Unit, load: () -> Unit, model: (String?) -> Unit, effort: (String?) -> Unit) {
+internal fun PeakControls(config: SessionConfigUi, permissions: () -> Unit, load: () -> Unit, model: (String?) -> Unit, effort: (String?) -> Unit, tier: (String) -> Unit) {
     var panel by remember { mutableStateOf("") }
     LaunchedEffect(config.active, config.model) { load() }
     val models = config.modelOptions.orEmpty()
-    val levels = config.effortOptions.orEmpty()
+    val levels = config.effortOptions.orEmpty().filter { it.value != null }
     val current = normalizedCurrentModel(config)
     val selected = levels.indexOfFirst { it.value == normalizedCurrentEffort(config) }
     val labels = levels.map { effortLabel(it.value, it.label) }
@@ -108,59 +112,86 @@ internal fun PeakControls(config: SessionConfigUi, permissions: () -> Unit, load
                     else if (dark) Color(0xFFFF722E) else Color(0xFFB94109))
         }
         Spacer(Modifier.width(6.dp))
-        Box(Modifier.weight(1f).height(48.dp).clickable { load(); panel = "model" },
-            contentAlignment = Alignment.CenterEnd) {
-            val label = models.find { it.value == current }?.label?.removeSuffix(" · default") ?: current ?: "默认模型"
-            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style, color = colors.onSurface)
-        }
-        if (levels.isNotEmpty()) {
-            val level = labels.getOrNull(selected) ?: config.effort ?: "默认"
-            Box(Modifier.height(48.dp).widthIn(min = 36.dp, max = 50.dp)
-                .clickable { panel = "effort" }.semantics { contentDescription = "推理强度 $level" }
-                .padding(start = 5.dp), contentAlignment = Alignment.CenterStart) {
-                Text(level, style = style, maxLines = 1, color = colors.onSurface.copy(alpha = .58f))
+        val modelName = models.find { it.value == current }?.label?.removeSuffix(" · default") ?: current ?: "默认模型"
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Row(Modifier.height(48.dp).clickable { load(); panel = "level" }.padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(modelName, Modifier.weight(1f, fill = false), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = style, color = colors.onSurface)
+                Text(labels.getOrNull(selected) ?: "默认", Modifier.padding(start = 5.dp),
+                    style = style, color = colors.onSurface.copy(alpha = .58f))
             }
-        }
-    }
-    if (panel == "") return
-    ModalBottomSheet(onDismissRequest = { panel = "" }) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp).padding(bottom = 24.dp)) {
-            if (panel == "model") {
-                Text("选择模型", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(16.dp))
-                if (config.modelOptionsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                else if (models.isEmpty()) Text("未获取到模型，请检查连接后重试")
-                androidx.compose.foundation.lazy.LazyColumn {
-                    items(models.size) { index ->
-                        val option = models[index]
-                        val chosen = option.value == current
-                        Surface(selected = chosen, onClick = { model(option.value); panel = "" },
-                            color = if (chosen) colors.primaryContainer else colors.surface,
-                            shape = RoundedCornerShape(14.dp)) {
-                            Row(Modifier.fillMaxWidth().padding(16.dp)) {
-                                Text(option.label.replace(" · default", "  ·  默认"), Modifier.weight(1f))
-                                if (chosen) Text("✓", color = colors.primary)
-                            }
+            val blue = if (dark) Color(0xFF90CBFF) else Color(0xFF0064C7)
+            DropdownMenu(expanded = panel.isNotEmpty(), onDismissRequest = { panel = "" },
+                modifier = Modifier.width(284.dp).heightIn(max = 360.dp), shape = RoundedCornerShape(22.dp),
+                containerColor = if (dark) Color(0xFF2B2B2B) else colors.surface,
+                shadowElevation = 8.dp) {
+                if (panel == "model") {
+                    DropdownMenuItem(text = { Text("返回推理强度", color = blue) }, onClick = { panel = "level" })
+                    if (config.modelOptionsLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else if (models.isEmpty()) Text("暂时无法获取模型", Modifier.padding(16.dp))
+                    models.forEach { option ->
+                        DropdownMenuItem(text = {
+                            Text(option.label.replace(" · default", " · 默认"),
+                                color = if (option.value == current) blue else colors.onSurface)
+                        }, onClick = { model(option.value); panel = "level" },
+                            trailingIcon = { if (option.value == current) Icon(painterResource(R.drawable.ic_sym_check), null, tint = blue) })
+                    }
+                } else {
+                    var pos by remember(current, selected, levels) { mutableFloatStateOf(selected.toFloat()) }
+                    val level = labels.getOrNull(pos.roundToInt()) ?: "默认"
+                    val fast = SessionConfigSections.displayedServiceTier(config.serviceTier) == "fast"
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        if (config.fastModeAvailable) IconButton(
+                            onClick = { tier(if (fast) "standard" else "fast") }, modifier = Modifier.align(Alignment.TopStart)
+                        ) {
+                            Icon(painterResource(R.drawable.ic_sym_bolt), if (fast) "关闭快速模式" else "开启快速模式",
+                                tint = if (fast) blue else colors.onSurfaceVariant)
+                        }
+                        Column(Modifier.align(Alignment.TopCenter).widthIn(max = 180.dp)
+                            .clickable { load(); panel = "model" }.padding(top = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(level, color = blue, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium)
+                            Text("$modelName ›", color = colors.onSurfaceVariant, style = style,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = { pos = -1f; effort(null) }, modifier = Modifier.align(Alignment.TopEnd)) {
+                            Icon(painterResource(R.drawable.ic_sym_refresh), "恢复默认推理强度", tint = colors.onSurfaceVariant)
                         }
                     }
-                }
-            } else if (levels.isNotEmpty()) {
-                var pos by remember(selected, levels) { mutableFloatStateOf(selected.coerceAtLeast(0).toFloat()) }
-                Text("推理强度", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text("拖动滑块或点选档位，松开即应用", Modifier.padding(vertical = 8.dp), color = colors.onSurfaceVariant)
-                if (levels.size > 1) Slider(value = pos, onValueChange = { pos = it },
-                    onValueChangeFinished = { effort(levels[pos.roundToInt()].value) },
-                    steps = levels.size - 2, valueRange = 0f..levels.lastIndex.toFloat(),
-                    modifier = Modifier.semantics { contentDescription = "推理强度"; stateDescription = labels[pos.roundToInt()] })
-                Row(Modifier.fillMaxWidth()) {
-                    levels.forEachIndexed { i, option ->
-                        Surface(selected = pos.roundToInt() == i, onClick = { pos = i.toFloat(); effort(option.value) },
-                            modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp),
-                            color = if (pos.roundToInt() == i) colors.primaryContainer else colors.surface) {
-                            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-                                Text(labels[i], style = MaterialTheme.typography.labelLarge)
+                    if (levels.size > 1) {
+                        val last = levels.lastIndex
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(48.dp)) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val h = 26.dp.toPx()
+                                val r = h / 2
+                                val start = Offset(0f, center.y - r)
+                                val corner = CornerRadius(r, r)
+                                val step = (size.width - h) / last
+                                drawRoundRect(colors.onSurface.copy(alpha = .13f), start, Size(size.width, h), corner)
+                                if (pos >= 0) drawRoundRect(Color(0xFF0986FA), start, Size(h + step * pos, h), corner)
+                                repeat(levels.size) { i ->
+                                    drawCircle(colors.onSurface.copy(alpha = .32f), 2.4.dp.toPx(), Offset(r + step * i, center.y))
+                                }
+                                if (pos >= 0) drawCircle(Color.White, 15.dp.toPx(), Offset(r + step * pos, center.y))
                             }
+                            Slider(value = pos.coerceAtLeast(0f), onValueChange = { pos = it },
+                                onValueChangeFinished = {
+                                    pos = pos.coerceAtLeast(0f)
+                                    effort(levels[pos.roundToInt()].value)
+                                },
+                                colors = SliderDefaults.colors(
+                                    thumbColor = Color.Transparent, activeTrackColor = Color.Transparent,
+                                    inactiveTrackColor = Color.Transparent, activeTickColor = Color.Transparent,
+                                    inactiveTickColor = Color.Transparent,
+                                ),
+                                steps = last - 1, valueRange = 0f..last.toFloat(),
+                                modifier = Modifier.fillMaxSize().semantics {
+                                    contentDescription = "推理强度"; stateDescription = level
+                                })
                         }
+                    } else if (levels.isNotEmpty()) {
+                        TextButton(onClick = { effort(levels.first().value) }) { Text(labels.first()) }
                     }
                 }
             }

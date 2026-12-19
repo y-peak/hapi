@@ -288,6 +288,7 @@ fun HapiNavigation() {
     val currentEntry by navController.currentBackStackEntryAsState()
     val navigationScope = rememberCoroutineScope()
     val composedChat = remember { mutableStateOf<ComposedChat?>(null) }
+    val firstMessages = remember { mutableMapOf<Pair<String, String>, String>() }
     val startDestination = remember {
         if (graph.hubRegistry.activeHubUrl == null) Routes.PAIRING else Routes.HOME
     }
@@ -572,6 +573,12 @@ fun HapiNavigation() {
                 composedChat.value = ComposedChat(hubGraph.hubUrl, holder.viewModel)
                 onDispose {
                     if (composedChat.value?.viewModel === holder.viewModel) composedChat.value = null
+                }
+            }
+            LaunchedEffect(holder) {
+                firstMessages.remove(hubGraph.hubUrl to sessionId)?.let { text ->
+                    holder.viewModel.onComposerChange(text, text.length, text.length)
+                    holder.viewModel.sendMessage()
                 }
             }
             val assignedShare = pendingShare?.takeIf { it.target == ShareTarget(hubGraph.hubUrl, sessionId) }
@@ -872,7 +879,8 @@ fun HapiNavigation() {
             val machineId = entry.arguments?.getString("machineId")
             var advanced by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
             if (machineId == null && !advanced) {
-                PeakWorkspace(hubGraph.session.api::peakMac, { navController.popBackStack() }, { advanced = true }) { sid ->
+                PeakWorkspace(hubGraph.session.api::peakMac, { navController.popBackStack() }, { advanced = true }) { sid, message ->
+                    if (message.isNotBlank()) firstMessages[hubGraph.hubUrl to sid] = message
                     navController.navigate(Routes.chat(sid)) { popUpTo(Routes.HOME); launchSingleTop = true }
                 }
                 return@composable

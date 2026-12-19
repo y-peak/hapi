@@ -20,7 +20,7 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 @Suppress("DEPRECATION")
-private suspend fun installUpdate(ctx: Context, api: HapiApi, update: JSONObject) {
+private suspend fun installUpdate(ctx: Context, api: HapiApi, update: JSONObject, progress: (Int) -> Unit) {
     val pm = ctx.packageManager
     val code = update.getInt("code")
     check(code > BuildConfig.VERSION_CODE)
@@ -30,7 +30,8 @@ private suspend fun installUpdate(ctx: Context, api: HapiApi, update: JSONObject
         val hash = update.getString("sha256")
         fun valid() = file.exists() && MessageDigest.getInstance("SHA-256").digest(file.readBytes())
             .joinToString("") { "%02x".format(it) } == hash
-        if (!valid()) api.peakDownload(file, code)
+        if (!valid()) api.peakDownload(file, code, progress)
+        progress(100)
         check(valid())
         val pkg = checkNotNull(pm.getPackageArchiveInfo(file.path, android.content.pm.PackageManager.GET_SIGNATURES))
         check(pkg.packageName == ctx.packageName && pkg.versionCode == code)
@@ -133,7 +134,7 @@ internal fun PeakPanel(
     val feed = aggregateFeed(threads, visibleIds, query, filters, tab)
     if (query.isBlank()) PeakHeader(status, online) { trigger++ }
     FeedTabs(feed, tab) { tab = it }
-    if (busy || (state == null && !failed)) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if ((busy && offer == null) || (state == null && !failed)) LinearProgressIndicator(Modifier.fillMaxWidth())
     val empty = when {
         failed -> "暂时连不上服务器，正在重试…"
         state == null -> "正在读取会话…"
@@ -161,18 +162,49 @@ internal fun PeakPanel(
             prefs.edit().putLong("later",System.currentTimeMillis()+86400000).apply()
             offer=null
         }
-        AlertDialog(onDismissRequest={if (!busy) later()},title={Text("发现新版 "+update.optString("name"))},
-            text={Text(if (busy) "正在下载并校验安装包…" else update.optString("notes"))},
-            confirmButton={TextButton(enabled=!busy,onClick={
-                busy=true
-                scope.launch {
-                    try { installUpdate(context,api,update); offer=null }
-                    catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { notify("安装包下载或校验失败，请重试") }
-                    finally { busy=false }
+        var percent by remember(update.optInt("code")) { mutableIntStateOf(-1) }
+        var expanded by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf(false) }
+        val notes = update.optString("notes")
+        val installing = percent >= 0
+        AlertDialog(
+            onDismissRequest = { if (!installing) later() },
+            title = { Text(if (installing) "正在更新" else "发现新版本", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (installing) {
+                        if (percent == 100) {
+                            Text("正在校验安装包…")
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        } else {
+                            Text("下载中  $percent%")
+                            LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        if (error) Text("下载或校验失败，请重试", color = MaterialTheme.colorScheme.error)
+                        else Text(notes.substringBefore("。").substringBefore("\n").take(36).ifBlank { "体验最新改进" })
+                        TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+                            Text(if (expanded) "收起详情" else "更新详情", style = MaterialTheme.typography.labelMedium)
+                        }
+                        if (expanded) Text(update.optString("name") + "\n" + notes, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-            }) { Text("下载并安装") }},
-            dismissButton={TextButton(enabled=!busy,onClick={later()}) { Text("稍后提醒") }})
+            },
+            confirmButton = {
+                if (!installing) Button(enabled = !busy, onClick = {
+                    busy = true
+                    percent = 0
+                    error = false
+                    scope.launch {
+                        try { installUpdate(context, api, update) { percent = it }; offer = null }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { error = true }
+                        finally { busy = false; percent = -1 }
+                    }
+                }) { Text(if (error) "重试" else "立即更新") }
+            },
+            dismissButton = { if (!installing) TextButton(onClick = { later() }) { Text("稍后") } },
+        )
     }
     return HomeFeed(feed, tab, empty, { reload++ }) { item, native ->
         MacRow(item, native, online, busy, failed,

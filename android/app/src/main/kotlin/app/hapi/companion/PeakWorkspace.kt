@@ -1,139 +1,349 @@
 package app.hapi.companion
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+private enum class Picker { None, Location, Project, Create, Browse, Source }
+private data class Place(val root: String = "", val path: String = "", val label: String = "~/Documents/Codex")
+private val placeSaver = listSaver<Place, String>(
+    save = { listOf(it.root, it.path, it.label) },
+    restore = { Place(it[0], it[1], it[2]) },
+)
+
+private fun JSONObject.place() = Place(optString("root", optString("id")), optString("path"), getString("label"))
+private fun JSONObject.rows(key: String): List<JSONObject> {
+    val array = optJSONArray(key) ?: return emptyList()
+    return List(array.length()) { array.getJSONObject(it) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PeakWorkspace(
-    request: suspend (String) -> String, back: () -> Unit, advanced: () -> Unit, open: (String) -> Unit,
+    request: suspend (String) -> String, back: () -> Unit, advanced: () -> Unit, open: (String, String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(JSONObject()) }
+    var chosen by rememberSaveable(stateSaver = placeSaver) { mutableStateOf(Place()) }
+    var source by remember { mutableStateOf<Place?>(null) }
+    var picker by remember { mutableStateOf(Picker.None) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    var dialog by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    val root = page.optString("root")
-    val path = page.optString("path")
-    val projects = page.optJSONArray("projects")
-    val folders = page.optJSONArray("folders")
+    var query by remember(picker) { mutableStateOf("") }
+    var folder by remember { mutableStateOf<String?>(null) }
+    var projectName by remember { mutableStateOf("") }
+    var message by rememberSaveable { mutableStateOf("") }
+    var atRoots by remember { mutableStateOf(true) }
+    val projects = remember(page) { page.rows("projects") }
+    val locations = remember(page) { page.rows("locations") }
+    val project = projects.find { it.optString("id") == chosen.root }
     val colors = MaterialTheme.colorScheme
-    fun run(op: String, id: String = root, dir: String = path) {
+    val viewing = picker == Picker.Browse || picker == Picker.Source
+    val current = if (page.has("label")) page.place() else Place()
+    val ready = page.has("label")
+    fun run(op: String, place: Place = Place(), name: String = "") {
         if (busy) return
         busy = true
         error = ""
-        val payload = JSONObject().put("op", op).put("root", id).put("path", dir)
+        val input = JSONObject().put("op", op).put("root", place.root).put("path", place.path)
             .put("name", name.trim()).put("key", java.util.UUID.randomUUID().toString()).toString()
         scope.launch {
             try {
-                val result = JSONObject(request(payload))
+                val result = JSONObject(request(input))
                 when {
                     !result.optBoolean("ok") -> error = result.optString("error", "请刷新后重试")
-                    op == "start" -> open(result.getString("sid"))
-                    else -> page = result
+                    op == "start" -> open(result.getString("sid"), message.trim())
+                    else -> {
+                        page = result
+                        query = ""
+                        if (viewing) atRoots = false
+                        if (op == "project") {
+                            chosen = result.place()
+                            picker = Picker.None
+                        }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                error = "未收到 Mac 回复。请先刷新列表，确认操作结果。"
+                error = "未收到 Mac 回复，请检查连接后刷新列表。"
             } finally {
                 busy = false
             }
         }
     }
-    LaunchedEffect(Unit) { run("list") }
-    BackHandler(enabled = busy || path.isNotEmpty()) {
-        if (!busy) run("list", root, path.substringBeforeLast('/', ""))
+    fun browse(target: Picker) {
+        atRoots = true
+        error = ""
+        picker = target
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = back, enabled = !busy) { Text("取消") }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = advanced, enabled = !busy) { Text("其他运行器") }
+    fun close() {
+        if (busy) return
+        error = ""
+        picker = if (picker == Picker.Source) Picker.Create else Picker.None
+    }
+    fun up() {
+        query = ""
+        error = ""
+        if (current.path.isEmpty()) atRoots = true
+        else run("list", current.copy(path = current.path.substringBeforeLast('/', "")))
+    }
+    fun matches(text: String) = text.contains(query.trim(), ignoreCase = true)
+    LaunchedEffect(Unit) { run("list") }
+    BackHandler(enabled = busy) {}
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(enabled = !busy, onClick = back) { Glyph(R.drawable.ic_sym_close, "关闭") }
+            Text("新建对话", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            IconButton(enabled = !busy, onClick = { run("list") }) { Glyph(R.drawable.ic_sym_refresh, "刷新") }
         }
-        Text("新建对话", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text("Mac 本机  /  Codex", color = colors.primary, modifier = Modifier.padding(vertical = 8.dp))
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (error.isNotEmpty()) {
-            Text(error, color = colors.error)
-            TextButton(onClick = { run("list", "", "") }, enabled = !busy) { Text("刷新项目") }
-        }
-        key(root, path) {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                item {
-                    WorkspaceRow("普通对话", "文稿 / Codex", root.isEmpty(), !busy) { run("list", "", "") }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("我的项目", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        TextButton(enabled = !busy, onClick = { run("list") }) { Text("刷新") }
-                    }
-                    if (!busy && projects?.length() == 0) Text("暂无本机项目，可将下方目录设为项目。", style = MaterialTheme.typography.bodySmall)
-                }
-                items(projects?.length() ?: 0) { i ->
-                    val p = projects!!.getJSONObject(i)
-                    WorkspaceRow(p.getString("name"), p.getString("label"), root == p.getString("id"), !busy) {
-                        run("list", p.getString("id"), "")
-                    }
-                }
-                if (page.has("label")) {
-                    item {
-                        HorizontalDivider(Modifier.padding(top = 12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("工作目录", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                            TextButton(onClick = { name = ""; dialog = "folder" }, enabled = !busy) { Text("＋ 文件夹") }
-                        }
-                        Text(page.getString("label"), color = colors.primary, style = MaterialTheme.typography.bodyMedium)
-                        if (path.isNotEmpty()) {
-                            TextButton(enabled = !busy, onClick = { run("list", root, path.substringBeforeLast('/', "")) }) { Text("↑  上一级") }
-                            if (root.isEmpty()) TextButton(enabled = !busy, onClick = {
-                                name = path.substringAfterLast('/'); dialog = "project"
-                            }) { Text("将此目录设为 Codex 项目") }
-                        }
-                    }
-                    items(folders?.length() ?: 0) { i ->
-                        val folder = folders!!.getString(i)
-                        WorkspaceRow(folder, "", false, !busy) { run("list", root, listOf(path, folder).filter { it.isNotEmpty() }.joinToString("/")) }
-                    }
-                    if (page.optBoolean("more")) item { Text("仅显示前 500 个目录") }
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("想做点什么？", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+                TextButton(enabled = ready && !busy, onClick = { browse(Picker.Browse) }) {
+                    FolderIcon()
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (chosen == Place()) "浏览 Mac 文件夹" else chosen.label,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        Text(page.optString("label"), Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.labelMedium)
-        Button(enabled = !busy && page.has("label"), onClick = { run("start") },
-            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp).heightIn(min = 52.dp)) {
-            Text(if (busy) "正在连接 Mac…" else "在此新建对话")
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (error.isNotEmpty() && picker == Picker.None) Text(error, color = colors.error)
+        Surface(Modifier.padding(start = 14.dp), color = colors.surfaceContainer,
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(enabled = !busy, onClick = { picker = Picker.Location }) {
+                    FolderIcon(computer = true)
+                    Text("  此计算机", color = colors.onSurface)
+                }
+                TextButton(enabled = ready && !busy, onClick = { picker = Picker.Project },
+                    modifier = Modifier.weight(1f, fill = false)) {
+                    FolderIcon()
+                    Text("  " + (project?.optString("name") ?: "选择项目"), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
+                }
+            }
+        }
+        Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), color = colors.surfaceContainerHigh,
+            shape = RoundedCornerShape(24.dp)) {
+            Column(Modifier.padding(14.dp)) {
+                BasicTextField(message, { message = it }, Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                    enabled = !busy, maxLines = 5, cursorBrush = SolidColor(colors.primary),
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                    decorationBox = { field ->
+                        Box {
+                            if (message.isEmpty()) Text("和 Codex 一起工作", color = colors.onSurfaceVariant)
+                            field()
+                        }
+                    })
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { browse(Picker.Browse) }, enabled = ready && !busy,
+                        modifier = Modifier.weight(1f, fill = false)) {
+                        FolderIcon()
+                        Text("  " + chosen.label.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (message.isBlank()) {
+                        Button(enabled = ready && !busy, onClick = { run("start", chosen) }) { Text("开始对话") }
+                    } else {
+                        FilledIconButton(enabled = ready && !busy, onClick = { run("start", chosen) }) {
+                            Glyph(R.drawable.ic_sym_arrow_upward, "新建并发送")
+                        }
+                    }
+                }
+            }
         }
     }
-    if (dialog.isNotEmpty()) AlertDialog(
-        onDismissRequest = { dialog = "" },
-        title = { Text(if (dialog == "folder") "新建文件夹" else "创建 Codex 项目") },
-        text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("名称") }) },
-        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { run(dialog); dialog = "" }) { Text("创建") } },
-        dismissButton = { TextButton(onClick = { dialog = "" }) { Text("取消") } },
-    )
+    if (picker != Picker.None) {
+        val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true,
+            confirmValueChange = { !busy || it != SheetValue.Hidden })
+        ModalBottomSheet(onDismissRequest = { close() }, sheetState = sheet,
+            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)) {
+            Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(when (picker) {
+                        Picker.Location -> "工作位置"
+                        Picker.Project -> "选择项目"
+                        Picker.Create -> "创建项目"
+                        Picker.Source -> "源文件夹"
+                        else -> "浏览 Mac 文件夹"
+                    }, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    IconButton(enabled = !busy, onClick = { close() }) { Glyph(R.drawable.ic_sym_close, "关闭") }
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (error.isNotEmpty()) Text(error, color = colors.error)
+                if (picker == Picker.Create) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(projectName, { projectName = it }, Modifier.fillMaxWidth(), enabled = !busy,
+                            leadingIcon = { FolderIcon() }, placeholder = { Text("项目名称") },
+                            singleLine = true, shape = RoundedCornerShape(16.dp))
+                        Text("源文件夹", Modifier.padding(vertical = 16.dp), fontWeight = FontWeight.SemiBold)
+                        OutlinedCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(source?.label ?: "在此电脑上添加文件夹", maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                FilledTonalButton(enabled = !busy, onClick = { browse(Picker.Source) }) {
+                                    FolderIcon()
+                                    Text(if (source == null) "  添加" else "  更换")
+                                }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalArrangement = Arrangement.End) {
+                            TextButton(enabled = !busy, onClick = { close() }) { Text("取消") }
+                            Button(enabled = !busy && source != null && projectName.isNotBlank(),
+                                onClick = { source?.let { run("project", it, projectName) } }) { Text("创建项目") }
+                        }
+                    }
+                } else {
+                    OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        placeholder = { Text(when (picker) {
+                            Picker.Project -> "搜索项目"
+                            Picker.Location -> "搜索工作位置"
+                            else -> "搜索当前目录"
+                        }) }, singleLine = true, leadingIcon = { Glyph(R.drawable.ic_sym_search) },
+                        shape = RoundedCornerShape(16.dp))
+                    if (viewing && !atRoots) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(enabled = !busy, onClick = { up() }) { Text("↑ 上一级") }
+                            Text(current.label, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    key(picker, current, atRoots, query) {
+                        LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth()) {
+                            when (picker) {
+                                Picker.Location -> {
+                                    if (matches("此计算机 Mac")) item { PickRow("此计算机", "Mac", true, true) { close() } }
+                                    if (matches("浏览文件夹")) item { PickRow("浏览文件夹") { browse(Picker.Browse) } }
+                                    if (matches("其他运行器")) item { PickRow("其他运行器", computer = true) { advanced() } }
+                                }
+                                Picker.Project -> {
+                                    val filtered = projects.filter { matches(it.getString("name")) || matches(it.getString("label")) }
+                                    if (filtered.isEmpty()) item { Text("未找到项目", Modifier.padding(vertical = 16.dp), color = colors.onSurfaceVariant) }
+                                    items(filtered) { row ->
+                                        PickRow(row.getString("name"), row.getString("label"), row.getString("id") == chosen.root) {
+                                            chosen = row.place()
+                                            close()
+                                        }
+                                    }
+                                }
+                                else -> if (atRoots) {
+                                    items(locations.filter { matches(it.getString("name")) || matches(it.getString("label")) }) { row ->
+                                        PickRow(row.getString("name"), row.getString("label"), enabled = !busy) { run("list", row.place()) }
+                                    }
+                                } else {
+                                    val array = page.getJSONArray("folders")
+                                    val dirs = List(array.length()) { array.getString(it) }.filter(::matches)
+                                    if (dirs.isEmpty()) item { Text("没有匹配的子文件夹", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
+                                    items(dirs) { dir ->
+                                        PickRow(dir, enabled = !busy) {
+                                            run("list", current.copy(path = if (current.path.isEmpty()) dir else current.path + "/" + dir))
+                                        }
+                                    }
+                                    if (page.optBoolean("more")) item { Text("仅显示前 3000 项") }
+                                }
+                            }
+                        }
+                    }
+                    if (picker == Picker.Project) {
+                        HorizontalDivider()
+                        PickRow("新建项目", icon = R.drawable.ic_sym_add) {
+                            source = chosen.takeIf { project == null && chosen != Place() }
+                            projectName = source?.label?.substringAfterLast('/') ?: ""
+                            picker = Picker.Create
+                        }
+                        PickRow("不在项目中工作", checked = project == null, icon = R.drawable.ic_sym_close) {
+                            chosen = Place()
+                            close()
+                        }
+                    } else if (viewing && !atRoots) {
+                        HorizontalDivider()
+                        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(enabled = !busy, onClick = { folder = "" }) { Text("＋ 新建文件夹") }
+                            Button(enabled = !busy && page.optBoolean("selectable"), onClick = {
+                                if (picker == Picker.Source) {
+                                    source = current
+                                    if (projectName.isBlank()) projectName = current.label.substringAfterLast('/')
+                                } else chosen = current
+                                close()
+                            }) { Text("选择此文件夹") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    folder?.let { name ->
+        AlertDialog(onDismissRequest = { folder = null }, title = { Text("新建文件夹") },
+            text = { OutlinedTextField(name, { folder = it }, singleLine = true, placeholder = { Text("文件夹名称") }) },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { folder = null; run("folder", current, name) }) { Text("创建") } },
+            dismissButton = { TextButton(onClick = { folder = null }) { Text("取消") } })
+    }
 }
 
 @Composable
-private fun WorkspaceRow(title: String, subtitle: String, selected: Boolean, enabled: Boolean, click: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(onClick = click, enabled = enabled, shape = RoundedCornerShape(16.dp),
-        color = if (selected) colors.primaryContainer else colors.surfaceVariant.copy(alpha = .4f)) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.Medium)
-                if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodySmall)
+private fun Glyph(id: Int, label: String? = null) {
+    Icon(painterResource(id), label, Modifier.size(21.dp))
+}
+
+@Composable
+private fun FolderIcon(computer: Boolean = false) {
+    val ink = LocalContentColor.current
+    Canvas(Modifier.size(20.dp)) {
+        val u = size.width / 20
+        val stroke = Stroke(1.45f * u)
+        if (computer) {
+            drawRoundRect(ink, Offset(2*u, 3*u), Size(16*u, 12*u), CornerRadius(2*u), style = stroke)
+            drawLine(ink, Offset(0f, 17*u), Offset(20*u, 17*u), 1.6f*u)
+        } else {
+            val outline = androidx.compose.ui.graphics.Path().apply {
+                moveTo(1.5f*u, 5*u); quadraticTo(1.5f*u, 3*u, 3.5f*u, 3*u)
+                lineTo(8*u, 3*u); lineTo(10*u, 5*u); lineTo(17*u, 5*u)
+                quadraticTo(19*u, 5*u, 19*u, 7*u); lineTo(19*u, 15*u)
+                quadraticTo(19*u, 17*u, 17*u, 17*u); lineTo(3.5f*u, 17*u)
+                quadraticTo(1.5f*u, 17*u, 1.5f*u, 15*u); close()
             }
-            Text(if (selected) "✓" else "›", color = colors.primary)
+            drawPath(outline, ink, style = stroke)
+            drawLine(ink, Offset(2*u, 8*u), Offset(18*u, 8*u), 1.3f*u)
         }
+    }
+}
+
+@Composable
+private fun PickRow(title: String, subtitle: String = "", checked: Boolean = false,
+    computer: Boolean = false, enabled: Boolean = true, icon: Int? = null, action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = action).padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) Glyph(icon) else FolderIcon(computer)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (checked) Glyph(R.drawable.ic_sym_check) else if (icon == null) Glyph(R.drawable.ic_sym_chevron_right)
     }
 }

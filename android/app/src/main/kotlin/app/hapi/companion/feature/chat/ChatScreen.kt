@@ -529,7 +529,7 @@ internal fun ChatScreen(
                     ChatComposer(
                         codexControls = if (configState.flavor == "codex") {
                             { PeakControls(configState, { configSheetOpen = true }, viewModel::loadModelOptions,
-                                viewModel::setModel, viewModel::setEffort) }
+                                viewModel::setModel, viewModel::setEffort, viewModel::setServiceTier) }
                         } else null,
                         state = composerState,
                         onTextChange = viewModel::onComposerChange,

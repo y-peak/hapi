@@ -206,13 +206,27 @@ class HapiApi internal constructor(
         return requestText("POST", url("api", "peak", action, id).build(), "{}".toRequestBody(JSON_MEDIA_TYPE))
     }
 
-    suspend fun peakDownload(target: java.io.File, code: Int) {
+    suspend fun peakDownload(target: java.io.File, code: Int, progress: (Int) -> Unit) {
         val req = Request.Builder().url(url("api", "peak", "apk", code.toString()).build()).build()
         client.newCall(req).apply { timeout().timeout(120, java.util.concurrent.TimeUnit.SECONDS) }.await().use { res ->
             check(res.isSuccessful)
             val body = checkNotNull(res.body)
             check(body.contentLength() in 1..80_000_000L)
-            target.outputStream().use { check(body.byteStream().copyTo(it) == body.contentLength()) }
+            val length = body.contentLength()
+            target.outputStream().use { output ->
+                val input = body.byteStream()
+                val buffer = ByteArray(65536)
+                var written = 0L
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    written += count
+                    check(written <= length)
+                    output.write(buffer, 0, count)
+                    progress((written * 100 / length).toInt())
+                }
+                check(written == length)
+            }
         }
     }
 

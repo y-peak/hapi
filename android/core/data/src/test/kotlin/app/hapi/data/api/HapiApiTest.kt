@@ -37,6 +37,36 @@ class HapiApiTest {
     private lateinit var session: HubSession
     private val jwt = fakeJwt(expSeconds = 4_000_000_000)
 
+    @Test
+    fun peakProgressUsesDownloadedBytes() = runBlocking {
+        val body = "x".repeat(250_000)
+        server.enqueue(MockResponse().setBody(body))
+        val target = java.io.File.createTempFile("peak-progress", ".apk")
+        try {
+            val values = mutableListOf<Int>()
+            session.api.peakDownload(target, 123) { values.add(it) }
+            assertTrue(values.any { it in 1..99 })
+            assertTrue(values.zipWithNext().all { (a, b) -> b >= a })
+            assertEquals(100, values.last())
+            assertEquals(body, target.readText())
+        } finally {
+            target.delete()
+        }
+    }
+
+    @Test
+    fun peakEmptyPackageDoesNotComplete() = runBlocking {
+        server.enqueue(MockResponse().setBody(""))
+        val target = java.io.File.createTempFile("peak-empty", ".apk")
+        try {
+            val values = mutableListOf<Int>()
+            assertFailsWith<IllegalStateException> { session.api.peakDownload(target, 123) { values.add(it) } }
+            assertTrue(values.isEmpty())
+        } finally {
+            target.delete()
+        }
+    }
+
     @BeforeTest
     fun setUp() {
         server = MockWebServer()

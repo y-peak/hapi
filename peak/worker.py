@@ -183,11 +183,10 @@ def release(tid):
 
 
 def shared_desktop():
-    pidfile=here/"shared-desktop.pid"
-    if not pidfile.exists():
-        return False
-    command=subprocess.run(["ps","-p",str(int(pidfile.read_text())),"-o","comm="],capture_output=True,text=True)
-    return command.stdout.strip().endswith("/Contents/MacOS/ChatGPT")
+    # Dock launches have no launcher PID file. Avoid recycling the daemon
+    # whenever the desktop is running, even if its transport is unknown.
+    return subprocess.run(["/usr/bin/pgrep", "-x", "ChatGPT"],
+                          stdout=subprocess.DEVNULL).returncode == 0
 
 
 def run():
@@ -218,7 +217,7 @@ def run():
                     else:
                         result = restore(response["id"])
                 except ActiveWriter:
-                    result = dict(ok=False, error="Mac 正在独立使用，请用桌面的「ChatGPT 共享模式」启动后再恢复")
+                    result = dict(ok=False, error="Mac 正在独立使用，请完全退出并重新打开 ChatGPT 后再恢复")
                 except Exception as e:
                     print(response["op"], type(e).__name__, flush=True)
                     result = dict(

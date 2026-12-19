@@ -55,3 +55,34 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(self.started["cwd"], str(self.base / "小说"))
         self.assertTrue(self.request("start")["ok"])
         self.assertNotIn("projectId", self.started)
+
+    def test_mount_and_downloads(self):
+        disk = mac.HOME.parent / ("peak-test-" + uuid.uuid4().hex)
+        disk.mkdir()
+        self.addCleanup(disk.rmdir)
+        repo = disk / "小说仓库"
+        repo.mkdir()
+        self.addCleanup(repo.rmdir)
+        (mac.HOME / "Downloads").mkdir()
+        with patch.object(mac, "volumes", return_value=[disk]):
+            rows = self.request("list")["locations"]
+            key = next(r["id"] for r in rows if r["name"] == disk.name)
+            self.assertIn("Downloads", [r["id"] for r in rows])
+            self.assertEqual(self.request("list", root=key)["folders"], [repo.name])
+            self.assertFalse(self.request("start", root=key)["ok"])
+            self.assertTrue(self.request("start", root=key, path=repo.name)["ok"])
+            self.assertEqual(self.started["cwd"], str(repo))
+            self.assertTrue(self.request("project", root=key, path=repo.name, name="写作")["ok"])
+        with patch.object(mac, "volumes", return_value=[]):
+            self.assertFalse(self.request("start", root=key, path=repo.name)["ok"])
+
+    def test_blocked_directory_does_not_block_other_folders(self):
+        import threading
+        gate = threading.Event()
+        try:
+            with patch.object(mac, "scan", side_effect=lambda *_: gate.wait(2)):
+                with self.assertRaises(TimeoutError):
+                    mac.children(self.base, [], timeout=.02)
+            self.assertIn("Documents", mac.children(mac.HOME, []))
+        finally:
+            gate.set()
