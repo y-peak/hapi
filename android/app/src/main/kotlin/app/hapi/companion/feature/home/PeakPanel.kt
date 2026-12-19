@@ -6,15 +6,11 @@ import android.net.Uri
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import app.hapi.companion.BuildConfig
 import app.hapi.data.api.HapiApi
@@ -52,22 +48,33 @@ private suspend fun installUpdate(ctx: Context, api: HapiApi, update: JSONObject
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 }
 
+internal class HomeFeed(
+    val feed: PeakFeed,
+    val tab: FeedTab,
+    val empty: String,
+    val reload: () -> Unit,
+    val card: @Composable (MacThread, Boolean) -> Unit,
+)
+
 @Composable
-internal fun PeakPanel(api: HapiApi, open: (String) -> Unit, refresh: () -> Unit) {
+internal fun PeakPanel(
+    api: HapiApi, open: (String) -> Unit, visibleIds: Set<String>,
+    query: String, filters: Boolean, refresh: () -> Unit,
+): HomeFeed {
+    var tab by remember { mutableStateOf(FeedTab.All) }
+    var reload by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var expanded by remember { mutableStateOf(false) }
-    var search by remember { mutableStateOf("") }
     var state by remember { mutableStateOf<JSONObject?>(null) }
     var failed by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf<JSONObject?>(null) }
+    var confirm by remember { mutableStateOf<MacThread?>(null) }
     var offer by remember { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
     var trigger by remember { mutableIntStateOf(0) }
     var lastCheck by remember { mutableIntStateOf(0) }
     val prefs = remember { context.getSharedPreferences("peak", Context.MODE_PRIVATE) }
     fun notify(text: String) = Toast.makeText(context,text,Toast.LENGTH_LONG).show()
-    LaunchedEffect(api, trigger, expanded) {
+    LaunchedEffect(api, trigger, reload) {
         var retry = 1000L
         var manual = trigger > lastCheck
         while (isActive) {
@@ -83,7 +90,7 @@ internal fun PeakPanel(api: HapiApi, open: (String) -> Unit, refresh: () -> Unit
                 } else if (manual) notify("当前已是最新版 " + BuildConfig.VERSION_NAME)
                 lastCheck = trigger
                 manual = false
-                delay(if (expanded) 3000L else 10000L)
+                delay(5000L)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
                 failed = true
@@ -92,16 +99,15 @@ internal fun PeakPanel(api: HapiApi, open: (String) -> Unit, refresh: () -> Unit
             }
         }
     }
-    fun action(row: JSONObject, op: String) {
+    fun action(row: MacThread, op: String) {
         busy = true
         scope.launch {
             try {
-                val result = JSONObject(api.peakAction(op,row.getString("id")))
+                val result = JSONObject(api.peakAction(op,row.id))
                 state = JSONObject(api.peakStatus())
                 refresh()
                 if (!result.optBoolean("ok")) notify(result.optString("error","操作失败"))
                 else if (op == "restore") {
-                    expanded = false
                     open(result.getString("sid"))
                 } else notify("已移除服务器正文，Mac 原记录仍在")
             } catch (e: CancellationException) { throw e }
@@ -116,52 +122,30 @@ internal fun PeakPanel(api: HapiApi, open: (String) -> Unit, refresh: () -> Unit
         online -> "Mac 在线"
         else -> "Mac 离线"
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),horizontalArrangement=Arrangement.SpaceBetween) {
-        TextButton(onClick={expanded=true}) { Text("Mac 会话  ·  $status") }
-        TextButton(onClick={trigger++}) { Text("检查更新") }
-    }
-    if (expanded) Dialog(onDismissRequest={expanded=false},properties=DialogProperties(usePlatformDefaultWidth=false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.safeDrawingPadding().padding(horizontal=18.dp)) {
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                    Text("Mac 会话",Modifier.padding(top=12.dp),style=MaterialTheme.typography.titleLarge)
-                    TextButton(onClick={expanded=false}) { Text("返回") }
-                }
-                Text(status + " · 恢复时才会同步对话正文",style=MaterialTheme.typography.bodySmall)
-                OutlinedTextField(value=search,onValueChange={search=it},singleLine=true,
-                    modifier=Modifier.fillMaxWidth().padding(vertical=12.dp),placeholder={Text("搜索会话名称")})
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                val rows = state?.optJSONArray("threads")
-                val visible = (0 until (rows?.length() ?: 0)).map { rows!!.getJSONObject(it) }
-                    .filter { it.getString("title").contains(search.trim(),ignoreCase=true) }
-                if (visible.isEmpty()) Text(if (failed) "正在重试连接…" else if (search.isBlank()) "暂无会话" else "没有匹配的会话")
-                LazyColumn {
-                    items(visible,key={it.getString("id")}) { row ->
-                        val sid = row.optString("sid")
-                        val active = row.optBoolean("active")
-                        Column(Modifier.padding(vertical=10.dp)) {
-                            Text(row.getString("title"),style=MaterialTheme.typography.titleMedium)
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                                Text(if (sid.isEmpty()) "仅 Mac" else if (active) "已同步" else "已断开",
-                                    Modifier.padding(top=14.dp),style=MaterialTheme.typography.bodySmall)
-                                Row {
-                                    if (sid.isNotEmpty()) {
-                                        TextButton(enabled=!busy && !failed,onClick={confirm=row}) { Text("移除同步") }
-                                        TextButton(enabled=!busy,onClick={expanded=false;open(sid)}) { Text("查看") }
-                                    }
-                                    if (!active) TextButton(enabled=online && !busy,onClick={action(row,"restore")}) { Text("恢复") }
-                                }
-                            }
-                        }
-                        HorizontalDivider()
-                    }
-                }
-            }
+    val threads = remember(state) {
+        val rows = state?.optJSONArray("threads")
+        List(rows?.length() ?: 0) { i ->
+            val r = rows!!.getJSONObject(i)
+            MacThread(r.getString("id"), r.getString("title"), r.optString("sid"), r.optBoolean("active"))
         }
+    }
+    val feed = aggregateFeed(threads, visibleIds, query, filters, tab)
+    if (query.isBlank()) PeakHeader(status, online) { trigger++ }
+    FeedTabs(feed, tab) { tab = it }
+    if (busy || (state == null && !failed)) LinearProgressIndicator(Modifier.fillMaxWidth())
+    val empty = when {
+        failed -> "暂时连不上服务器，正在重试…"
+        state == null -> "正在读取会话…"
+        query.isNotBlank() -> "没有找到匹配的会话"
+        filters && tab != FeedTab.Local -> "没有符合筛选条件的会话"
+        tab == FeedTab.Synced -> "还没有同步的会话。可在「仅本地」中选择恢复。"
+        tab == FeedTab.Local -> "没有待恢复的本地会话"
+        !online -> "Mac 离线，暂时没有可显示的会话"
+        else -> "在 Mac 上新建 Codex 对话后，标题会显示在这里。"
     }
     confirm?.let { row ->
         AlertDialog(onDismissRequest={confirm=null},title={Text("移除同步？")},
-            text={Text("从服务器删除「"+row.getString("title")+"」的会话正文。保留标题和 Mac 原记录，以后可以重新恢复。")},
+            text={Text("从服务器删除「"+row.title+"」的会话正文。保留标题和 Mac 原记录，以后可以重新恢复。")},
             confirmButton={TextButton(onClick={confirm=null;action(row,"remove")}) { Text("移除") }},
             dismissButton={TextButton(onClick={confirm=null}) { Text("取消") }})
     }
@@ -182,5 +166,11 @@ internal fun PeakPanel(api: HapiApi, open: (String) -> Unit, refresh: () -> Unit
                 }
             }) { Text("下载并安装") }},
             dismissButton={TextButton(enabled=!busy,onClick={later()}) { Text("稍后提醒") }})
+    }
+    return HomeFeed(feed, tab, empty, { reload++ }) { item, native ->
+        MacRow(item, native, online, busy, failed,
+            restore = { action(item, "restore") },
+            remove = { confirm = item },
+            open = { open(item.sid) })
     }
 }

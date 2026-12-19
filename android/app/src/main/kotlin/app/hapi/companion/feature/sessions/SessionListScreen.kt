@@ -1,5 +1,8 @@
 package app.hapi.companion.feature.sessions
 
+import app.hapi.companion.feature.home.FeedTab
+import app.hapi.companion.feature.home.HomeFeed
+import app.hapi.companion.feature.home.PeakPanel
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -154,6 +157,7 @@ fun SessionListScreen(
     onNewSession: (() -> Unit)? = null,
     /** null ⇒ no export entry in the actions sheet (tests / previews). */
     sessionExport: SessionExportSupport? = null,
+    peakApi: app.hapi.data.api.HapiApi? = null,
 ) {
     val state by viewModel.uiState.collectAsState()
     // Compose restores saved state by position, not by rememberSaveable inputs.
@@ -226,18 +230,30 @@ fun SessionListScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            val peak = peakApi?.let { api ->
+                key(viewModel.hubKey) {
+                    PeakPanel(api, onOpenSession, state.rows.mapTo(mutableSetOf()) { it.id },
+                        state.searchQuery, state.hasActiveFilters) { viewModel.refresh(false) }
+                }
+            }
+            val hubRows = if (peak?.tab == FeedTab.Local) emptyList() else state.rows
             if (state.isOffline) {
                 OfflineNotice(lastRefreshedAt = state.lastRefreshedAt, onRetry = viewModel::refresh)
             }
             PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
-                onRefresh = viewModel::refresh,
+                onRefresh = { viewModel.refresh(); peak?.reload?.invoke() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
             ) {
-                if (state.rows.isEmpty()) {
-                    if (state.isSearching) {
+                if (hubRows.isEmpty() && peak?.feed?.extras.isNullOrEmpty()) {
+                    if (peak != null) {
+                        Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
+                            Text(peak.empty, style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    } else if (state.isSearching) {
                         SearchEmptyState(query = state.searchQuery)
                     } else {
                         EmptyState(
@@ -249,7 +265,8 @@ fun SessionListScreen(
                     }
                 } else {
                     SessionRows(
-                        rows = state.rows,
+                        rows = hubRows,
+                        peak = peak,
                         grouped = state.grouped && !state.isSearching,
                         closed = closed,
                         onToggleFolder = { key -> closed = ArrayList(if (key in closed) closed - key else closed + key) },
@@ -397,7 +414,18 @@ fun SessionListScreen(
 // ------------------------------------------------------------------ list --
 
 @Composable
+private fun SessionCard(content: @Composable () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) { Column { content() } }
+}
+
+@Composable
 private fun SessionRows(
+    peak: HomeFeed? = null,
     rows: List<SessionRowUi>,
     grouped: Boolean = true,
     closed: List<String> = emptyList(),
@@ -423,13 +451,22 @@ private fun SessionRows(
             projectFolderLabels(paths.filterNotNull().toSet())
         }
     }
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 92.dp)) {
+        if (peak != null) {
+            items(peak.feed.extras, key = { "mac:" + it.id }) { item ->
+                SessionCard { peak.card(item, false) }
+            }
+        }
         if (pinned.isNotEmpty()) {
             item(key = "header-pinned") { SectionHeader(stringResource(R.string.sessions_section_pinned)) }
         }
         fun androidx.compose.foundation.lazy.LazyListScope.sessionRows(items: List<SessionRowUi>) {
             items(items, key = { "session:${it.id}" }) { row ->
-                SwipeableSessionRow(row, onOpen, onLongPress, onSwipePin, onSwipeEnd)
+                SessionCard {
+                    SwipeableSessionRow(row, onOpen, onLongPress, onSwipePin, onSwipeEnd)
+                    if (peak != null) peak.feed.linked[row.id]?.let { peak.card(it, true) }
+                }
             }
         }
         sessionRows(pinned)

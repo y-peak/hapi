@@ -79,8 +79,8 @@ fun HomeScreen(
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             connectionChrome?.let { GlobalConnectionBanner(it) }
             runnerSkewChrome?.let { RunnerSkewBanner(it) }
-            peakApi?.let { api -> androidx.compose.runtime.key(activeHubUrl) { PeakPanel(api, onOpenSession) { viewModel.refresh(false) } } }
             SessionListScreen(
+                peakApi = peakApi,
                 viewModel = viewModel,
                 onOpenSession = onOpenSession,
                 modifier = Modifier.fillMaxSize(),

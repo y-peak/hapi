@@ -1,0 +1,34 @@
+package app.hapi.companion.feature.home
+
+internal enum class FeedTab(val label: String) { All("全部会话"), Synced("已同步"), Local("仅本地") }
+internal data class MacThread(val id: String, val title: String, val sid: String, val active: Boolean)
+internal data class PeakFeed(
+    val extras: List<MacThread>,
+    val linked: Map<String, MacThread>,
+    val syncedCount: Int,
+    val localCount: Int,
+) {
+    fun count(tab: FeedTab): Int = when (tab) {
+        FeedTab.All -> syncedCount + localCount
+        FeedTab.Synced -> syncedCount
+        FeedTab.Local -> localCount
+    }
+}
+
+// Preserve the native row (and its gestures) when both feeds describe the same session.
+internal fun aggregateFeed(
+    threads: List<MacThread>, visibleIds: Set<String>, search: String, hubFilters: Boolean, tab: FeedTab
+): PeakFeed {
+    val linked = threads.filter { it.sid.isNotEmpty() }.associateBy { it.sid }
+    val matches = threads.distinctBy { it.id }.filter { it.title.contains(search.trim(), ignoreCase = true) }
+    val local = matches.filter { it.sid.isBlank() }
+    val extraSynced = if (hubFilters) emptyList() else matches.filter {
+        it.sid.isNotBlank() && it.sid !in visibleIds
+    }.distinctBy { it.sid }
+    val extras = when (tab) {
+        FeedTab.All -> local + extraSynced
+        FeedTab.Synced -> extraSynced
+        FeedTab.Local -> local
+    }
+    return PeakFeed(extras, linked, visibleIds.size + extraSynced.size, local.size)
+}
