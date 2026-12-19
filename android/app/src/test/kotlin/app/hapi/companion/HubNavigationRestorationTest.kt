@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
@@ -150,7 +149,7 @@ class HubNavigationRestorationTest {
                 val hub = activeHubUrl.value
                 val start = remember { if (hub == null) Routes.PAIRING else Routes.HOME }
                 HandleActiveHubNavigation(nav, hub)
-                NavHost(nav, startDestination = start) {
+                PeakNavHost(nav, startDestination = start) {
                     composable(Routes.HOME) { BasicText("Sessions") }
                     composable(Routes.CHAT) { BasicText("Chat") }
                     composable(Routes.FILES) { BasicText("Files") }

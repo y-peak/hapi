@@ -1,9 +1,6 @@
 package app.hapi.companion
 
 import android.content.Context
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.AlertDialog
@@ -28,7 +25,6 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
-import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
@@ -411,7 +407,7 @@ fun HapiNavigation() {
         )
     }
 
-    NavHost(navController = navController, startDestination = startDestination) {
+    PeakNavHost(navController = navController, startDestination = startDestination) {
         composable(Routes.SHARE, arguments = listOf(navArgument("requestId") { type = NavType.StringType })) { entry ->
             val batch = shares.find { it.id == entry.arguments?.getString("requestId") } ?: return@composable
             val hubGraph = activeHubGraph?.takeIf { it.hubUrl == registryState.activeHubUrl } ?: return@composable
@@ -442,9 +438,7 @@ fun HapiNavigation() {
                 } } },
             )
         }
-        composable(Routes.HOME, popEnterTransition = {
-            if (initialState.destination.route == Routes.CHAT) fadeIn(tween(165)) else null
-        }) {
+        composable(Routes.HOME) {
             val activeHubUrl = registryState.activeHubUrl ?: return@composable
             val hubGraph = activeHubGraph ?: return@composable
             val scope = rememberCoroutineScope()
@@ -551,7 +545,6 @@ fun HapiNavigation() {
 
         composable(
             route = Routes.CHAT,
-            popExitTransition = { fadeOut(tween(145)) },
             arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
         ) { entry ->
             val sessionId = entry.arguments?.getString("sessionId") ?: return@composable

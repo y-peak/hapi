@@ -7,7 +7,6 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ActivityScenario
@@ -175,7 +174,7 @@ class SessionCitationNavigationTest {
             scenario.onActivity { activity ->
                 activity.setContent {
                     val nav = rememberNavController()
-                    NavHost(nav, startDestination = Routes.HOME) {
+                    PeakNavHost(nav, startDestination = Routes.HOME) {
                         composable(Routes.HOME) { BasicText("Sessions") }
                         composable(
                             route = Routes.CHAT,

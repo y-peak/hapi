@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavType
 import androidx.navigation.compose.*
 import androidx.navigation.navArgument
+import app.hapi.companion.PeakNavHost
 import app.hapi.companion.R
 import app.hapi.companion.Routes
 import app.hapi.companion.ui.components.FullTextAction
@@ -176,7 +177,7 @@ internal fun ChatHost(
     ) {
         NeutralChatSurfaces {
             Box(Modifier.fillMaxSize()) {
-                NavHost(navigation, startDestination = "thread") {
+                PeakNavHost(navigation, startDestination = "thread") {
                     composable("thread") {
                         ChatScreen(
                             viewModel, media, onBack, snackbarHostState = snackbar,

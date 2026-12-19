@@ -18,7 +18,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
@@ -43,12 +42,12 @@ class ChatBackSurfaceTest {
         compose.setContent {
             nav = rememberNavController()
             val current by nav.currentBackStackEntryAsState()
-            NavHost(nav, startDestination = "home") {
+            PeakNavHost(nav, startDestination = "home") {
                 composable("home") { BasicText("Inbox") }
                 composable("chat") { entry ->
                     ChatBackSurface(current === entry, { pops++; nav.popBackStack() }) {
                         threadNav = rememberNavController()
-                        NavHost(threadNav, startDestination = "thread") {
+                        PeakNavHost(threadNav, startDestination = "thread") {
                             composable("details") { BasicText("Details") }
                             composable("thread") {
                                 BackHandler(enabled = voice) { voice = false }
