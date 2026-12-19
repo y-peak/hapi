@@ -1,12 +1,9 @@
 package app.hapi.companion.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -19,18 +16,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import app.hapi.companion.ui.theme.LocalDaylight
 import app.hapi.companion.ui.theme.LocalNightAmount
 import app.hapi.companion.ui.theme.Sky
-import app.hapi.companion.ui.theme.ramp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 
 internal fun Sky.titleSky(shade: Float) = lerp(
     lerp(Color(0xfff4f7ff), edge, .23f),
@@ -49,19 +40,8 @@ internal fun PeakLandscape(
     val shade = LocalNightAmount.current
     val time = LocalDaylight.current
     val sky = time.sky
-    val pulse = remember { Animatable(0f) }
-    val owner = LocalLifecycleOwner.current
-    if (!compact && time.stars > .05f && android.animation.ValueAnimator.areAnimatorsEnabled()) {
-        LaunchedEffect(owner) {
-            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (isActive) {
-                    delay(5200)
-                    pulse.animateTo(1f, tween(640))
-                    pulse.animateTo(0f, tween(960))
-                }
-            }
-        }
-    }
+    val air = remember(time) { Atmosphere(time) }
+    val motion = rememberSkyMotion(air, compact)
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -75,17 +55,13 @@ internal fun PeakLandscape(
         fun orb(progress: Float, moon: Boolean) {
             if (progress !in 0f..1f) return
             val arc = kotlin.math.sqrt(4f * progress * (1f - progress))
-            val x = when {
-                compact -> .16f + .68f * progress
-                reserveEnd -> .45f + .20f * progress
-                else -> .45f + .425f * progress
-            }
+            val x = orbitX(progress, compact, reserveEnd)
             val c = Offset(w * x, h * (.64f - .40f * arc + .54f * (1f - rise)))
             val r = h * if (moon) .114f else .126f
-            val opacity = ramp(0f, .06f, progress) * (1f - ramp(.94f, 1f, progress))
+            val opacity = orbitAlpha(progress)
             val glow = if (moon) Color(0xffd5e4ff) else Color(0xffffefad)
             val halo = r * if (moon) 3.1f else 4.6f
-            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = if (moon) .42f else .86f),
+            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = if (moon) .21f + .30f * air.moonlight else .86f),
                 glow.copy(alpha = 0f)), c, halo), halo, c, alpha = opacity)
             if (moon) {
                 moonDisc(c, r, time.phase, opacity)
@@ -94,8 +70,6 @@ internal fun PeakLandscape(
                 drawCircle(Color(0xfffff9dc), r, c, alpha = opacity)
             }
         }
-        orb(time.sun, false)
-        orb(time.moon, true)
 
         fun star(x: Float, y: Float, radius: Float, alpha: Float) {
             val cx = x * w
@@ -111,12 +85,13 @@ internal fun PeakLandscape(
             }
             drawPath(p, Color.White, alpha = alpha)
         }
-        val glint = pulse.value * night
-        star(if (compact) .16f else .395f, .19f, .038f + .021f * glint, .8f)
-        star(.93f, .225f, .038f, .53f + .42f * glint)
+        val progress = motion.flash.value
+        fun glint(index: Int) = if (motion.star == index) sin(progress * PI).toFloat() * night else 0f
         if (night > 0f) {
-            star(.557f, .12f, .026f, .85f * night)
-            star(.815f, .30f, .025f, .8f * night)
+            star(if (compact) .16f else .395f, .19f, .034f + .022f * glint(0), .88f * night)
+            star(.93f, .225f, .036f + .018f * glint(1), .78f * night)
+            star(.557f, .12f, .026f + .019f * glint(2), .85f * night)
+            star(.815f, .30f, .025f + .018f * glint(3), .8f * night)
             for (i in 1..19) {
                 val x = .32f + (i * 31 % 97) / 145f
                 val y = (i * i * 7 % 41 + 4) / 100f
@@ -124,6 +99,11 @@ internal fun PeakLandscape(
                     alpha = (.36f + (i % 4) * .12f) * night * rise)
             }
         }
+
+        if (motion.star < 0) drawShootingStar(progress, night)
+        orb(time.sun, false)
+        orb(time.moon, true)
+        if (!compact) drawClouds(air, motion.drift)
 
         // Faceted foothills frame a narrow glacial lake. Only the right side of
         // the wide banner carries detail, leaving the title on quiet sky.
@@ -138,19 +118,25 @@ internal fun PeakLandscape(
         }
         val far = lerp(sky.far, sky.near, .31f * shade)
         val near = lerp(sky.near, Color(0xff0d1833), .36f * shade)
-        val face = lerp(sky.face, far, .1f + .26f * shade)
+        val snow = lerp(sky.face, far, .1f + .26f * shade)
+        val face = lerp(snow, Color(0xffffcb80), .45f * air.afterglow)
         layer(lerp(far, edge, .43f), .29f,.74f, .47f,.46f, .54f,.55f, .63f,.41f,
             .77f,.66f, .94f,.40f, 1f,.48f, 1f,1f, .29f,1f)
         layer(far, .35f,.78f, .53f,.405f, .61f,.59f, .65f,.56f, .75f,.345f,
             .84f,.57f, .88f,.53f, 1f,.74f, 1f,1f, .35f,1f)
         layer(face, .53f,.405f, .61f,.59f, .555f,.54f, .57f,.61f, .51f,.52f)
         layer(face, .75f,.345f, .84f,.57f, .78f,.492f, .794f,.565f, .737f,.457f)
+        if (air.afterglow > 0f) {
+            val rim = Color(0xffffde98).copy(alpha = .85f * air.afterglow)
+            layer(rim, .53f,.405f, .61f,.59f, .556f,.497f)
+            layer(rim, .75f,.345f, .84f,.57f, .773f,.439f)
+        }
+        if (!compact) drawValleyMist(air)
         layer(lerp(far, near, .39f), .29f,.75f, .425f,.53f, .56f,.708f,
             .7f,.56f, .815f,.71f, 1f,.48f, 1f,1f, .29f,1f)
         drawRect(Brush.verticalGradient(listOf(lerp(edge, face, .37f), far), h * .716f, h),
             Offset(0f, h * .716f))
-        layer(lerp(edge, Color.White, .22f), .58f,.719f, .704f,.719f, .627f,.741f, .68f,.756f,
-            .57f,.793f, .642f,.758f, .60f,.743f, .652f,.728f)
+        if (!compact) drawLakeLight(air, reserveEnd, rise)
         layer(lerp(far, near, .68f), .23f,.59f, .388f,.616f, .51f,.772f, .615f,.827f,
             .50f,.85f, .33f,.89f, .23f,1f)
         layer(near, 1f,.55f, .91f,.67f, .85f,.69f, .761f,.82f, .55f,.943f,
