@@ -441,6 +441,9 @@
     <string name="chat_composer_placeholder">Message the agent…</string>
     <string name="chat_attachment_uploading">Uploading…</string>
     <string name="chat_attachment_failed_retry">Failed — tap to retry</string>
+    <string name="voice_listening">Listening</string>
+    <string name="voice_starting">Starting microphone</string>
+    <string name="voice_transcribing">Transcribing</string>
     <string name="chat_recording">● Recording…  %1$s</string>
     <string name="chat_cancel">Cancel</string>
     <string name="chat_park_draft">Park draft to scratchlist</string>

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -45,7 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -107,7 +105,6 @@ import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.protocol.wire.SlashCommand
-import kotlinx.coroutines.delay
 
 /**
  * The chat input card (B-M3a, extended in B-M3ce/B-M3f/B-M16b; iOS
@@ -163,6 +160,9 @@ fun ChatComposer(
     dictation: DictationState? = null,
     onDictationToggle: () -> Unit = {},
     onDictationCancel: () -> Unit = {},
+    voicePreview: String = "",
+    voiceLevel: () -> Float? = { null },
+    canCancelVoice: Boolean = dictation is DictationState.Recording,
     /** Scratchlist entry count for the mode-toggle badge; 0 hides it. */
     scratchlistCount: Int = 0,
     /** null ⇒ the scratchlist mode toggle is hidden (no store wired). */
@@ -194,7 +194,12 @@ fun ChatComposer(
     LaunchedEffect(attachments.isNotEmpty(), state.isRestoringAttachments) {
         if (attachments.isNotEmpty() || state.isRestoringAttachments) schedulePickerOpen = false
     }
-    LaunchedEffect(state.focusRequest) {
+    val voiceOpen = dictation != null && dictation != DictationState.Idle
+    LaunchedEffect(state.focusRequest, voiceOpen) {
+        if (voiceOpen) {
+            if (focused) focusManager.clearFocus(force = true)
+            return@LaunchedEffect
+        }
         if (state.focusRequest != handledFocusRequest) {
             handledFocusRequest = state.focusRequest
             focusRequester.requestFocus()
@@ -213,18 +218,16 @@ fun ChatComposer(
         if (field.text != state.text || requestedCaret != null) field = fieldFromState()
     }
     val gate = composerSendGate(state, attachments)
-    val recording = dictation as? DictationState.Recording
-    val dictationBusy = dictation is DictationState.Starting || dictation is DictationState.Transcribing
     val collapsed = codexControls == null && !focused && state.text.isEmpty() && attachments.isEmpty() && !hasSchedule &&
         !schedulePickerOpen && !state.scratchlistMode && !state.isRestoringAttachments &&
-        recording == null && !dictationBusy && !state.isImportingShare
+        !voiceOpen && !state.isImportingShare
     val composerSurface = if (codexControls != null && MaterialTheme.hapi.isDark) Color(0xFF363636) else MaterialTheme.hapi.composerSurface
 
     // Opaque strip, deliberately not a Surface: Surface clips its content, which
     // cut the card's and popups' soft shadows into a hard top edge.
     Box(modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
         Column(modifier = Modifier.padding(top = 6.dp, bottom = 8.dp)) {
-            if (slashSuggestions.isNotEmpty()) {
+            if (!voiceOpen && slashSuggestions.isNotEmpty()) {
                 TextSuggestionDropdown(
                     suggestions = slashSuggestions,
                     prefix = '/',
@@ -234,7 +237,7 @@ fun ChatComposer(
                     onSelect = onSlashCommandSelected,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
-            } else if (skillSuggestions.isNotEmpty()) {
+            } else if (!voiceOpen && skillSuggestions.isNotEmpty()) {
                 val label = stringResource(R.string.chat_skill_suggestions)
                 TextSuggestionDropdown(
                     suggestions = skillSuggestions,
@@ -245,14 +248,14 @@ fun ChatComposer(
                     onSelect = onSkillSelected,
                     modifier = Modifier.padding(bottom = 8.dp).semantics { contentDescription = label },
                 )
-            } else if (mentionSuggestions.isNotEmpty()) {
+            } else if (!voiceOpen && mentionSuggestions.isNotEmpty()) {
                 MentionDropdown(
                     suggestions = mentionSuggestions,
                     onSelect = onMentionSelected,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
-            if (schedulePickerOpen) {
+            if (!voiceOpen && schedulePickerOpen) {
                 ScheduleTimePicker(
                     pendingSchedule = pendingSchedule,
                     onSchedule = {
@@ -264,7 +267,7 @@ fun ChatComposer(
             }
             // Scratchlist mode banner (web drawer header twin): while Send
             // parks instead of delivering, an amber hint rides above the card.
-            if (state.routesToScratchlist) {
+            if (!voiceOpen && state.routesToScratchlist) {
                 ScratchlistModeHint(modifier = Modifier.padding(bottom = 6.dp))
             }
             val dark = MaterialTheme.hapi.isDark
@@ -278,7 +281,7 @@ fun ChatComposer(
                     .onGloballyPositioned { card = IntRect(it.positionInWindow().round(), it.size) }
                     .then(if (dark) Modifier else Modifier.drawWithCache { softShadow(composerSurface, ComposerCornerRadius) }),
             ) {
-                Column(Modifier.animateContentSize()) {
+                Column(Modifier.animateContentSize()) composerBody@{
                     if (state.isImportingShare) {
                         Text(
                             stringResource(R.string.share_importing),
@@ -407,12 +410,10 @@ fun ChatComposer(
                             modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp),
                         )
                     }
-                    if (recording != null) {
-                        RecordingChip(
-                            startedAtMs = recording.startedAtMs,
-                            onCancel = onDictationCancel,
-                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp),
-                        )
+                    if (voiceOpen && dictation != null) {
+                        VoicePanel(dictation, voicePreview, voiceLevel,
+                            onDictationCancel.takeIf { canCancelVoice }, onDictationToggle)
+                        return@composerBody
                     }
                     Row(verticalAlignment = Alignment.Bottom) {
                         if (collapsed && onAddAttachment != null) {
@@ -546,7 +547,13 @@ fun ChatComposer(
                                 }
                             }
                             if (dictation != null) {
-                                MicButton(state = dictation, onToggle = onDictationToggle)
+                                ComposerToolButton(
+                                    iconRes = R.drawable.ic_sym_mic,
+                                    contentDescription = stringResource(R.string.chat_composer_mic),
+                                    onClick = onDictationToggle,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    slotSize = 38.dp,
+                                )
                             }
                             if (codexControls == null) Spacer(modifier = Modifier.weight(1f))
                             PrimaryActionButton(
@@ -1094,79 +1101,11 @@ private fun MentionDropdown(
 
 // ------------------------------------------------------------- dictation --
 
-/** Elapsed-time recording strip with a cancel affordance (discards the take). */
-@Composable
-private fun RecordingChip(
-    startedAtMs: Long,
-    onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
-    /** Injectable clock for previews. */
-    now: () -> Long = System::currentTimeMillis,
-) {
-    var elapsedSec by remember(startedAtMs) {
-        mutableLongStateOf(((now() - startedAtMs) / 1000).coerceAtLeast(0))
-    }
-    LaunchedEffect(startedAtMs) {
-        while (true) {
-            elapsedSec = ((now() - startedAtMs) / 1000).coerceAtLeast(0)
-            delay(250)
-        }
-    }
-    val error = MaterialTheme.colorScheme.error
-    Surface(
-        color = error.copy(alpha = 0.10f),
-        contentColor = error,
-        shape = RoundedCornerShape(12.dp),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = stringResource(R.string.chat_recording, formatElapsed(elapsedSec)),
-                style = HapiTypography.rowSubtitle.copy(fontWeight = FontWeight.Medium),
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 12.dp),
-            )
-            TextButton(
-                onClick = onCancel,
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                modifier = Modifier.heightIn(min = 36.dp).defaultMinSize(minHeight = 36.dp),
-            ) { Text(stringResource(R.string.chat_cancel), color = error, style = HapiTypography.rowSubtitle.copy(fontWeight = FontWeight.Medium)) }
-        }
-    }
-}
-
 /** `m:ss` elapsed-time label for the recording chip. */
 internal fun formatElapsed(totalSeconds: Long): String {
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
     return "%d:%02d".format(minutes, seconds)
-}
-
-/** Press-to-toggle mic: tint-only states (recording = error), spinner while starting/transcribing. */
-@Composable
-private fun MicButton(state: DictationState, onToggle: () -> Unit) {
-    val recording = state is DictationState.Recording
-    val busy = state is DictationState.Starting || state is DictationState.Transcribing
-    if (busy) {
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp)) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.hapi.textSecondary,
-            )
-        }
-        return
-    }
-    ComposerToolButton(
-        iconRes = R.drawable.ic_sym_mic,
-        contentDescription = stringResource(
-            if (recording) R.string.chat_composer_stop_recording else R.string.chat_composer_mic,
-        ),
-        onClick = onToggle,
-        tint = if (recording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-        slotSize = 38.dp,
-    )
 }
 
 // ---------------------------------------------------------------- actions --

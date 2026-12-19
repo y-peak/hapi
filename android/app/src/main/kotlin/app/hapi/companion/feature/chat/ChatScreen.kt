@@ -74,6 +74,7 @@ import app.hapi.companion.feature.chat.attachments.ClipboardAttachments
 import app.hapi.companion.feature.chat.attachments.ClipboardClipItem
 import app.hapi.companion.feature.chat.attachments.PrepareResult
 import app.hapi.companion.feature.chat.composer.ChatComposer
+import app.hapi.companion.feature.chat.composer.DeviceDictation
 import app.hapi.companion.feature.chat.composer.DictationController
 import app.hapi.companion.feature.chat.composer.DictationEvent
 import app.hapi.companion.feature.chat.composer.DictationState
@@ -228,17 +229,37 @@ internal fun ChatScreen(
         }
     }
     val scope = rememberCoroutineScope()
+    var take by remember(viewModel) { mutableStateOf<DeviceDictation?>(null) }
+    val voice = take
+    val voiceState = voice?.state?.takeUnless { it == DictationState.Idle } ?: dictationState
+    DisposableEffect(voice) { onDispose { voice?.cancel() } }
+    androidx.lifecycle.compose.LifecycleEventEffect(Lifecycle.Event.ON_STOP) { voice?.cancel() }
+    LaunchedEffect(voice, voice?.state) {
+        if (voice == null || voice.state == DictationState.Idle) return@LaunchedEffect
+        if (voice.state == DictationState.Starting || voice.state == DictationState.Transcribing) {
+            val phase = voice.state
+            kotlinx.coroutines.delay(if (phase == DictationState.Starting) 8_000 else 25_000)
+            if (voice.state == phase) voice.onError(android.speech.SpeechRecognizer.ERROR_CLIENT)
+        }
+    }
+    fun startVoice() {
+        if (dictationAvailable) {
+            if (dictationState == DictationState.Idle) dictation?.toggle()
+        } else {
+            val next = DeviceDictation(viewModel::appendDictatedText) { message ->
+                scope.launch { snackbarHostState.showSnackbar(context.getString(message)) }
+            }
+            take = next
+            next.start(context)
+        }
+    }
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) {
-            dictation?.toggle()
-        } else {
-            scope.launch {
-                snackbarHostState.showSnackbar(context.getString(R.string.chat_notice_mic_permission))
-            }
-        }
+        if (granted) startVoice()
+        else scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.chat_notice_mic_permission)) }
     }
+    // Some vendors expose only a standalone recognition activity.
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
@@ -246,7 +267,14 @@ internal fun ChatScreen(
         }
     }
     val onDictationToggle: () -> Unit = toggle@{
-        if (!dictationAvailable && dictationState == DictationState.Idle) {
+        if (voiceState != DictationState.Idle) {
+            if (voiceState is DictationState.Recording) {
+                if (voice?.state is DictationState.Recording) voice.finish()
+                else if (dictation?.state?.value is DictationState.Recording) dictation.toggle()
+            }
+            return@toggle
+        }
+        if (!dictationAvailable && !android.speech.SpeechRecognizer.isRecognitionAvailable(context)) {
             try {
                 speech.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                     .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
@@ -256,16 +284,15 @@ internal fun ChatScreen(
             }
             return@toggle
         }
-        val controller = dictation ?: return@toggle
-        // Stopping never needs the permission; starting checks + requests it.
-        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        when {
-            dictationState !is DictationState.Idle -> controller.toggle()
-            granted -> controller.toggle()
-            else -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED) startVoice()
+        else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
+    val cancelVoice: () -> Unit = {
+        if (voice != null && voice.state != DictationState.Idle) voice.cancel() else dictation?.cancel()
+    }
+    val canCancelVoice = voiceState is DictationState.Recording || (voice != null && voice.state != DictationState.Idle)
+    androidx.activity.compose.BackHandler(enabled = canCancelVoice, onBack = cancelVoice)
     val slashSuggestions by viewModel.slashSuggestions.collectAsState()
     val skillSuggestions by viewModel.skillSuggestions.collectAsState()
     val mentionSuggestions by viewModel.mentionSuggestions.collectAsState()
@@ -556,9 +583,12 @@ internal fun ChatScreen(
                         pendingSchedule = pendingSchedule,
                         onScheduleSelected = viewModel::setPendingSchedule,
                         onClearSchedule = { viewModel.setPendingSchedule(null) },
-                        dictation = if (dictationAvailable || configState.flavor == "codex") dictationState else null,
+                        dictation = if (dictationAvailable || configState.flavor == "codex" || voiceState != DictationState.Idle) voiceState else null,
+                        voicePreview = voice?.partial.orEmpty(),
+                        voiceLevel = { voice?.level },
+                        canCancelVoice = canCancelVoice,
                         onDictationToggle = onDictationToggle,
-                        onDictationCancel = { dictation?.cancel() },
+                        onDictationCancel = cancelVoice,
                         scratchlistCount = scratchlistCount,
                         onToggleScratchlist = if (viewModel.scratchlistEnabled) {
                             viewModel::toggleScratchlistMode
