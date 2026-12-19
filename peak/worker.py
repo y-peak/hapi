@@ -63,11 +63,18 @@ def post(data):
         )
 
 
-def restore(tid):
+class ActiveWriter(Exception):
+    """The original desktop process still owns this thread."""
+
+
+def restore(tid, retry=False):
     if tid not in catalogue():
         raise ValueError()
     with open(local.base / "lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if retry and (local.base / tid / "session").exists():
+            # Never recreate a copy removed on the phone during the wait.
+            return dict(ok=False, error="请重新选择恢复")
         api.bearer = api.api("auth", "POST", dict(accessToken=api.cfg["cliApiToken"]))[
             "token"
         ]
@@ -82,6 +89,14 @@ def restore(tid):
                     obj = json.loads(ws.recv(timeout=12))
                     if obj.get("id") == 1:
                         if "error" in obj:
+                            err = obj["error"]
+                            if (
+                                method == "thread/resume"
+                                and err.get("code") == -32600
+                                and "already has an active writer"
+                                in err.get("message", "")
+                            ):
+                                raise ActiveWriter()
                             raise ValueError(method)
                         return obj["result"]
 
@@ -99,7 +114,46 @@ def restore(tid):
             return dict(ok=True, sid=sid)
 
 
+def request_restore(tid, pending):
+    pending.pop(tid, None)
+    try:
+        return restore(tid)
+    except ActiveWriter:
+        if (local.base / tid / "session").exists():
+            return dict(
+                ok=False,
+                error="原桌面进程正在使用会话，请在 Mac 上完全退出并重开 ChatGPT 后重试",
+            )
+        pending[tid] = (time.monotonic() + 1800, time.monotonic() + 8)
+        return dict(
+            ok=False, error="请在 Mac 按 ⌘Q 退出并重开 ChatGPT，30 分钟内自动重试"
+        )
+
+
+def retry_pending(pending, titles):
+    now = time.monotonic()
+    for tid, (deadline, due) in list(pending.items()):
+        if (
+            tid not in titles
+            or now >= deadline
+            or (local.base / tid / "session").exists()
+        ):
+            pending.pop(tid)
+        elif now >= due:
+            # Only a definite ownership conflict is safe to repeat.
+            pending.pop(tid)
+            try:
+                result = restore(tid, retry=True)
+                print("deferred restore", result["ok"], flush=True)
+            except ActiveWriter:
+                pending[tid] = (deadline, now + 10)
+            except Exception as e:
+                print("deferred restore", type(e).__name__, flush=True)
+            break
+
+
 def run():
+    pending = {}
     previous = None
     delay = 1
     body = {}
@@ -118,7 +172,7 @@ def run():
             delay = 1
             if "key" in response:
                 try:
-                    result = restore(response["id"])
+                    result = request_restore(response["id"], pending)
                 except Exception as e:
                     print("restore", type(e).__name__, flush=True)
                     result = dict(
@@ -126,6 +180,7 @@ def run():
                     )
                 body = dict(key=response["key"], result=result)
                 continue
+            retry_pending(pending, titles)
             time.sleep(4)
         except Exception as e:
             print("retry", type(e).__name__, flush=True)
