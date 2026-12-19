@@ -237,11 +237,11 @@ fun SessionListScreen(
                         val meta = row.summary.metadata
                         row.id to meta?.agentSessionId?.takeIf { meta.flavor == "codex" }
                     },
-                        state.searchQuery, state.hasActiveFilters) { viewModel.refresh(false) }
+                        state.searchQuery, state.hasActiveFilters, indexOwner = viewModel) { viewModel.refresh(false) }
                 }
             }
             val hubRows = when {
-                peak?.tab == FeedTab.Local -> emptyList()
+                peak?.tab == FeedTab.Local || peak?.awaitingIndex == true -> emptyList()
                 peak == null || peak.hiddenCopies.isEmpty() -> state.rows
                 else -> state.rows.filterNot { it.id in peak.hiddenCopies }
             }

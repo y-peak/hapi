@@ -286,6 +286,10 @@ fun HapiNavigation() {
     val pendingShare = shares.firstOrNull()
     val shareIntakeFailed by graph.shareIntakeFailed.collectAsState()
     val currentEntry by navController.currentBackStackEntryAsState()
+    val firstScreen = LocalFirstScreen.current
+    if (currentEntry?.destination?.route?.let { it != Routes.HOME } == true) {
+        androidx.compose.runtime.SideEffect { firstScreen?.complete(Unit) }
+    }
     val navigationScope = rememberCoroutineScope()
     val composedChat = remember { mutableStateOf<ComposedChat?>(null) }
     val firstMessages = remember { mutableMapOf<Pair<String, String>, String>() }

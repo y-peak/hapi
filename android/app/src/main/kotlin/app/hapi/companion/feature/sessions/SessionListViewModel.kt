@@ -224,6 +224,10 @@ class SessionListViewModel(
         error("cursor chat-store probe not wired")
     },
 ) {
+    // Reuse the native sidebar when returning from chat. Scoped to this Hub
+    // holder only, never written to saved state or disk.
+    internal var peakSidebar: String? = null
+
     private val machineFilter = MutableStateFlow<String?>(null)
     private val statusFilter = MutableStateFlow(SessionListStatus.All)
     private val unreadOnly = MutableStateFlow(false)

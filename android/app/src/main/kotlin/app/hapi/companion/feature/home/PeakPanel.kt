@@ -56,19 +56,30 @@ internal class HomeFeed(
     val empty: String,
     val reload: () -> Unit,
     val hiddenCopies: Set<String>,
+    val awaitingIndex: Boolean,
     val card: @Composable (MacThread) -> Unit,
 )
 
 @Composable
 internal fun PeakPanel(
     api: HapiApi, open: (String) -> Unit, onRemoved: (String) -> Unit, visible: Map<String, String?>,
-    query: String, filters: Boolean, refresh: () -> Unit,
+    query: String, filters: Boolean,
+    indexOwner: app.hapi.companion.feature.sessions.SessionListViewModel? = null,
+    refresh: () -> Unit,
 ): HomeFeed {
     var tab by remember { mutableStateOf(FeedTab.All) }
     var reload by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var state by remember { mutableStateOf<JSONObject?>(null) }
+    var state by remember(api) { mutableStateOf(indexOwner?.peakSidebar?.let(::JSONObject)) }
+    val firstScreen = app.hapi.companion.LocalFirstScreen.current
+    var fallback by remember(api) { mutableStateOf(false) }
+    if (state == null) LaunchedEffect(api) {
+        // A slow index should not prevent access to the ordinary Hub rows.
+        delay(1600)
+        fallback = true
+    }
+    LaunchedEffect(state) { indexOwner?.peakSidebar = state?.toString() }
     var failed by remember { mutableStateOf(false) }
     var challenge by remember { mutableStateOf<Pair<MacThread, String>?>(null) }
     var confirm by remember { mutableStateOf<MacThread?>(null) }
@@ -156,6 +167,7 @@ internal fun PeakPanel(
             }
         }
     }
+    if (state != null || failed) SideEffect { firstScreen?.complete(Unit) }
     val online = !failed && state?.optBoolean("online") == true
     val status = when {
         failed -> "网络重连中"
@@ -217,7 +229,7 @@ internal fun PeakPanel(
     val feed = aggregateFeed(threads, visible.keys - hidden, query, filters, tab)
     if (query.isBlank()) PeakHeader(status, online) { trigger++ }
     FeedTabs(feed, tab) { tab = it }
-    if ((busy && restoring == null && offer == null) || (state == null && !failed)) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (busy && restoring == null && offer == null) LinearProgressIndicator(Modifier.fillMaxWidth())
     val empty = when {
         failed -> "暂时连不上服务器，正在重试…"
         state == null -> "正在读取会话…"
@@ -301,7 +313,7 @@ internal fun PeakPanel(
             dismissButton = { TextButton(onClick = { later() }) { Text("稍后") } },
         )
     }
-    return HomeFeed(feed, tab, empty, { reload++ }, hidden) { item ->
+    return HomeFeed(feed, tab, empty, { reload++ }, hidden, state == null && !failed && !fallback) { item ->
         MacRow(item, online, busy, failed,
             restore = { action(item, "restore") },
             remove = { confirm = item },

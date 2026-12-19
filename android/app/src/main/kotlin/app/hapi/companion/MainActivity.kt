@@ -94,6 +94,9 @@ class MainActivity : AppCompatActivity() {
             handleOpenSessionIntent(intent)
             handleShareIntent(intent)
         }
+        val app = application as HapiApp
+        val intro = app.firstWindow && android.animation.ValueAnimator.areAnimatorsEnabled()
+        app.firstWindow = false
         setContent {
             // Follow-system default renders for the first frames while the
             // DataStore read completes; the persisted choice then applies.
@@ -118,7 +121,7 @@ class MainActivity : AppCompatActivity() {
                         scope.launch { appGraph.codeWrapPrefs.setWrap(enabled) }
                     },
                 ) {
-                    HapiNavigation()
+                    PeakLaunch(intro) { HapiNavigation() }
                 }
             }
         }

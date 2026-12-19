@@ -16,7 +16,7 @@ import androidx.compose.ui.unit.dp
 
 /** The same layered horizon fits the wide session header and compact workspace mark. */
 @Composable
-internal fun PeakLandscape(modifier: Modifier = Modifier, compact: Boolean = false) {
+internal fun PeakLandscape(modifier: Modifier = Modifier, compact: Boolean = false, sunrise: () -> Float = { 1f }) {
     val night = MaterialTheme.colorScheme.surface.luminance() < .45f
     Canvas(modifier) {
         val w = size.width
@@ -27,13 +27,14 @@ internal fun PeakLandscape(modifier: Modifier = Modifier, compact: Boolean = fal
         val sky = if (night) listOf(Color(0xFF222E52), Color(0xFF334784), Color(0xFF694E88))
             else listOf(Color(0xFFDCF9F1), Color(0xFFD6EBFF), Color(0xFFE6DEFF), Color(0xFFFFDFEC))
         drawRect(Brush.horizontalGradient(sky))
-        val sun = Offset(x(if (compact) .65f else .39f), h * .35f)
+        val rise = sunrise()
+        val sun = Offset(x(if (compact) .65f else .39f), h * (.35f + .49f * (1f - rise)))
         val r = h * .13f
         drawCircle(Color.White.copy(alpha = .22f), r * 1.55f, sun)
         drawCircle(if (night) Color(0xFFFFEDCC) else Color(0xFFFFF7DE), r, sun)
         fun star(a: Float, b: Float, radius: Float) {
             val c = Offset(x(a), h * b)
-            val d = radius * h
+            val d = radius * h * rise
             val p = Path().apply {
                 moveTo(c.x, c.y-d)
                 quadraticTo(c.x,c.y,c.x+d,c.y)

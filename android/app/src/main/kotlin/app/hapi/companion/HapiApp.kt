@@ -28,6 +28,9 @@ import app.hapi.companion.fcm.NotificationChannels
  */
 class HapiApp : Application(), Configuration.Provider {
 
+    // Main thread only. Resumes and Activity recreation must not replay the intro.
+    internal var firstWindow = true
+
     lateinit var appGraph: AppGraph
         private set
 
