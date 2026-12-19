@@ -7,7 +7,7 @@
   stay untranslated. Japanese has no plural forms, so plurals only use "other".
 -->
 <resources>
-    <string name="app_name">HAPI</string>
+    <string name="app_name">Peak Remote</string>
 
     <!-- Markdown / code / diff rendering (B-M2d1) -->
     <string name="code_copy">コピー</string>
@@ -947,6 +947,7 @@
     <string name="chat_notice_read_state_failed">既読状態を保存できませんでした</string>
 
     <!-- Global connection + runner version-skew banners (Home chrome). -->
+    <string name="connection_elapsed">%1$d 秒</string>
     <string name="connection_reconnecting">再接続中…</string>
     <string name="connection_syncing">同期中…</string>
     <string name="connection_reason_heartbeat_timeout">ハートビートのタイムアウト</string>

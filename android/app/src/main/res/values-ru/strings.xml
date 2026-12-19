@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">HAPI</string>
+    <string name="app_name">Peak Remote</string>
 
     <!-- Markdown / code / diff rendering (B-M2d1) -->
     <string name="code_copy">Копировать</string>
@@ -961,6 +961,7 @@
     <string name="chat_notice_read_state_failed">Не удалось сохранить статус прочтения</string>
 
     <!-- Global connection + runner version-skew banners (Home chrome). -->
+    <string name="connection_elapsed">%1$d с</string>
     <string name="connection_reconnecting">Переподключение…</string>
     <string name="connection_syncing">Синхронизация…</string>
     <string name="connection_reason_heartbeat_timeout">таймаут heartbeat</string>

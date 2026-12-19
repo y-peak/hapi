@@ -24,6 +24,27 @@ import kotlinx.coroutines.test.runTest
  * debounce/cap, and syncing precedence.
  */
 class ConnectionChromeTest {
+    @Test
+    fun `elapsed seconds count time asleep and reset on a new notice`() = runTest {
+        var now = 50_000L
+        val ticks = noticeSeconds { now }
+        ticks.test {
+            now += 1_000
+            advanceTimeBy(1_001)
+            assertEquals(1L, awaitItem())
+            now += 20_000
+            advanceTimeBy(1_000)
+            assertEquals(21L, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+        ticks.test {
+            now += 1_000
+            advanceTimeBy(1_001)
+            assertEquals(1L, awaitItem())
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
 
     private fun TestScope.chromeFor(outage: MutableStateFlow<OutageNotice?>) = ConnectionChrome(
         globalOutageNotice = outage,

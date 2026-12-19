@@ -2,4 +2,5 @@
 <resources>
     <color name="hapi_coral">#F25562</color>
     <color name="hapi_warm_white">#FFF8F8</color>
+    <color name="peak_green">#103C35</color>
 </resources>

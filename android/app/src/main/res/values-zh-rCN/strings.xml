@@ -7,7 +7,7 @@
   matching the web's choices.
 -->
 <resources>
-    <string name="app_name">HAPI</string>
+    <string name="app_name">Peak Remote</string>
 
     <!-- Markdown / code / diff rendering (B-M2d1) -->
     <string name="code_copy">复制</string>
@@ -22,9 +22,9 @@
     <string name="diff_collapse">收起</string>
 
     <!-- Pairing (B-M1d) -->
-    <string name="pairing_title">与您的 hub 配对</string>
-    <string name="pairing_intro">HAPI 是自托管的：您的编码智能体运行在您自己的机器上，由您自己运营的 HAPI hub 管理。将本应用与该 hub 配对，即可在手机上查看并操控它们。</string>
-    <string name="pairing_hint">扫描 hub 启动时打印的“伴侣应用（Companion app）”二维码（需 --relay），或手动输入 hub 地址和访问令牌。</string>
+    <string name="pairing_title">连接你的电脑</string>
+    <string name="pairing_intro">Peak Remote 通过你的 HAPI Hub 连接电脑。任务在电脑上运行，手机可以查看进度、发送消息和确认操作。</string>
+    <string name="pairing_hint">扫描 HAPI 网页设置里的配对二维码，或手动填写 Hub 的 HTTPS 地址和访问令牌。只连接你信任的 Hub。</string>
     <string name="pairing_scan_qr">扫描二维码</string>
     <string name="pairing_manual_entry">手动输入</string>
     <string name="pairing_notice_dismiss">忽略</string>
@@ -947,6 +947,7 @@
     <string name="chat_notice_read_state_failed">无法保存已读状态</string>
 
     <!-- Global connection + runner version-skew banners (Home chrome). -->
+    <string name="connection_elapsed">%1$d 秒</string>
     <string name="connection_reconnecting">正在重新连接…</string>
     <string name="connection_syncing">同步中…</string>
     <string name="connection_reason_heartbeat_timeout">心跳超时</string>

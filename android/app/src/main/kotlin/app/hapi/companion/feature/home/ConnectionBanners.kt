@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.home
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.data.sse.ConnectionFailure
 import app.hapi.data.sse.DisconnectReason
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 
 /**
  * The global connection banner (slice C-①): a full-width strip at the top of
@@ -35,6 +39,27 @@ fun GlobalConnectionBanner(chrome: ConnectionChrome, modifier: Modifier = Modifi
         GlobalConnectionNotice.Syncing -> SyncingBanner(modifier)
         is GlobalConnectionNotice.Reconnecting -> ReconnectingBanner(current, modifier)
     }
+}
+
+internal fun noticeSeconds(now: () -> Long) = flow {
+    val start = now()
+    while (true) {
+        delay(1_000)
+        emit((now() - start) / 1_000)
+    }
+}
+
+/** Elapsed time for this visible notice. Retries do not reset it. */
+@Composable
+private fun ConnectionElapsed() {
+    val seconds by produceState(initialValue = 0L) {
+        noticeSeconds(SystemClock::elapsedRealtime).collect { value = it }
+    }
+    Text(
+        text = stringResource(R.string.connection_elapsed, seconds),
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.padding(start = 8.dp),
+    )
 }
 
 /**
@@ -53,7 +78,9 @@ internal fun OfflineBanner(modifier: Modifier = Modifier) {
             Text(
                 text = stringResource(R.string.connection_offline),
                 style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            ConnectionElapsed()
         }
     }
 }
@@ -77,6 +104,7 @@ internal fun ReconnectingBanner(notice: GlobalConnectionNotice.Reconnecting, mod
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.padding(start = 8.dp),
             )
+            ConnectionElapsed()
             notice.failure?.let { failure ->
                 val label = connectionFailureReasonText(failure)
                 Text(

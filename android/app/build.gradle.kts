@@ -32,8 +32,8 @@ if (officialBuild) {
     require(clients?.any { client ->
         val info = (client as? Map<*, *>)?.get("client_info") as? Map<*, *>
         val android = info?.get("android_client_info") as? Map<*, *>
-        android?.get("package_name") == "run.hapi.companion"
-    } == true) { "Official Firebase configuration must include run.hapi.companion" }
+        android?.get("package_name") == "io.github.ypeak.remote"
+    } == true) { "Official Firebase configuration must include io.github.ypeak.remote" }
 }
 if (googleServicesFile.exists()) {
     apply(plugin = "com.google.gms.google-services")
@@ -96,12 +96,12 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "run.hapi.companion"
+        applicationId = "io.github.ypeak.remote"
         minSdk = 26
         targetSdk = 36
         versionCode = gitCommitCount ?: 1
         // Tracks the hapi CLI/hub release train.
-        versionName = providers.gradleProperty("hapiVersionName").orElse("0.37.3").get()
+        versionName = providers.gradleProperty("hapiVersionName").orElse("0.37.3-peak.1").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
