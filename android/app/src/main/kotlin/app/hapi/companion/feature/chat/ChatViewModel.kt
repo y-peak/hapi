@@ -215,6 +215,7 @@ data class ChatUiState(
     val messagesVersion: Long = 0,
     val requiresLatestReset: Boolean = false,
     val processSteps: Map<String, Int> = emptyMap(),
+    val pendingReplyIds: Set<String> = emptySet(),
     val readThroughRevision: Long? = null,
     val renderedReadState: SessionReadState? = null,
     /** Summed usage metadata per response group, keyed by first-block id. */
@@ -3763,6 +3764,7 @@ class ChatViewModel(
             processSteps = visibleBlocks.filterIsInstance<ToolCallBlock>().filter(::opensToolProcess)
                 .associate { it.id to it.children.size },
             permissionOverrides = inputs.permissionOverrides,
+            pendingReplyIds = inputs.detail?.agentState?.requests?.keys.orEmpty(),
             hasMore = window.hasMore,
             isLoadingOlder = window.isLoadingMore,
             isSyncingTail = window.isSyncingTail,

@@ -47,6 +47,8 @@ import app.hapi.companion.feature.chat.share.ShareTurnSelection
 import app.hapi.data.store.ChatHistoryPagingState
 import app.hapi.protocol.chat.AggregatedAssistantMeta
 import app.hapi.protocol.chat.CliOutputBlock
+import app.hapi.protocol.chat.isAskUserQuestionToolName
+import app.hapi.protocol.chat.isRequestUserInputToolName
 import app.hapi.protocol.chat.ToolCallBlock
 import app.hapi.protocol.chat.ToolGroupBlock
 import app.hapi.protocol.chat.UserTextBlock
@@ -62,6 +64,23 @@ private const val HISTORY_KEY = "chat-history-control"
 
 private data class TranscriptItem(val block: VisibleChatBlock) {
     val id: String get() = block.stableId
+}
+
+// Interactive tools stay outside tool groups. Only live request IDs can
+// designate a reply row, even when an old snapshot still looks actionable.
+internal fun ChatUiState.replyRow(): Int? {
+    if (pendingReplyIds.isEmpty()) return null
+    var approval: Int? = null
+    for (i in blocks.indices.reversed()) {
+        val tool = (blocks[i] as? ToolCallBlock)?.tool ?: continue
+        val permission = tool.permission ?: continue
+        if (permission.status != "pending" || permission.id !in pendingReplyIds ||
+            permission.id in permissionOverrides) continue
+        // Index zero is the history header.
+        if (isAskUserQuestionToolName(tool.name) || isRequestUserInputToolName(tool.name)) return i + 1
+        if (approval == null) approval = i + 1
+    }
+    return approval
 }
 
 /** Positive-order keys preserve the TOP reading anchor, including tall rows
@@ -108,6 +127,9 @@ internal fun ChatTranscript(
     val rowIDs = remember(rows) { rows.mapTo(mutableSetOf()) { it.id } }
     val currentIDs by rememberUpdatedState(rowIDs)
     val currentState by rememberUpdatedState(state)
+    var bypassedReply by rememberSaveable(state.sessionId) { mutableStateOf<String?>(null) }
+    val target = remember(state.blocks, state.pendingReplyIds, state.permissionOverrides) { state.replyRow() }
+    val replyRow by rememberUpdatedState(target?.takeUnless { rows[it - 1].id == bypassedReply })
     val currentJumpToken by rememberUpdatedState(jumpToken)
     val reportViewport by rememberUpdatedState(onViewport)
     val reportLayout by rememberUpdatedState(onLayout)
@@ -219,6 +241,7 @@ internal fun ChatTranscript(
                 val lastIndex = currentRows.size
                 TailLayout(
                     lastIndex = lastIndex,
+                    reply = replyRow,
                     itemCount = info.totalItemsCount,
                     viewportHeight = info.viewportSize.height,
                     lastHeight = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == lastIndex }?.size,
@@ -229,7 +252,8 @@ internal fun ChatTranscript(
             }
         }.collectLatest { tail ->
             if (tail == null || tail.lastIndex == 0 || tail.viewportHeight == 0 ||
-                tail.itemCount != tail.lastIndex + 1 || (!tail.canScrollForward && tail.lastHeight != null)) return@collectLatest
+                tail.itemCount != tail.lastIndex + 1 ||
+                (tail.reply == null && !tail.canScrollForward && tail.lastHeight != null)) return@collectLatest
             // Geometry notifications can arrive during placement. Queue the
             // correction outside that pass; scrollToItem forces remeasurement.
             withContext(Dispatchers.Main) {
@@ -238,12 +262,20 @@ internal fun ChatTranscript(
                 if (!isForeground || !view.isAttachedToWindow ||
                     !owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
                     !followsTail || isDragged || currentRows.size != tail.lastIndex ||
-                    currentState.messagesVersion != tail.messagesVersion) return@withContext
+                    replyRow != tail.reply || currentState.messagesVersion != tail.messagesVersion) return@withContext
                 correctingTail = true
                 try {
                     // Includes the fixed history header. The large offset
                     // clamps to the end even for a multi-screen last message.
-                    listState.scrollToItem(tail.lastIndex, Int.MAX_VALUE)
+                    // Use the same scroll owner for both destinations. Answering
+                    // restores live following; a manual drag always takes priority.
+                    if (tail.reply != null) {
+                        if (listState.firstVisibleItemIndex != tail.reply || listState.firstVisibleItemScrollOffset != 0) {
+                            listState.scrollToItem(tail.reply)
+                        }
+                    } else {
+                        listState.scrollToItem(tail.lastIndex, Int.MAX_VALUE)
+                    }
                 } finally {
                     correctingTail = false
                 }
@@ -346,7 +378,10 @@ internal fun ChatTranscript(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
             ) {
                 TextButton(
-                    onClick = onJumpToLatest, enabled = !jumpingLatest,
+                    onClick = {
+                        bypassedReply = target?.let { rows[it - 1].id }
+                        onJumpToLatest()
+                    }, enabled = !jumpingLatest,
                     modifier = Modifier.testTag("chat-latest"),
                 ) {
                     if (jumpingLatest) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
@@ -372,6 +407,7 @@ private data class LayoutReport(
 )
 
 private data class TailLayout(
+    val reply: Int?,
     val lastIndex: Int,
     val itemCount: Int,
     val viewportHeight: Int,

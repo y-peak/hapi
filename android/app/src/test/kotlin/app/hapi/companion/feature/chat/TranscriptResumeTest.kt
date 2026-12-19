@@ -16,6 +16,9 @@ import app.hapi.companion.ui.markdown.MarkdownRenderCache
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.data.store.ChatHistoryPagingState
 import app.hapi.protocol.chat.AgentTextBlock
+import app.hapi.protocol.chat.ChatToolCall
+import app.hapi.protocol.chat.ToolCallBlock
+import app.hapi.protocol.chat.ToolPermission
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -41,6 +44,49 @@ class TranscriptResumeTest {
         hasMore = false, isLoadingOlder = false, isSyncingTail = false, isInitialLoading = false,
         loadFailed = false, warning = null, tailRevision = 0,
     )
+
+    private fun request(id: String, name: String) = ToolCallBlock(
+        id, null, 10, 10, children = emptyList(), meta = null,
+        tool = ChatToolCall(id, name, "pending", null, 10, description = null,
+            permission = ToolPermission(id, "pending", presence = emptySet())),
+    )
+
+    @Test fun pendingQuestionWinsOverApprovalAndIgnoresStaleCards() {
+        val state = initial(emptyList()).copy(
+            blocks = listOf(request("q", "AskUserQuestion"), request("a", "Bash"), request("old", "AskUserQuestion")),
+            pendingReplyIds = setOf("a", "q"),
+        )
+        assertEquals(1, state.replyRow())
+        assertEquals(2, state.copy(permissionOverrides = mapOf("q" to PermissionRowOverride.Resolving)).replyRow())
+        assertEquals(null, state.copy(pendingReplyIds = emptySet()).replyRow())
+    }
+
+    @Test fun lateReplyCardIsShownAboveLaterMessagesUntilAnswered() {
+        val blocks = messages(40)
+        val cache = MarkdownRenderCache()
+        cache.prepare(blocks.map { it.text }.toSet())
+        val state = mutableStateOf(initial(blocks))
+        lateinit var list: LazyListState
+        compose.setContent {
+            list = rememberLazyListState()
+            HapiTheme {
+                CompositionLocalProvider(LocalMarkdownRenderCache provides cache) {
+                    ChatTranscript(state.value, ChatHistoryPagingState(), 0, false, { _, _ -> }, { _, _ -> },
+                        {}, {}, listState = list)
+                }
+            }
+        }
+        compose.runOnIdle {
+            state.value = state.value.copy(
+                blocks = blocks.take(10) + request("q", "Bash") + blocks.drop(10),
+                pendingReplyIds = setOf("q"), messagesVersion = 1)
+        }
+        compose.runOnIdle {
+            assertEquals(11, list.firstVisibleItemIndex)
+            state.value = state.value.copy(pendingReplyIds = emptySet())
+        }
+        compose.runOnIdle { assertFalse(list.canScrollForward) }
+    }
 
     @Test fun backgroundStreamWaitsForVisibleChatBeforeMovingTail() {
         val blocks = messages(100)
