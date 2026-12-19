@@ -193,32 +193,25 @@ internal fun PeakPanel(
         var expanded by remember { mutableStateOf(false) }
         var error by remember { mutableStateOf(false) }
         val notes = update.optString("notes")
-        val installing = percent >= 0
+        if (percent >= 0) {
+            UpdateProgress(percent)
+            return@let
+        }
         AlertDialog(
-            onDismissRequest = { if (!installing) later() },
-            title = { Text(if (installing) "正在更新" else "发现新版本", style = MaterialTheme.typography.titleLarge) },
+            onDismissRequest = { later() },
+            title = { Text("发现新版本", style = MaterialTheme.typography.titleLarge) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (installing) {
-                        if (percent == 100) {
-                            Text("正在校验安装包…")
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                        } else {
-                            Text("下载中  $percent%")
-                            LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
-                        }
-                    } else {
-                        if (error) Text("下载或校验失败，请重试", color = MaterialTheme.colorScheme.error)
-                        else Text(notes.substringBefore("。").substringBefore("\n").take(36).ifBlank { "体验最新改进" })
-                        TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
-                            Text(if (expanded) "收起详情" else "更新详情", style = MaterialTheme.typography.labelMedium)
-                        }
-                        if (expanded) Text(update.optString("name") + "\n" + notes, style = MaterialTheme.typography.bodySmall)
+                    if (error) Text("下载或校验失败，请重试", color = MaterialTheme.colorScheme.error)
+                    else if (!expanded) Text(notes.substringBefore("。").substringBefore("\n").take(36).ifBlank { "体验最新改进" })
+                    TextButton(onClick = { expanded = !expanded }, contentPadding = PaddingValues(0.dp)) {
+                        Text(if (expanded) "收起详情" else "更新详情", style = MaterialTheme.typography.labelMedium)
                     }
+                    if (expanded) Text(update.optString("name") + "\n" + notes, style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = {
-                if (!installing) Button(enabled = !busy, onClick = {
+                Button(enabled = !busy, onClick = {
                     busy = true
                     percent = 0
                     error = false
@@ -230,7 +223,7 @@ internal fun PeakPanel(
                     }
                 }) { Text(if (error) "重试" else "立即更新") }
             },
-            dismissButton = { if (!installing) TextButton(onClick = { later() }) { Text("稍后") } },
+            dismissButton = { TextButton(onClick = { later() }) { Text("稍后") } },
         )
     }
     return HomeFeed(feed, tab, empty, { reload++ }) { item ->
