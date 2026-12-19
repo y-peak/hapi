@@ -1,7 +1,9 @@
 package app.hapi.companion
 
 import android.content.Context
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.AlertDialog
@@ -440,7 +442,9 @@ fun HapiNavigation() {
                 } } },
             )
         }
-        composable(Routes.HOME) {
+        composable(Routes.HOME, popEnterTransition = {
+            if (initialState.destination.route == Routes.CHAT) fadeIn(tween(165)) else null
+        }) {
             val activeHubUrl = registryState.activeHubUrl ?: return@composable
             val hubGraph = activeHubGraph ?: return@composable
             val scope = rememberCoroutineScope()
@@ -547,6 +551,7 @@ fun HapiNavigation() {
 
         composable(
             route = Routes.CHAT,
+            popExitTransition = { fadeOut(tween(145)) },
             arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
         ) { entry ->
             val sessionId = entry.arguments?.getString("sessionId") ?: return@composable
@@ -605,67 +610,76 @@ fun HapiNavigation() {
                     graph.runShareAction { graph.shareInbox.clearTarget(batch.id) }
                 }
             }
-            val closeChat: () -> Unit = { navigationScope.launch { graph.runShareAction {
-                assignedShare?.let { graph.shareInbox.discard(it.id) }
-                navController.popBackStack()
-            } } }
-            BackHandler(enabled = assignedShare != null, onBack = closeChat)
-            ChatHost(
-                viewModel = holder.viewModel,
-                media = remember(hubGraph, sessionId, appContext) {
-                    ChatMedia(
-                        imageLoader = hubGraph.imageLoader,
-                        generatedImageUrl = { imageId ->
-                            hubGraph.generatedImageUrl(sessionId, imageId)
-                        },
-                        // Non-image generated media (video/audio/file): same
-                        // endpoint, same authed client (JWT + silent 401
-                        // re-auth + ETag disk cache) as the image loader.
-                        fetchGeneratedMedia = { url, imageId, fileName ->
-                            fetchGeneratedMediaFile(
-                                hubGraph.session.imageClient,
-                                url,
-                                appContext.cacheDir,
-                                imageId,
-                                fileName,
-                            )
-                        },
-                        // Markdown images pointing at workspace files
-                        // (`![](chart.png)`) load through the session-file
-                        // loader for this session. The workspace root used to
-                        // containment-check absolute paths (web `workspacePath`)
-                        // rides on the media object from ChatScreen, where the
-                        // session detail is in scope.
-                        sessionFileImageLoader = hubGraph.sessionFileImageLoader,
-                        sessionId = sessionId,
-                    )
-                },
-                onBack = closeChat,
-                onNavigateToSession = { supersededId ->
-                    // Resume/reopen handed the conversation to a different id:
-                    // replace this chat entry with the superseding session.
-                    navController.navigate(Routes.chat(supersededId)) {
-                        popUpTo(Routes.CHAT) { inclusive = true }
+            val closeChat: () -> Unit = {
+                navigationScope.launch {
+                    graph.runShareAction {
+                        if (navController.currentBackStackEntry !== entry) return@runShareAction
+                        assignedShare?.let { graph.shareInbox.discard(it.id) }
+                        if (navController.currentBackStackEntry === entry) navController.popBackStack()
                     }
-                },
-                dictation = holder.dictation,
-                onOpenFiles = { navController.navigate(Routes.files(sessionId)) },
-                onOpenFile = { path, line ->
-                    // Chat citations open full mode; the cited line renders as
-                    // a hint chip (no per-line highlight — B-M4c trade-off).
-                    navController.navigate(Routes.fileViewer(sessionId, path, mode = "file", line = line))
-                },
-                onOpenSession = { targetId -> navController.navigateToCitedSession(targetId) },
-                onOpenScratchlist = { navController.navigate(Routes.scratchlist(sessionId)) },
-                onOpenTerminal = { navController.navigate(Routes.terminal(sessionId)) },
-                agentTerminal = holder.agentTerminal,
-                sessionExport = remember(hubGraph, graph) {
-                    SessionExportSupport(
-                        fetcher = ApiSessionExportFetcher(hubGraph.session.api),
-                        formatStore = graph.sessionExportFormatStore,
-                    )
-                },
-            )
+                }
+            }
+            ChatBackSurface(
+                enabled = currentEntry === entry && navController.previousBackStackEntry != null,
+                onBack = closeChat,
+            ) {
+                ChatHost(
+                    viewModel = holder.viewModel,
+                    media = remember(hubGraph, sessionId, appContext) {
+                        ChatMedia(
+                            imageLoader = hubGraph.imageLoader,
+                            generatedImageUrl = { imageId ->
+                                hubGraph.generatedImageUrl(sessionId, imageId)
+                            },
+                            // Non-image generated media (video/audio/file): same
+                            // endpoint, same authed client (JWT + silent 401
+                            // re-auth + ETag disk cache) as the image loader.
+                            fetchGeneratedMedia = { url, imageId, fileName ->
+                                fetchGeneratedMediaFile(
+                                    hubGraph.session.imageClient,
+                                    url,
+                                    appContext.cacheDir,
+                                    imageId,
+                                    fileName,
+                                )
+                            },
+                            // Markdown images pointing at workspace files
+                            // (`![](chart.png)`) load through the session-file
+                            // loader for this session. The workspace root used to
+                            // containment-check absolute paths (web `workspacePath`)
+                            // rides on the media object from ChatScreen, where the
+                            // session detail is in scope.
+                            sessionFileImageLoader = hubGraph.sessionFileImageLoader,
+                            sessionId = sessionId,
+                        )
+                    },
+                    onBack = closeChat,
+                    onNavigateToSession = { supersededId ->
+                        // Resume/reopen handed the conversation to a different id:
+                        // replace this chat entry with the superseding session.
+                        navController.navigate(Routes.chat(supersededId)) {
+                            popUpTo(Routes.CHAT) { inclusive = true }
+                        }
+                    },
+                    dictation = holder.dictation,
+                    onOpenFiles = { navController.navigate(Routes.files(sessionId)) },
+                    onOpenFile = { path, line ->
+                        // Chat citations open full mode; the cited line renders as
+                        // a hint chip (no per-line highlight — B-M4c trade-off).
+                        navController.navigate(Routes.fileViewer(sessionId, path, mode = "file", line = line))
+                    },
+                    onOpenSession = { targetId -> navController.navigateToCitedSession(targetId) },
+                    onOpenScratchlist = { navController.navigate(Routes.scratchlist(sessionId)) },
+                    onOpenTerminal = { navController.navigate(Routes.terminal(sessionId)) },
+                    agentTerminal = holder.agentTerminal,
+                    sessionExport = remember(hubGraph, graph) {
+                        SessionExportSupport(
+                            fetcher = ApiSessionExportFetcher(hubGraph.session.api),
+                            formatStore = graph.sessionExportFormatStore,
+                        )
+                    },
+                )
+            }
         }
 
         composable(
