@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Dispatcher
@@ -164,7 +165,9 @@ class HubGraph(
 
     private val connectionLock = Any()
     private var lastNetworkRoute: NetworkRoute? = null
+    private val lifecycleLock = Any()
     private var backgroundedAtMs: Long? = null
+    private var clearingIdleConnections = false
 
     internal fun onNetworkRouteChanged(route: NetworkRoute) {
         val shouldEvict = synchronized(connectionLock) {
@@ -288,22 +291,36 @@ class HubGraph(
      * `ProcessLifecycleOwner`.
      */
     fun setLifecycleForeground(foreground: Boolean) {
-        val shouldEvict = synchronized(connectionLock) {
+        synchronized(lifecycleLock) {
             if (!foreground) {
                 if (backgroundedAtMs == null) backgroundedAtMs = nowMs()
-                false
-            } else {
-                val wentBackgroundAt = backgroundedAtMs
-                backgroundedAtMs = null
-                wentBackgroundAt != null && nowMs() - wentBackgroundAt > BACKGROUND_EVICT_THRESHOLD_MS
+                publishForeground(false)
+                return
+            }
+            val hiddenAt = backgroundedAtMs
+            backgroundedAtMs = null
+            if (clearingIdleConnections) return
+            if (hiddenAt == null || nowMs() - hiddenAt <= BACKGROUND_EVICT_THRESHOLD_MS) {
+                publishForeground(true)
+                return
+            }
+
+            // OkHttp closes idle sockets synchronously. TLS shutdown can
+            // write to the network, so never evict on the lifecycle thread.
+            clearingIdleConnections = true
+            scope.launch(Dispatchers.IO) {
+                evictAllConnectionPools()
+                synchronized(lifecycleLock) {
+                    clearingIdleConnections = false
+                    // The app may already be hidden again, or the Hub closed.
+                    if (isActive && backgroundedAtMs == null) publishForeground(true)
+                }
             }
         }
+    }
+
+    private fun publishForeground(foreground: Boolean) {
         mutableLifecycleForeground.value = foreground
-        if (shouldEvict) {
-            // After >30s in background/Doze, mobile NATs may have silently
-            // dropped idle TCP mappings; evict before waking SSE/REST.
-            evictAllConnectionPools()
-        }
         endpointRouter.setForeground(foreground)
         sseEngine.setLifecycleForeground(foreground)
         visibilityReporter.setForeground(foreground)
