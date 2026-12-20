@@ -1,6 +1,12 @@
 package app.hapi.companion.feature.chat.blocks
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import app.hapi.companion.R
+import app.hapi.companion.feature.chat.codexNoticeKind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -49,6 +55,30 @@ import kotlinx.serialization.json.JsonPrimitive
  */
 @Composable
 fun AgentEventBlockView(block: AgentEventBlock, modifier: Modifier = Modifier) {
+    val kind = block.event.codexNoticeKind()
+    val statusIcon = when (kind) {
+        "peak-codex-retry" -> R.drawable.ic_sym_refresh
+        "peak-codex-resumed" -> R.drawable.ic_sym_check_circle
+        "peak-codex-model" -> R.drawable.ic_sym_bolt
+        "peak-codex-ui" -> R.drawable.ic_peak_devices
+        else -> null
+    }
+    if (statusIcon != null) {
+        val colors = MaterialTheme.colorScheme
+        Box(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center) {
+            Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainer,
+                contentColor = colors.onSurfaceVariant) {
+                Row(Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Icon(painterResource(statusIcon), null, Modifier.size(18.dp),
+                        tint = if (kind == "peak-codex-resumed") colors.secondary else colors.primary)
+                    Text(getEventPresentation(block.event).text, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        return
+    }
     val compact = remember(block) { getCompactionPresentation(block.event) }
     if (compact != null && (compact.hasSummary || compact.tokenDelta != null)) {
         var expanded by rememberSaveable(block.id) { mutableStateOf(false) }

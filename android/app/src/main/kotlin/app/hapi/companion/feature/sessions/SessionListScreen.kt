@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -92,8 +93,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -442,8 +445,8 @@ fun SessionListScreen(
 @Composable
 private fun SessionCard(content: @Composable () -> Unit) {
     Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
-        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = androidx.compose.foundation.BorderStroke(.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .68f)),
     ) { Column { content() } }
@@ -568,13 +571,15 @@ internal fun MacProjectHeader(name: String, count: Int, expanded: Boolean, badge
     Row(
         Modifier.fillMaxWidth().clickable(enabled = count > 0, role = androidx.compose.ui.semantics.Role.Button,
             onClick = toggle).semantics { stateDescription = status }
-            .padding(start = 20.dp, end = 18.dp, top = 14.dp, bottom = 8.dp),
+            .heightIn(min = 40.dp)
+            .padding(start = 20.dp, end = 18.dp, top = 10.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompositionLocalProvider(LocalContentColor provides colors.primary) { FolderIcon() }
         Spacer(Modifier.width(10.dp))
-        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall.copy(
+            fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp, lineBreak = LineBreak.Heading,
+        ), maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (!expanded && badge != null) TurnLabel(badge)
         Text(if (count == 0) "暂无会话" else count.toString(), style = MaterialTheme.typography.labelMedium,
             color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
@@ -593,7 +598,7 @@ private fun SectionHeader(text: String) {
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
     )
 }
 

@@ -1170,6 +1170,8 @@ class ChatViewModel(
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
     /** Session config sheet model. */
+    internal val modelChanges = summaryFlow().codexModelChanges()
+
     val config: StateFlow<SessionConfigUi> = combine(
         sessionStore.sessionDetail(sessionId),
         summaryFlow(),

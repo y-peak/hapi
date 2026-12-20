@@ -98,6 +98,8 @@ import app.hapi.protocol.chat.buildMessageMetadataLabels
 import app.hapi.protocol.chat.messageMetadataForBlock
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /** Pending camera capture across rotation/process death: uri + scratch path. */
@@ -159,6 +161,17 @@ internal fun ChatScreen(
     val codexPlanActions by viewModel.codexPlanActions.collectAsState()
     val queuedRows by viewModel.queuedRows.collectAsState()
     val configState by viewModel.config.collectAsState()
+    // Older, already attached bridges only update the session summary.
+    // Prefer a native transcript event when both arrive together.
+    LaunchedEffect(viewModel, foreground) {
+        if (foreground) viewModel.modelChanges.collectLatest { message ->
+            val since = System.currentTimeMillis() - 3000
+            delay(850)
+            if (!viewModel.uiState.value.blocks.containsModelNotice(message, since)) {
+                snackbarHostState.showSnackbar(message)
+            }
+        }
+    }
     val cursorReopenGate by viewModel.cursorReopenGate.collectAsState()
     val cursorMigrationBanner by viewModel.cursorMigrationBanner.collectAsState()
     // Web `resolveCursorReopenGate` text mapping: the definitive-missing and
