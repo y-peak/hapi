@@ -237,7 +237,8 @@ internal fun PeakPanel(
         else -> "在 Mac 上新建 Codex 对话后，标题会显示在这里。"
     }
     val pendingErase = challenge
-    (pendingErase?.first ?: confirm)?.let { row ->
+    val row = pendingErase?.first ?: confirm
+    if (row != null) key(row.id) {
         fun dismiss() {
             challenge = null
             confirm = null

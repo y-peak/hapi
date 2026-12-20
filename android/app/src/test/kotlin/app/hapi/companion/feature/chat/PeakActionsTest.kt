@@ -1,6 +1,7 @@
 package app.hapi.companion.feature.chat
 
 import android.app.Application
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import app.hapi.companion.feature.chat.composer.QueuedMessagesBar
@@ -56,11 +57,14 @@ class PeakActionsTest {
         assertEquals(listOf("outline", "delete"), actions)
     }
 
+    private val macOnline = mutableStateOf(true)
+
     private fun showRemoval(synced: Boolean, online: Boolean = true, challenge: Boolean = false) {
+        macOnline.value = online
         compose.setContent {
             HapiTheme {
                 MacRemovalDialog(
-                    "会话", synced, online, busy = false, confirmingErase = challenge,
+                    "会话", synced, macOnline.value, busy = false, confirmingErase = challenge,
                     onDismiss = { actions += "cancel" }, onRemoveSync = { actions += "remove" },
                     onRequestErase = { actions += "request" }, onErase = { actions += "erase" },
                 )
@@ -85,13 +89,50 @@ class PeakActionsTest {
 
     @Test fun removingCopyDoesNotEraseMac() {
         showRemoval(true)
+        compose.onNodeWithText("同时删除 Mac 原记录").assertIsOff()
         compose.onNodeWithText("移除同步").performClick()
-        compose.onNodeWithText("同时删除 Mac 原记录").performClick()
-        assertEquals(listOf("remove", "request"), actions)
+        assertEquals(listOf("remove"), actions)
+    }
+
+    @Test fun selectingMacOnlyChangesScopeUntilNext() {
+        showRemoval(true)
+        val option = compose.onNodeWithText("同时删除 Mac 原记录")
+        option.assertIsOff().performClick()
+        option.assertIsOn()
+        compose.onNodeWithText("移除同步").assertDoesNotExist()
+        compose.onNodeWithText("永久删除").assertDoesNotExist()
+        assertEquals(emptyList(), actions)
+        compose.onNodeWithText("下一步").performClick()
+        assertEquals(listOf("request"), actions)
+    }
+
+    @Test fun uncheckingMacRestoresCopyOnly() {
+        showRemoval(true)
+        val option = compose.onNodeWithText("同时删除 Mac 原记录")
+        option.performClick()
+        option.assertIsOn().performClick()
+        option.assertIsOff()
+        assertEquals(emptyList(), actions)
+        compose.onNodeWithText("移除同步").performClick()
+        assertEquals(listOf("remove"), actions)
+    }
+
+    @Test fun losingConnectivityDoesNotSwitchActions() {
+        showRemoval(true)
+        val option = compose.onNodeWithText("同时删除 Mac 原记录")
+        option.performClick()
+        compose.runOnIdle { macOnline.value = false }
+        compose.onNodeWithText("下一步").assertIsNotEnabled()
+        option.assertIsOn().performClick()
+        option.assertIsOff().assertIsNotEnabled()
+        compose.onNodeWithText("移除同步").assertIsEnabled()
+        compose.onNodeWithText("取消").performClick()
+        assertEquals(listOf("cancel"), actions)
     }
 
     @Test fun secondConfirmationCanErase() {
         showRemoval(true, challenge = true)
+        compose.onNodeWithText("同时删除 Mac 原记录").assertDoesNotExist()
         compose.onNodeWithText("移除同步").assertDoesNotExist()
         compose.onNodeWithText("永久删除").performClick()
         assertEquals(listOf("erase"), actions)

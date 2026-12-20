@@ -1,7 +1,7 @@
 package app.hapi.companion.feature.sessions
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -9,9 +9,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -35,18 +39,22 @@ internal fun MacRemovalDialog(
     onRequestErase: () -> Unit,
     onErase: () -> Unit,
 ) {
-    val removeCopy = synced && !confirmingErase
+    val showOption = synced && !confirmingErase
+    var includeMac by remember(showOption) { mutableStateOf(false) }
+    val removeCopy = showOption && !includeMac
     SessionRemovalDialog(
         heading = when {
             confirmingErase -> "永久删除会话？"
             removeCopy -> "移除同步？"
+            showOption -> "删除会话？"
             else -> "删除 Mac 会话？"
         },
         title = title,
         description = when {
             confirmingErase && synced -> "Mac 原记录和同步副本将被永久删除，无法恢复。项目文件不受影响。"
             confirmingErase -> "Mac 原记录将被永久删除，无法恢复。项目文件不受影响。"
-            removeCopy -> "移除手机和服务器上的副本。Mac 保留原记录，随时可以恢复同步。"
+            removeCopy -> "仅移除手机和服务器上的副本。\nMac 保留原记录，可随时恢复同步。"
+            showOption -> "将删除 Mac 原记录和所有同步副本。\n删除后无法恢复，下一步需再次确认。"
             else -> "会话仅保存在 Mac 上，手机只显示标题。删除后将无法恢复。"
         } + if (!online) "\nMac 离线，暂时无法删除原记录。" else "",
         confirmLabel = when {
@@ -62,8 +70,39 @@ internal fun MacRemovalDialog(
             removeCopy -> onRemoveSync
             else -> onRequestErase
         },
-        alternate = if (removeCopy && online) onRequestErase else null,
+        option = if (showOption) {
+            {
+                // If the Mac goes offline, allow unchecking without silently changing the action.
+                MacEraseOption(includeMac, enabled = !busy && (online || includeMac)) { includeMac = it }
+            }
+        } else null,
     )
+}
+
+@Composable
+private fun MacEraseOption(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(if (checked) colors.error.copy(alpha = .09f) else colors.surfaceContainerLow)
+            .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
+            .heightIn(min = 48.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Checkbox(
+            checked = checked, enabled = enabled, onCheckedChange = null,
+            colors = CheckboxDefaults.colors(checkedColor = colors.error, checkmarkColor = colors.onError),
+        )
+        Text(
+            "同时删除 Mac 原记录", style = MaterialTheme.typography.bodyMedium,
+            color = when {
+                !enabled -> colors.onSurface.copy(alpha = .38f)
+                checked -> colors.error
+                else -> colors.onSurface
+            },
+        )
+    }
 }
 
 @Composable
@@ -76,7 +115,7 @@ internal fun SessionRemovalDialog(
     onConfirm: () -> Unit,
     destructive: Boolean = true,
     enabled: Boolean = true,
-    alternate: (() -> Unit)? = null,
+    option: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (destructive) colors.error else colors.primary
@@ -99,18 +138,11 @@ internal fun SessionRemovalDialog(
                 }
                 Text(description, Modifier.padding(top = if (title == null) 14.dp else 6.dp),
                     style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                if (alternate != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = alternate)
-                            .heightIn(min = 48.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("同时删除 Mac 原记录", Modifier.weight(1f), color = colors.error, style = MaterialTheme.typography.bodyMedium)
-                        Icon(painterResource(R.drawable.ic_sym_chevron_right), null, Modifier.size(18.dp), tint = colors.error)
-                    }
+                if (option != null) {
+                    Spacer(Modifier.height(14.dp))
+                    option()
                 }
-                Spacer(Modifier.height(if (alternate == null) 22.dp else 12.dp))
+                Spacer(Modifier.height(if (option == null) 22.dp else 16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val button = Modifier.weight(1f).heightIn(min = 48.dp)
                     val shape = RoundedCornerShape(15.dp)
