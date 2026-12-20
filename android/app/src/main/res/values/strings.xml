@@ -486,6 +486,8 @@
     <string name="chat_queued_many">%1$d queued messages</string>
     <string name="chat_queued_scheduled">Scheduled for %1$s</string>
     <string name="chat_queued_steer">Steer</string>
+    <string name="chat_queued_files">%1$d attachments · %2$s</string>
+    <string name="chat_edit_files_unavailable">Could not restore all files. The message remains queued. Check current attachments and schedule.</string>
     <string name="chat_queued_edit">Edit</string>
     <string name="chat_markdown_image_failed">Image failed to load · Tap to retry</string>
     <string name="chat_picker_title">Attach</string>

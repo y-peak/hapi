@@ -412,6 +412,7 @@ sealed interface ChatNotice {
     data object PromotedAttachmentsLoading : ChatNotice
     data object ResumeFailed : ChatNotice
     data object QueuedEditKeptDraft : ChatNotice
+    data object QueuedEditFilesUnavailable : ChatNotice
     data object QueuedEditScheduleDropped : ChatNotice
     data object ScheduleAttachmentConflict : ChatNotice
     data object QueuedAlreadyDelivered : ChatNotice
@@ -2956,12 +2957,27 @@ class ChatViewModel(
             val store = awaitWindowStore()
             val row = store.state.value.messages.firstOrNull { it.id == messageId } ?: return@launch
             val preview = queuedPreview(row)
-            val editText = preview.text.ifEmpty { preview.attachmentNames.joinToString(", ") }
-            val restoredSchedule = ScheduleSend.computeEditPendingSchedule(row.wire.scheduledAt, now())
             val composerAtEdit = composerDraft.value.text
+            val vault = attachments.vault
+            val localId = row.localId
+            val files = if (vault != null && localId != null) vault.recover(localId) else emptyList()
+            val payload = sendPayloadOf(row)
+            val expected = payload?.attachments?.map { it.filename } ?: preview.attachmentNames
+            if (composerDraft.value.text != composerAtEdit) {
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedEditKeptDraft))
+                return@launch
+            }
+            if (files == null || (expected.isNotEmpty() && expected != files.map { it.filename }) ||
+                (files.isNotEmpty() && (attachments.items.value.isNotEmpty() || mutablePendingSchedule.value != null))) {
+                _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedEditFilesUnavailable))
+                return@launch
+            }
+            val editText = payload?.text ?: preview.text
+            val restoredSchedule = ScheduleSend.computeEditPendingSchedule(row.wire.scheduledAt, now())
             when (cancelQueuedInternal(messageId)) {
                 "cancelled" -> {
                     if (composerDraft.value.text == composerAtEdit) {
+                        files.forEach(attachments::add)
                         setComposerText(editText)
                     } else {
                         _events.tryEmit(ChatEvent.Notice(ChatNotice.QueuedEditKeptDraft))

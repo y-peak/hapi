@@ -601,6 +601,7 @@ private class InteractionHarness(
     recentSkills: RecentSkills? = null,
     blobFetcher: ScratchlistPromoter.AttachmentFetcher? = null,
     pickPreparer: ScratchlistPromoter.PickPreparer? = null,
+    vault: app.hapi.companion.feature.chat.attachments.AttachmentVault? = null,
 ) {
     val api = RecordingChatApi()
     val scope = testScope.backgroundScope
@@ -633,6 +634,9 @@ private class InteractionHarness(
         recentSkills = recentSkills,
         scratchlistBlobFetcher = blobFetcher,
         scratchlistPickPreparer = pickPreparer,
+        retainedTray = vault?.let {
+            app.hapi.companion.feature.chat.attachments.ComposerAttachments(api, IX_SESSION, scope, vault = it)
+        },
         pipelineDispatcher = StandardTestDispatcher(testScope.testScheduler),
         uiDispatcher = StandardTestDispatcher(testScope.testScheduler),
         draftSaveDebounceMs = 10,
@@ -923,6 +927,54 @@ class ChatViewModelInteractionTest {
         assertTrue(oldRows.isEmpty())
     }
 
+    @Test fun editingQueuedDictationRestoresAttachmentBytesAndResends() = runTest {
+        val root = kotlin.io.path.createTempDirectory().toFile()
+        val vault = app.hapi.companion.feature.chat.attachments.AttachmentVault(root, "hub", IX_SESSION, backgroundScope)
+        try {
+            val h = InteractionHarness(this, vault = vault)
+            val vm = h.viewModel
+            vm.start()
+            vm.attachments.add(preparedShot())
+            vm.attachments.add(PreparedAttachment("file-id", "notes.txt", "text/plain", byteArrayOf(4, 5)))
+            h.awaitAttachmentsReady()
+            vm.appendDictatedText("first take")
+            vm.sendMessage()
+            val sent = h.api.sendCalls.first { it.isNotEmpty() }.single().second
+            assertEquals(listOf("shot.jpg", "notes.txt"), sent.attachments!!.map { it.filename })
+            h.window().ingestSseMessages(listOf(app.hapi.protocol.window.WindowMessage(
+                queuedServerRow("queued-photo", sent.localId!!, sent.text, files = sent.attachments))))
+            vm.queuedRows.first { rows -> rows.any { it.id == "queued-photo" } }
+            vm.editQueuedMessage("queued-photo")
+            vm.composer.first { it.text == "first take" }
+            h.awaitAttachmentsReady()
+            val files = vm.attachments.parkableChips()
+            assertEquals(listOf("shot.jpg", "notes.txt"), files.map { it.filename })
+            assertTrue(files.first().bytes.contentEquals(byteArrayOf(1, 2, 3)))
+            assertTrue(files.last().bytes.contentEquals(byteArrayOf(4, 5)))
+            vm.setComposerText("second take")
+            vm.sendMessage()
+            val resent = h.api.sendCalls.first { it.size == 2 }.last().second
+            assertEquals("second take", resent.text)
+            assertEquals(listOf("shot.jpg", "notes.txt"), resent.attachments!!.map { it.filename })
+        } finally {
+            vault.clear()
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun missingFilesDoNotCancelQueuedMessage() = runTest {
+        val h = InteractionHarness(this)
+        h.viewModel.start()
+        val files = listOf(app.hapi.protocol.wire.AttachmentMetadata("missing", "a.txt", "text/plain", 7, "/uploads/a"))
+        h.window().ingestSseMessages(listOf(app.hapi.protocol.window.WindowMessage(
+            queuedServerRow("queued-file", "missing", "", files = files))))
+        h.viewModel.queuedRows.first { rows -> rows.any { it.id == "queued-file" } }
+        h.viewModel.editQueuedMessage("queued-file")
+        testScheduler.runCurrent()
+        assertTrue(h.api.cancelCalls.value.isEmpty())
+        assertTrue(h.viewModel.queuedRows.value.any { it.id == "queued-file" })
+    }
+
     // --------------------------------------------------------- attachments --
 
     private fun preparedShot(id: String = "att-1", filename: String = "shot.jpg") = PreparedAttachment(
@@ -1199,6 +1251,7 @@ class ChatViewModelInteractionTest {
         localId: String,
         text: String,
         scheduledAt: Long? = null,
+        files: List<app.hapi.protocol.wire.AttachmentMetadata>? = null,
     ): DecryptedMessage =
         DecryptedMessage(
             id = id,
@@ -1211,6 +1264,7 @@ class ChatViewModelInteractionTest {
                 put("role", "user")
                 putJsonObject("content") {
                     put("type", "text")
+                    if (files != null) put("attachments", HapiJson.parseToJsonElement(HapiJson.encodeToString(files)))
                     put("text", text)
                 }
             },

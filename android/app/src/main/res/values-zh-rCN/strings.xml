@@ -493,6 +493,8 @@
     <string name="chat_queued_many">%1$d 条队列消息</string>
     <string name="chat_queued_scheduled">定时发送: %1$s</string>
     <string name="chat_queued_steer">立即发送</string>
+    <string name="chat_queued_files">%1$d 个附件 · %2$s</string>
+    <string name="chat_edit_files_unavailable">无法完整恢复附件，已保留排队消息。请检查当前附件和定时设置。</string>
     <string name="chat_queued_edit">编辑</string>
     <string name="chat_markdown_image_failed">图片加载失败 · 点按重试</string>
     <string name="chat_picker_title">添加附件</string>

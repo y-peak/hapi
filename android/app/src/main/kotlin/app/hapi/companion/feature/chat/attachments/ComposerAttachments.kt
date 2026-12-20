@@ -237,7 +237,7 @@ class ComposerAttachments(
         }
         if (taken.isEmpty()) return null
         return taken.map { entry ->
-            vault?.consume(entry.ui.id, entry.bytes?.takeIf { entry.ui.mimeType.startsWith("image/") })
+            vault?.consume(entry.ui.id, entry.bytes, entry.ui.mimeType.startsWith("image/"))
             AttachmentMetadata(
                 id = entry.ui.id,
                 filename = entry.ui.filename,

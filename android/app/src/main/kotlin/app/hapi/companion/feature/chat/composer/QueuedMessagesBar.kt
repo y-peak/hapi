@@ -154,6 +154,14 @@ private fun QueuedRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (row.text.isNotEmpty() && row.attachmentNames.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.chat_queued_files, row.attachmentNames.size,
+                            row.attachmentNames.joinToString(", ")),
+                        style = HapiTypography.caption, color = secondary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (row.indeterminate) {
                     Text(
                         text = "Delivery outcome unknown",

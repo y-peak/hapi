@@ -20,7 +20,9 @@ class AttachmentVault(base: File, namespace: String, session: String, scope: Cor
     private val dir = File(File(base, key(namespace)), key(session))
     private val writes = Channel<() -> Unit>(Channel.UNLIMITED)
     private fun draft(id: String) = File(dir, "draft-" + key(id))
-    private fun sent(id: String) = File(dir, "image-" + key(id))
+    // Keep the existing image keys. File payloads share the same per-session eviction budget.
+    private fun sent(id: String, image: Boolean = true) =
+        File(dir, (if (image) "image-" else "file-") + key(id))
     private fun record(localId: String) = File(dir, "message-" + key(localId))
 
     init {
@@ -69,20 +71,41 @@ class AttachmentVault(base: File, namespace: String, session: String, scope: Cor
 
     internal fun remove(id: String) { writes.trySend { draft(id).delete() } }
 
-    internal fun consume(id: String, image: ByteArray?) {
+    internal fun consume(id: String, payload: ByteArray?, image: Boolean = true) {
         writes.trySend {
             draft(id).delete()
-            if (image != null) {
+            if (payload != null) {
                 dir.mkdirs()
-                sent(id).writeBytes(image)
+                sent(id, image).writeBytes(payload)
                 var total = 0L
-                dir.listFiles().orEmpty().filter { it.name.startsWith("image-") }
+                dir.listFiles().orEmpty().filter { it.name.startsWith("image-") || it.name.startsWith("file-") }
                     .sortedByDescending { it.lastModified() }.forEach {
                         total += it.length()
                         if (total > 96L * 1024 * 1024) it.delete()
                     }
             }
         }
+    }
+
+    /** Read only this session's own uploads, after earlier save/consume tasks finish. */
+    internal suspend fun recover(localId: String): List<PreparedAttachment>? {
+        val ready = CompletableDeferred<List<PreparedAttachment>?>()
+        if (writes.trySend {
+            ready.complete(runCatching {
+                val meta = record(localId)
+                if (!meta.exists()) return@runCatching emptyList<PreparedAttachment>()
+                val files = Json.decodeFromString<List<AttachmentMetadata>>(meta.readText())
+                files.map { file ->
+                    val original = sent(file.id, file.mimeType.startsWith("image/"))
+                    check(original.isFile && original.length() == file.size)
+                    val preview = file.previewUrl?.substringAfter("base64,", "")?.takeIf { it.isNotEmpty() }
+                        ?.let { java.util.Base64.getDecoder().decode(it) }
+                    PreparedAttachment(java.util.UUID.randomUUID().toString(), file.filename,
+                        file.mimeType, original.readBytes(), preview)
+                }
+            }.getOrNull())
+        }.isFailure) return null
+        return withContext(Dispatchers.IO) { withTimeoutOrNull(5_000) { ready.await() } }
     }
 
     fun rememberMessage(localId: String, files: List<AttachmentMetadata>) {

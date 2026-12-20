@@ -1019,6 +1019,7 @@ internal fun chatNoticeText(context: Context, notice: ChatNotice): String = when
     ChatNotice.PromotedAttachmentsLoading ->
         context.getString(R.string.chat_notice_promoted_attachments_loading)
     ChatNotice.ResumeFailed -> context.getString(R.string.chat_notice_resume_failed)
+    ChatNotice.QueuedEditFilesUnavailable -> context.getString(R.string.chat_edit_files_unavailable)
     ChatNotice.QueuedEditKeptDraft -> context.getString(R.string.chat_notice_edit_kept_draft)
     ChatNotice.QueuedEditScheduleDropped -> context.getString(R.string.chat_notice_edit_schedule_dropped)
     ChatNotice.ScheduleAttachmentConflict -> context.getString(R.string.chat_notice_schedule_attachment_conflict)

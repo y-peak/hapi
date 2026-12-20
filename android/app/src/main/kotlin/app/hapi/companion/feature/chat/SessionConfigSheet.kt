@@ -64,13 +64,20 @@ fun SessionConfigSheet(
     // model-scoped, so a switch (from this sheet or another client's patch)
     // must refresh them. [ChatViewModel.loadModelOptions] dedupes per flavor
     // and, for opencode, per model.
-    LaunchedEffect(config.flavor to config.model) { onLoadModelOptions() }
+    if (config.flavor != "codex") {
+        LaunchedEffect(config.flavor to config.model) { onLoadModelOptions() }
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         SessionConfigSheetContent(
             config = config,
             contextUsage = contextUsage,
-            onSetPermissionMode = onSetPermissionMode,
+            onSetPermissionMode = { mode ->
+                if (config.flavor == "codex") {
+                    if (mode.wireId != (config.permissionMode ?: "default")) onSetPermissionMode(mode)
+                    onDismiss()
+                } else onSetPermissionMode(mode)
+            },
             onSetModel = onSetModel,
             onSetEffort = onSetEffort,
             onSetServiceTier = onSetServiceTier,
@@ -96,7 +103,10 @@ internal fun SessionConfigSheetContent(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (config.flavor == "codex") {
-            Text("会话控制", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.chat_config_permission_mode),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            PeakPermissions(config, onSetPermissionMode)
+            return@Column
         }
         if (!config.active) {
             Notice(stringResource(R.string.chat_config_offline_note))
@@ -121,9 +131,7 @@ internal fun SessionConfigSheetContent(
         val permissionSwitchWithheld = config.flavor == "copilot" && config.controlledByUser
         if (config.permissionModes.isNotEmpty() && !permissionSwitchWithheld) {
             SectionTitle(stringResource(R.string.chat_config_permission_mode))
-            if (config.flavor == "codex") {
-                PeakPermissions(config, onSetPermissionMode)
-            } else config.permissionModes.forEach { mode ->
+            config.permissionModes.forEach { mode ->
                 OptionRow(
                     label = mode.label,
                     selected = mode.wireId == (config.permissionMode ?: "default"),
@@ -133,8 +141,8 @@ internal fun SessionConfigSheetContent(
             }
         }
 
-        val modelOptions = config.modelOptions.takeUnless { config.flavor == "codex" }
-        if (modelOptions != null || (config.modelOptionsLoading && config.flavor != "codex")) {
+        val modelOptions = config.modelOptions
+        if (modelOptions != null || config.modelOptionsLoading) {
             SectionTitle(stringResource(R.string.chat_config_model))
             if (config.modelOptionsLoading) {
                 Row(
@@ -170,8 +178,8 @@ internal fun SessionConfigSheetContent(
         }
 
         val effortOptions = config.effortOptions
-        if (effortOptions != null && config.flavor != "codex") {
-            val reasoningFlavor = config.flavor == "codex" || config.flavor == "opencode"
+        if (effortOptions != null) {
+            val reasoningFlavor = config.flavor == "opencode"
             SectionTitle(
                 stringResource(
                     if (reasoningFlavor) R.string.chat_config_reasoning_effort else R.string.chat_config_effort,
@@ -338,7 +346,7 @@ private fun SessionConfigSheetPreview() {
 
 @Preview(showBackground = true)
 @Composable
-private fun SessionConfigSheetCodexFastPreview() {
+private fun SessionConfigSheetCodexPermissionsPreview() {
     HapiTheme {
         Surface {
             SessionConfigSheetContent(
