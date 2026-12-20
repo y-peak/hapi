@@ -222,8 +222,11 @@ class HapiApi internal constructor(
     suspend fun peakQuota(): String = requestText("GET", url("api", "peak", "quota").build(), tier = CallTimeoutTier.ARCHIVE)
 
     suspend fun peakAction(action: String, id: String, token: String = ""): String {
-        require(action in listOf("restore", "remove", "release", "erase-request", "erase", "archive-request", "archive"))
-        val body = if (action == "erase" || action == "archive") {
+        require(action in listOf("restore", "repair", "remove", "release", "erase-request", "erase", "archive-request", "archive"))
+        val body = if (action == "repair") {
+            require(token.matches(Regex("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")))
+            """{"sid":"$token"}"""
+        } else if (action == "erase" || action == "archive") {
             require(token.matches(Regex("[a-f0-9]{32}")))
             "{\"token\":\"$token\"}"
         } else "{}"

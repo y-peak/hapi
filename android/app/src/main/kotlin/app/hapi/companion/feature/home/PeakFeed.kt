@@ -8,6 +8,7 @@ internal data class MacThread(
     val section: MacSection? = null, val position: Long = Long.MAX_VALUE,
     val hasFork: Boolean = false,
     val projectId: String? = null,
+    val frozen: Boolean = false,
 ) {
     val nativeRemoval: String get() = if (hasFork) "archive" else "erase"
 }

@@ -93,3 +93,11 @@ Mac 私有桥接仍以 v0.37.3 为基线。应用上述超时补丁后，在独�
 ## 私有部署
 
 换工具、换服务器、构建 Mac 桥接和安装 SenseVoice 见 [部署与迁移](deploy/README.md)。
+
+## 安卓 peak.41 冻结连接修复
+
+当 Hub 记录了 `conversationHistoryDiverged` 和 `history-changed`，旧连接不再接受普通附加。首页在对应会话显示「修复连接」。点开并确认「重新连接」后，手机将原同步 ID 随 `POST /api/peak/repair/{threadId}` 交给索引服务，Mac 在原工作目录与原生线程下执行一次 `attach --new-view`。保留历史校验，禁止通过改摘要、清理历史或自动删除副本解除冻结。未发送的旧草稿和附件缓存不会自动迁移。
+
+服务端核对已授权绑定，拒绝过期请求、待处理任务和排队消息。Mac 复核本地指向、原生空闲状态和新绑定身份。确认连接后原子切换。慢速回放可能晚于手机请求完成，先刷新列表。新连接生效后，服务端在索引数据目录的 `retired-views.json` 记录被替代的冻结 ID，保留 Hub 原记录并从手机首页排除。迁移时随索引目录一起备份。普通断线继续使用「恢复」。
+
+部署顺序为 Mac 的 select_session.py 与 worker.py、索引服务 server.py、安卓包。用 `python3 -B -m unittest discover` 在 peak 目录验证隔离用例，禁止用真实会话制造历史分歧。

@@ -64,7 +64,7 @@ class ForkDependency(Exception):
     """Codex prevented deletion to preserve another thread's history."""
 
 
-def restore(tid=None, payload=None, removal=None):
+def restore(tid=None, payload=None, removal=None, repair_sid=None):
     if payload is None and tid not in catalogue():
         raise ValueError()
     with open(local.base / "lock", "w") as lock:
@@ -122,15 +122,19 @@ def restore(tid=None, payload=None, removal=None):
                 if tid in catalogue():
                     return dict(ok=False, error="Mac 尚未确认操作结果，请刷新会话列表")
                 return dict(ok=True)
+            if repair_sid is not None:
+                thread = call("thread/read", dict(threadId=tid, includeTurns=False))["thread"]
+                if thread["id"] != tid or thread["status"]["type"] not in ("idle", "notLoaded"):
+                    return dict(ok=False, error="Mac 会话正在工作，请稍后再修复")
             if tid not in {r["threadId"] for r in local.loaded()}:
                 result = call("thread/resume", dict(threadId=tid))
                 if result["thread"]["id"] != tid:
                     raise ValueError()
-            return attach(tid)
+            return attach(tid, repair_sid)
 
 
-def attach(tid):
-    message = local.connect(dict(threadId=tid))
+def attach(tid, repair_sid=None):
+    message = local.connect(dict(threadId=tid), repair_sid=repair_sid)
     if message.startswith("暂时"):
         return dict(ok=False, error="连接未完成，已保留原会话，请刷新后重试")
     sid = (local.base / tid / "session").read_text().strip()
@@ -272,6 +276,9 @@ def run():
                         result = restore(tid=response["id"], removal=response["op"])
                     elif response["op"] == "release":
                         result = release(response["id"])
+                    elif response["op"] == "repair":
+                        sid = str(uuid.UUID(response["payload"]["sid"]))
+                        result = restore(response["id"], repair_sid=sid)
                     elif response["op"] == "restore":
                         result = restore(response["id"])
                     else:

@@ -74,6 +74,7 @@ internal fun PeakPanel(
     val updates = LocalUpdateCenter.current
     val transfer by peakUpdates.state.collectAsState()
     var busy by remember { mutableStateOf(false) }
+    var repair by remember(api) { mutableStateOf<MacThread?>(null) }
     var restoring by remember { mutableStateOf<MacThread?>(null) }
     var restored by remember { mutableStateOf<MacThread?>(null) }
     LaunchedEffect(restored) {
@@ -110,7 +111,7 @@ internal fun PeakPanel(
     fun action(row: MacThread, op: String, token: String = "") {
         if (busy) return
         busy = true
-        if (op == "restore") {
+        if (op == "restore" || op == "repair") {
             restored = null
             restoring = row
         }
@@ -122,10 +123,10 @@ internal fun PeakPanel(
                     return@launch
                 }
                 if (result.optBoolean("ok") && op in listOf("erase", "archive", "remove") && row.sid.isNotBlank()) onRemoved(row.sid)
-                if (op == "restore") {
+                if (op == "restore" || op == "repair") {
                     if (result.optBoolean("ok")) {
                         val sid = result.getString("sid").also { require(it.isNotBlank()) }
-                        restored = row.copy(sid = sid, active = true)
+                        restored = row.copy(sid = sid, active = true, frozen = false)
                         state = state?.withRestoredBinding(row.id, sid)
                         if (tab == FeedTab.Local) notify("已同步，可在「已同步」中查看")
                     } else notify(result.optString("error", "恢复失败，请重试"))
@@ -141,7 +142,7 @@ internal fun PeakPanel(
             catch (_: Exception) { notify("未确认结果，请等待列表刷新后重试") }
             finally {
                 busy = false
-                if (op == "restore") {
+                if (op == "restore" || op == "repair") {
                     restoring = null
                     reload++
                 }
@@ -177,7 +178,8 @@ internal fun PeakPanel(
             val r = rows!!.getJSONObject(i)
             MacThread(r.getString("id"), r.getString("title"), r.optString("sid"), r.optBoolean("active"),
                 sections.find { it.id == r.optString("sectionId") }, r.optLong("position", Long.MAX_VALUE),
-                hasFork = r.optBoolean("hasFork"), projectId = r.optString("projectId").takeIf { it.isNotBlank() })
+                hasFork = r.optBoolean("hasFork"), projectId = r.optString("projectId").takeIf { it.isNotBlank() },
+                frozen = r.optBoolean("frozen") && !r.optBoolean("active") && r.optString("sid").isNotBlank())
         }
     }
     // Invalidate old confirmations synchronously on a change of candidates,
@@ -301,13 +303,30 @@ internal fun PeakPanel(
             },
         )
     }
+    repair?.let { target ->
+        val current = threads.any { it.id == target.id && it.sid == target.sid && it.frozen }
+        AlertDialog(
+            onDismissRequest = { repair = null },
+            title = { Text("修复连接") },
+            text = { Text(if (current)
+                "「${target.title}」的同步记录与 Mac 历史不一致。将从同一条 Mac 会话重新同步，保留旧副本。旧副本里的草稿和附件缓存不会迁移。"
+                else "连接状态已变化，请返回列表查看。") },
+            confirmButton = {
+                TextButton(enabled = online && current && !busy, onClick = {
+                    repair = null
+                    action(target, "repair", target.sid)
+                }) { Text("重新连接") }
+            },
+            dismissButton = { TextButton(onClick = { repair = null }) { Text("取消") } },
+        )
+    }
     val groups = macGroups(feed.ordered, projects, tab == FeedTab.All && query.isBlank() && !filters)
     val revealed = remember(api, tab, query, filters, busy, failed) { mutableStateOf<String?>(null) }
     fun badge(item: MacThread) = if (online) sessions[item.sid]?.turnBadge(
         outcomes[item.sid to idle[item.sid]], confirmed[item.sid].orEmpty()) else null
     return HomeFeed(feed, tab, empty, { reload++ }, hidden, state == null && !failed && !fallback, groups, ::badge) { item ->
         MacRow(item, online, busy, failed,
-            restore = { action(item, "restore") },
+            restore = { if (item.frozen) repair = item else action(item, "restore") },
             remove = { confirm = item },
             open = { open(item.sid) }, manage = { managing = item },
             badge = badge(item), revealedThread = revealed,
@@ -322,7 +341,7 @@ internal fun JSONObject.withRestoredBinding(tid: String, sid: String): JSONObjec
     for (i in 0 until rows.length()) {
         val thread = rows.getJSONObject(i)
         if (thread.getString("id") == tid) {
-            thread.put("sid", sid).put("active", true)
+            thread.put("sid", sid).put("active", true).remove("frozen")
             break
         }
     }

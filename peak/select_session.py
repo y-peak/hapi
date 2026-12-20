@@ -39,22 +39,48 @@ def loaded():
     return [json.loads(x) for x in data.splitlines() if x.startswith("{")]
 
 
-def connect(row):
+def save_binding(path, sid):
+    tmp = path.with_name("session." + uuid.uuid4().hex)
+    tmp.write_text(sid)
+    tmp.replace(path)
+
+
+def connect(row, repair_sid=None):
     tid = str(uuid.UUID(row["threadId"]))
     root = base / tid
     root.mkdir(mode=0o700, exist_ok=True)
     sidfile = root / "session"
     current = root / "current"
-    if not sidfile.exists() and current.exists():
-        # An interrupted replay can create a Hub row before the readiness banner.
-        view = root / str(uuid.UUID(current.read_text())).replace("-", "")
+    if repair_sid is not None and (not current.exists() or not sidfile.exists()
+                                   or sidfile.read_text().strip() != repair_sid):
+        raise ValueError("stale repair")
+    if current.exists():
+        # A long replay can finish after the worker or phone timed out. Follow
+        # only an explicit supersession chain in this thread's private runtime.
+        view = root / uuid.UUID(current.read_text()).hex
+        candidates = set()
+        replaced = set()
         for record in (view / "codex-runtimes").glob("*.json"):
-            for sid, info in json.loads(record.read_text()).get("sessions", {}).items():
+            runtime = json.loads(record.read_text())
+            for key, info in runtime.get("sessions", {}).items():
                 if info.get("threadId") == tid:
-                    sidfile.write_text(str(uuid.UUID(sid)))
-                    break
-            if sidfile.exists():
-                break
+                    candidates.add(str(uuid.UUID(key)))
+                    if runtime.get("supersedes"):
+                        replaced.add(runtime["supersedes"])
+        live = candidates - replaced
+        if not sidfile.exists() or sidfile.read_text().strip() in replaced:
+            if len(live) > 1:
+                raise ValueError("ambiguous local bindings")
+            if live:
+                candidate = live.pop()
+                if replaced:
+                    verified = api("sessions/" + candidate)["session"]
+                    meta = verified["metadata"]
+                    if meta.get("codexSessionId") != tid or (meta.get("codexRuntime") or {}).get("kind") != "attached":
+                        raise ValueError("unverified local successor")
+                save_binding(sidfile, candidate)
+                if repair_sid is not None:
+                    raise ValueError("repair already superseded")
     if sidfile.exists():
         sid = sidfile.read_text().strip()
         status = sp.check_output(
@@ -77,9 +103,16 @@ def connect(row):
             s = api("sessions/" + sid)["session"]
             if s["metadata"].get("codexSessionId", tid) != tid:
                 raise ValueError("session identity mismatch")
+            if repair_sid is not None:
+                meta = s["metadata"]
+                runtime = meta.get("codexRuntime") or {}
+                if (meta.get("codexSessionId") != tid or runtime.get("kind") != "attached"
+                        or runtime.get("state") != "history-changed" or meta.get("conversationHistoryDiverged") is not True
+                        or s["active"] or s.get("thinking") or s.get("pendingRequestsCount") or s.get("attachedJob")):
+                    raise ValueError("not a frozen binding")
             if s["active"]:
                 return "这段对话已连接，直接在手机上打开即可。"
-        elif status == "404":
+        elif status == "404" and repair_sid is None:
             current.unlink(missing_ok=True)
             sidfile.unlink()
         else:
@@ -98,7 +131,7 @@ def connect(row):
     log = view / "connect.log"
     with open(log, "w") as f:
         p = sp.Popen(
-            [hapi, "attach", tid, "--socket", str(sock)],
+            [hapi, "attach", tid, "--socket", str(sock)] + (["--new-view"] if repair_sid else []),
             env=dict(os.environ, HAPI_HOME=str(view)),
             stdin=sp.DEVNULL,
             stdout=f,
@@ -109,7 +142,19 @@ def connect(row):
     for _ in range(320):
         m = re.search(r"Attached HAPI session: ([a-f0-9-]{36})", log.read_text())
         if m and p.poll() is None:
-            sidfile.write_text(str(uuid.UUID(m[1])))
+            new_sid = str(uuid.UUID(m[1]))
+            if repair_sid:
+                if new_sid == repair_sid or sidfile.read_text().strip() != repair_sid:
+                    raise ValueError("binding changed during repair")
+                replacement = api("sessions/" + new_sid)["session"]
+                meta = replacement["metadata"]
+                if (meta.get("codexSessionId") != tid or meta.get("conversationHistoryDiverged")
+                        or (meta.get("codexRuntime") or {}).get("kind") != "attached"):
+                    raise ValueError("unverified replacement")
+                if not replacement["active"]:
+                    time.sleep(0.25)
+                    continue
+            save_binding(sidfile, new_sid)
             return "已连接这一段对话。请在手机刷新会话列表。"
         if p.poll() is not None:
             break

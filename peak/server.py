@@ -32,21 +32,59 @@ hub = "http://127.0.0.1:3006/api/"
 release = P("/opt/peak-hapi/releases")
 
 
+database = "file:/var/lib/peak-hapi/hapi.db?mode=ro"
+retired_file = root / "retired-views.json"
+retired = set(json.loads(retired_file.read_text())) if retired_file.exists() else set()
+
+
 def bindings(auth, session_ids=None):
-    states = {
-        s["id"]: s["active"] for s in json.loads(call(auth, "sessions"))["sessions"]
-    }
-    if session_ids is not None:
-        session_ids.extend(states)
-    with sqlite3.connect("file:/var/lib/peak-hapi/hapi.db?mode=ro", uri=True) as db:
-        rows = db.execute("""SELECT json_extract(metadata,'$.codexSessionId'),id,active
+    states = {s["id"]: s["active"] for s in json.loads(call(auth, "sessions"))["sessions"]}
+    with sqlite3.connect(database, uri=True) as db:
+        rows = db.execute("""SELECT json_extract(metadata,'$.codexSessionId'), id,
+          json_extract(metadata,'$.conversationHistoryDiverged'),
+          json_extract(metadata,'$.codexRuntime.state')
           FROM sessions WHERE namespace='default' AND json_valid(metadata)
-          AND json_extract(metadata,'$.codexRuntime.kind')='attached' ORDER BY updated_at""")
-        return {
-            tid: dict(sid=sid, active=states.get(sid, False))
-            for tid, sid, active in rows
-            if tid
-        }
+          AND json_extract(metadata,'$.codexRuntime.kind')='attached'
+          ORDER BY created_at DESC, updated_at DESC""").fetchall()
+    with lock:
+        selected = {}
+        replaced = set()
+        for tid, sid, diverged, state in rows:
+            if not tid or sid not in states or sid in retired:
+                continue
+            active = states[sid]
+            frozen = not active and diverged == 1 and state == "history-changed"
+            # A confirmed newer live attachment supersedes the frozen view.
+            # Remember it even after the replacement is later unsynced.
+            if frozen and selected.get(tid, {}).get("active"):
+                replaced.add(sid)
+                continue
+            if tid not in selected or (active and not selected[tid]["active"]):
+                selected[tid] = dict(sid=sid, active=active, frozen=frozen)
+        if replaced:
+            tmp = retired_file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(sorted(retired | replaced)))
+            tmp.replace(retired_file)
+            retired.update(replaced)
+        if session_ids is not None:
+            session_ids.extend(sid for sid in states if sid not in retired)
+        return selected
+
+
+def check_repair(auth, tid, row, sid):
+    if not row or row["sid"] != sid or row["active"] or not row.get("frozen"):
+        return "连接已变化，请刷新列表"
+    session = json.loads(call(auth, "sessions/" + sid))["session"]
+    meta = session.get("metadata") or {}
+    if (session["active"] or meta.get("codexSessionId") != tid
+            or meta.get("conversationHistoryDiverged") is not True):
+        return "连接已变化，请刷新列表"
+    if session.get("thinking") or session.get("attachedJob") or session.get("pendingRequestsCount"):
+        return "会话仍有任务或待处理请求，暂不能修复"
+    with sqlite3.connect(database, uri=True) as db:
+        if db.execute("""SELECT 1 FROM messages WHERE session_id=? AND invoked_at IS NULL
+                         AND local_id IS NOT NULL LIMIT 1""", (sid,)).fetchone():
+            return "旧副本还有排队消息，请先处理后再修复"
 
 
 def status(auth, update):
@@ -229,10 +267,18 @@ def action(auth, op, tid, token=""):
                     or expected[2] < time.monotonic() or titles[tid] != expected[3] or expected[4] != op):
                 return dict(ok=False, error="确认已失效，请重新选择会话")
             confirmations.pop(tid)
-        cmd = dict(op=op, key=uuid.uuid4().hex, event=threading.Event(), sent=native or op == "remove")
+        cmd = dict(op=op, key=uuid.uuid4().hex, event=threading.Event(), sent=native or op in ("remove", "repair"))
         commands[tid] = cmd
     try:
         row = bindings(auth).get(tid)
+        if op == "repair":
+            problem = check_repair(auth, tid, row, token)
+            if problem:
+                return dict(ok=False, error=problem)
+            if not online():
+                return dict(ok=False, error="Mac 当前离线")
+            with lock:
+                cmd.update(payload={"sid": token}, sent=False)
         if op == "remove" and row and row["active"]:
             snapshot = json.loads(call(auth, "sessions/" + row["sid"]))["session"]
             if (snapshot.get("thinking") or snapshot.get("pendingRequestsCount") or snapshot.get("attachedJob")
@@ -268,8 +314,13 @@ def action(auth, op, tid, token=""):
             return dict(ok=tid not in bindings(auth))
         if not online():
             return dict(ok=False, error="Mac 当前离线")
-        if not cmd["event"].wait(23):
+        # Return before the 40s reverse-proxy deadline. A long replay can finish later.
+        if not cmd["event"].wait(30 if op == "repair" else 23):
             return dict(ok=False, error="等待 Mac 超时，请稍后刷新")
+        if op == "repair" and cmd["result"].get("ok"):
+            current = bindings(auth).get(tid)
+            if not current or not current["active"] or current["sid"] != cmd["result"].get("sid") or current["sid"] == token:
+                return dict(ok=False, error="未确认新连接，请刷新检查")
         return cmd["result"]
     finally:
         with lock:
@@ -357,14 +408,14 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < n <= 8192:
                 return self.send({}, 400)
             return self.send(mac(json.loads(self.rfile.read(n))))
-        match = re.fullmatch("/api/peak/(restore|remove|release|erase-request|erase|archive-request|archive)/([a-f0-9-]{36})", path)
+        match = re.fullmatch("/api/peak/(restore|repair|remove|release|erase-request|erase|archive-request|archive)/([a-f0-9-]{36})", path)
         if match and self.command == "POST":
             token = ""
-            if match.group(1) in ("erase", "archive"):
+            if match.group(1) in ("erase", "archive", "repair"):
                 n = int(self.headers.get("Content-Length", 0))
                 if not 0 < n <= 256:
                     return self.send({}, 400)
-                token = json.loads(self.rfile.read(n)).get("token")
+                token = json.loads(self.rfile.read(n)).get("sid" if match.group(1) == "repair" else "token")
             return self.send(action(auth, *match.groups(), token))
         self.send({}, 404)
 

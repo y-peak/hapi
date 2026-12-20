@@ -106,7 +106,11 @@ class RestoreFlowTest {
     @Test fun localTabStaysSelectedAfterSync() = exercise(true, local = true)
     @Test fun failureReturnsToRestoreButton() = exercise(false)
 
-    private fun exercise(success: Boolean, local: Boolean = false) {
+    @Test fun repairRequiresConfirmationAndOpensOnlyTheNewBinding() = exercise(true, repair = true)
+
+    private fun exercise(success: Boolean, local: Boolean = false, repair: Boolean = false) {
+        val old = "10000000-1111-2222-3333-444444444444"
+        val button = if (repair) "修复连接" else "恢复"
         val release = CountDownLatch(1)
         val visible = mutableStateOf<Map<String, String?>>(emptyMap())
         var opened = ""
@@ -114,10 +118,20 @@ class RestoreFlowTest {
             val request = chain.request()
             val json = when (request.url.encodedPath) {
                 "/api/peak/status" -> {
-                    val binding = if (success && release.count == 0L) ""","sid":"hub","active":true""" else ""
+                    val binding = if (success && release.count == 0L) ""","sid":"hub","active":true"""
+                        else if (repair) ""","sid":"$old","active":false,"frozen":true""" else ""
                     """{"online":true,"threads":[{"id":"$tid","title":"小说大纲"$binding}]}"""
                 }
+                "/api/peak/repair/$tid" -> {
+                    check(repair)
+                    val buffer = okio.Buffer()
+                    request.body!!.writeTo(buffer)
+                    check(buffer.readUtf8() == """{"sid":"$old"}""")
+                    check(release.await(8, TimeUnit.SECONDS))
+                    """{"ok":true,"sid":"hub"}"""
+                }
                 "/api/peak/restore/$tid" -> {
+                    check(!repair)
                     check(release.await(8, TimeUnit.SECONDS))
                     if (success) """{"ok":true,"sid":"hub"}""" else """{"ok":false,"error":"测试失败"}"""
                 }
@@ -136,14 +150,20 @@ class RestoreFlowTest {
             }
         }
         try {
-            compose.waitUntil(4000) { compose.onAllNodesWithText("恢复").fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(4000) { compose.onAllNodesWithText(button).fetchSemanticsNodes().isNotEmpty() }
             if (local) compose.onNodeWithText("仅本地").performClick()
-            compose.onNodeWithText("恢复").performClick()
+            if (repair) {
+                compose.onNodeWithText("小说大纲").performClick()
+                compose.onNodeWithText("取消").performClick()
+                assertEquals("", opened)
+            }
+            compose.onNodeWithText(button).performClick()
+            if (repair) compose.onNodeWithText("重新连接").performClick()
             if (success) compose.runOnIdle { visible.value = mapOf("hub" to tid) }
             compose.onNodeWithText("同步中").assertIsDisplayed()
             compose.onNodeWithText("全部会话").assertIsDisplayed()
             compose.onNode(hasText("全部会话") and hasText("1")).assertExists()
-            compose.onNodeWithText("恢复").assertDoesNotExist()
+            compose.onNodeWithText(button).assertDoesNotExist()
         } finally {
             release.countDown()
         }
@@ -155,7 +175,7 @@ class RestoreFlowTest {
             compose.onNodeWithText("已同步").performClick()
         }
         if (success) {
-            compose.onNodeWithText("恢复").assertDoesNotExist()
+            compose.onNodeWithText(button).assertDoesNotExist()
             compose.onNodeWithText("小说大纲").performClick()
             assertEquals("hub", opened)
         } else compose.onNodeWithText("恢复").assertIsEnabled()
