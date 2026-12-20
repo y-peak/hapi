@@ -88,3 +88,13 @@ Opening or updating a PR does **not** end the task. Enter a bounded review-wait 
 - **Bots can be wrong.** Verify against the code, tests, and original requirements before fixing. Do not change code just to silence the bot on a point that does not hold — provide evidence and, when useful, a concise reply.
 - **No context burn.** Waiting must not consume context with high-frequency output. Sleep/blocking waits need no model reasoning; hand the model only the minimum necessary information, and only after a state change. If the machine sleeps, the network drops, the GitHub API rate-limits, auth expires, or a tool times out, say so honestly — never claim the wait finished or the checks passed.
 - **Contributor-side done.** At minimum: required checks for the current HEAD pass; the latest actionable review feedback is handled or explicitly rejected with reasons; and no verification that should have been re-run after the last fix was skipped. Do not merge into upstream `main` by default (contributors usually lack permission) — report readiness and let the maintainer merge. Merge only when the user explicitly asks and the current account really has write access to the target repo.
+
+## Peak Remote 项目交接
+
+本项目负责安卓客户端、Mac 端与 Hub 的会话协作和发布。开始具体任务时先读 [项目说明](PROJECT.md) 和 [进度](PROGRESS.md)，按需查 [路线图](ROADMAP.md) 和 [决策记录](DECISIONS.md)。
+
+- 遵循仓库现有 AGENTS.md。先查分支、最近发布与工作区状态，再决定改动范围。
+- 界面保持简洁，明暗主题都检查。优先保留聊天页已稳定的布局。
+- 用隔离的 CODEX_HOME 和虚构会话验证归档、删除和恢复。验证签名、版本、更新清单和实际下载后再报告发布结果。
+- 完成修改并检查后，按任务提交本次变更。保留工作区里其他人的改动，区分本地提交、推送和发布。
+- 交接时把已验证结果、文件位置、待确认事项写入进度文档。不要把密钥、凭据或完整聊天记录写入项目笔记。
