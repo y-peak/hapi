@@ -488,7 +488,7 @@
     <string name="chat_dictation_hub_unreachable">Could not reach the hub</string>
     <string name="chat_dictation_recording_failed">Audio recording failed</string>
     <string name="chat_dictation_no_audio">No audio was recorded</string>
-    <string name="chat_dictation_failed">Transcription failed</string>
+    <string name="chat_dictation_failed">Transcription failed. Please record again later.</string>
 
     <!-- Session config sheet (B-M3b) -->
     <string name="chat_config_offline_note">Session is offline — changes apply after it resumes or may be rejected.</string>

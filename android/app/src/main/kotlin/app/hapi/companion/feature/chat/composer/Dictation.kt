@@ -62,6 +62,9 @@ class HapiDictationApi(private val api: HapiApi) : DictationApi {
  * framework `MediaRecorder`; tests: scripted bytes).
  */
 interface DictationRecorder {
+    /** Peak since the previous sample, normalized to 0..1. */
+    fun level(): Float? = null
+
     /** Container filename the produced audio should upload under (`speech.m4a`). */
     val filename: String
 
@@ -157,6 +160,9 @@ class DictationController(
 ) {
     private val _state = MutableStateFlow<DictationState>(DictationState.Idle)
     val state: StateFlow<DictationState> = _state.asStateFlow()
+
+    fun recordingLevel(): Float? =
+        if (state.value is DictationState.Recording) recorder.level() else null
 
     /** Hidden until the hub confirms a standard-capable provider. */
     private val _isAvailable = MutableStateFlow(false)

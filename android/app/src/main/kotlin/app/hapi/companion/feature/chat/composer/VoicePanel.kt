@@ -1,6 +1,5 @@
 package app.hapi.companion.feature.chat.composer
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -21,8 +20,6 @@ import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
 import app.hapi.companion.ui.theme.Wash
 import kotlinx.coroutines.delay
-import kotlin.math.PI
-import kotlin.math.sin
 
 @Composable
 internal fun VoicePanel(
@@ -65,20 +62,11 @@ internal fun VoicePanel(
                     Text(label, color = colors.primary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     if (recording != null) RecordingTime(recording.startedAtMs)
                 }
-                val phase = rememberInfiniteTransition(label = "voice").animateFloat(0f, (2 * PI).toFloat(),
-                    infiniteRepeatable(tween(1450, easing = LinearEasing)), label = "pulse")
-                Canvas(Modifier.fillMaxWidth().height(34.dp)) {
-                    val brush = Brush.horizontalGradient(ink)
-                    val count = (size.width / 5.dp.toPx()).toInt().coerceIn(9, 57)
-                    val step = size.width / count
-                    val amplitude = level()?.let { .24f + .76f * it } ?: if (recording != null) .95f else .58f
-                    repeat(count) { i ->
-                        val t = (i + .5f) / count
-                        val x = step * (i + .5f)
-                        val wave = .5f + .3f * sin(phase.value - t * 17f) + .2f * sin(phase.value * 2 - t * 47f)
-                        val h = .5.dp.toPx() + size.height * .41f * sin(t * PI.toFloat()) * wave * amplitude
-                        drawLine(brush, Offset(x, center.y - h), Offset(x, center.y + h),
-                            strokeWidth = minOf(3.dp.toPx(), step * .6f), cap = StrokeCap.Round)
+                if (recording != null) {
+                    MicHistory(recording.startedAtMs, level, ink)
+                } else {
+                    Box(Modifier.fillMaxWidth().height(34.dp), contentAlignment = Alignment.Center) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth(.65f))
                     }
                 }
             }
@@ -104,4 +92,38 @@ private fun RecordingTime(startedAtMs: Long) {
     }
     Text(formatElapsed(elapsed), color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
+}
+
+@Composable
+private fun MicHistory(startedAt: Long, level: () -> Float?, ink: List<androidx.compose.ui.graphics.Color>) {
+    val sample by rememberUpdatedState(level)
+    val history = remember(startedAt) { FloatArray(57) }
+    var position by remember(startedAt) { mutableIntStateOf(0) }
+    LaunchedEffect(startedAt) {
+        var previous = 0f
+        while (true) {
+            val measured = sample()?.coerceIn(0f, 1f) ?: 0f
+            previous = maxOf(measured, previous * .65f).takeIf { it > .025f } ?: 0f
+            history[position] = previous
+            position = (position + 1) % history.size
+            delay(55)
+        }
+    }
+    Canvas(Modifier.fillMaxWidth().height(34.dp)) {
+        val brush = Brush.horizontalGradient(ink)
+        val count = (size.width / 5.dp.toPx()).toInt().coerceIn(9, history.size)
+        val step = size.width / count
+        val stroke = minOf(3.dp.toPx(), step * .6f)
+        repeat(count) { i ->
+            val amplitude = history[(position + history.size - count + i) % history.size]
+            val x = step * (i + .5f)
+            val h = size.height * .44f * amplitude
+            if (h == 0f) {
+                drawCircle(brush, stroke / 2, Offset(x, center.y))
+            } else {
+                drawLine(brush, Offset(x, center.y - h), Offset(x, center.y + h),
+                    strokeWidth = stroke, cap = StrokeCap.Round)
+            }
+        }
+    }
 }

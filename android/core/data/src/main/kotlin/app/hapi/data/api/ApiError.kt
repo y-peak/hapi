@@ -19,7 +19,7 @@ class ApiError(
     val status: Int,
     val code: String? = null,
     val body: String? = null,
-    message: String = "HTTP $status${if (body.isNullOrEmpty()) "" else ": $body"}",
+    message: String = "HTTP $status${if (body.isNullOrEmpty() || body.trimStart().startsWith("<")) "" else ": $body"}",
 ) : Exception(message) {
 
     companion object {

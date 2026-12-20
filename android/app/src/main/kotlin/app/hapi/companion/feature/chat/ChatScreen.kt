@@ -228,7 +228,7 @@ internal fun ChatScreen(
                     context.getString(R.string.chat_notice_no_transcription),
                 )
                 is DictationEvent.Error -> snackbarHostState.showSnackbar(
-                    event.detail ?: context.getString(
+                    event.detail?.takeUnless { it.startsWith("HTTP ") } ?: context.getString(
                         when (event.kind) {
                             DictationErrorKind.StartFailed -> R.string.chat_dictation_start_failed
                             DictationErrorKind.HubUnreachable -> R.string.chat_dictation_hub_unreachable
@@ -598,7 +598,10 @@ internal fun ChatScreen(
                         onClearSchedule = { viewModel.setPendingSchedule(null) },
                         dictation = if (dictationAvailable || configState.flavor == "codex" || voiceState != DictationState.Idle) voiceState else null,
                         voicePreview = voice?.partial.orEmpty(),
-                        voiceLevel = { voice?.level },
+                        voiceLevel = {
+                            if (dictationState is DictationState.Recording) dictation?.recordingLevel()
+                            else voice?.level
+                        },
                         canCancelVoice = canCancelVoice,
                         onDictationToggle = onDictationToggle,
                         onDictationCancel = cancelVoice,

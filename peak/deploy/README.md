@@ -77,3 +77,7 @@ sudo python3 peak/voice/connect.py check --sample /path/to/synthetic.m4a
 安卓录音结束后上传 M4A。Hub 使用 OpenAI 兼容接口请求本机 SenseVoice Small INT8，sherpa-onnx 在 CPU 上执行，PyAV 解码并重采样为 16 kHz 单声道。单次上限 5 分钟，Hub 文件上限 25 MB。识别服务在内存中处理，结果回填草稿。当前为整段转写，声波显示由安卓 VoicePanel.kt 控制。
 
 模型来源见 [固定版本](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) 和 [SenseVoice](https://github.com/QwenAudio/SenseVoice)。外部分发前核对模型许可。
+
+### 单独检查 Nginx 模板
+
+用普通用户在 Ubuntu 执行 `bash peak/deploy/check-nginx.sh`。脚本隔离前缀、PID、日志与五个临时目录。不要在生产机上用 root 对临时配置执行 `nginx -t -c`。即使没有 reload，Nginx 也可能按临时配置的默认用户重设线上请求体目录属主，导致较大的附件和语音请求返回 500。正式站点仅检查实际生效的完整配置，并确认工作进程用户可写 client_body_temp_path。上线验收需包含超过内存缓冲区的合成录音或测试附件。

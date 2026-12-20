@@ -20,6 +20,12 @@ class MediaRecorderDictation(private val context: Context) : DictationRecorder {
     private var recorder: MediaRecorder? = null
     private var output: File? = null
 
+    override fun level(): Float? = try {
+        recorder?.maxAmplitude?.let(::normalizedMicPeak)
+    } catch (_: IllegalStateException) {
+        null
+    }
+
     override fun start() {
         check(recorder == null) { "recording already in progress" }
         val file = File.createTempFile("dictation-", ".m4a", context.cacheDir)
@@ -79,4 +85,10 @@ class MediaRecorderDictation(private val context: Context) : DictationRecorder {
         output?.delete()
         output = null
     }
+}
+
+// Suppress low ambient noise and compress the microphone's dynamic range.
+internal fun normalizedMicPeak(peak: Int): Float {
+    if (peak <= 320) return 0f
+    return (kotlin.math.log10(peak / 320f) / 1.85f).coerceAtMost(1f)
 }

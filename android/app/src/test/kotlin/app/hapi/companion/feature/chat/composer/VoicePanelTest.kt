@@ -39,4 +39,27 @@ class VoicePanelTest {
         compose.onNodeWithText("草稿").assertIsDisplayed()
         assertEquals(0, sends)
     }
+
+    @Test fun quietMicHasNoSyntheticAmplitude() {
+        assertEquals(0f, normalizedMicPeak(0))
+        assertEquals(0f, normalizedMicPeak(320))
+        check(normalizedMicPeak(1200) < normalizedMicPeak(4800))
+        assertEquals(1f, normalizedMicPeak(32767))
+    }
+
+    @Test fun nightPanelSamplesOnlyDuringRecording() {
+        val stage = mutableStateOf<DictationState>(DictationState.Recording(System.currentTimeMillis()))
+        var samples = 0
+        compose.setContent {
+            HapiTheme(darkTheme = true, dynamicColor = false) {
+                VoicePanel(stage.value, "", { samples++; .5f }, {}, {})
+            }
+        }
+        compose.mainClock.advanceTimeBy(200)
+        compose.runOnIdle { check(samples > 1); stage.value = DictationState.Transcribing }
+        compose.onNodeWithText("正在转文字").assertIsDisplayed()
+        val stopped = compose.runOnIdle { samples }
+        compose.mainClock.advanceTimeBy(300)
+        compose.runOnIdle { assertEquals(stopped, samples) }
+    }
 }
