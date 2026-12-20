@@ -3663,17 +3663,21 @@ class ChatViewModelInteractionTest {
         )
     }
 
-    @Test fun confirmedVoiceUsesNormalSendAndReadyAttachments() = runTest {
+    @Test fun voiceOnlySendsEditedTextAfterManualSend() = runTest {
         val h = InteractionHarness(this)
         h.viewModel.start()
         h.viewModel.setComposerText("existing")
         h.viewModel.attachments.add(preparedShot())
         h.awaitAttachmentsReady()
-        h.viewModel.sendDictatedText("  ")
+        h.viewModel.appendDictatedText("  ")
         assertTrue(h.api.sendCalls.value.isEmpty())
-        h.viewModel.sendDictatedText(" voice ")
+        h.viewModel.appendDictatedText(" voice ", "take")
+        h.viewModel.composer.first { it.text == "existing voice" }
+        assertTrue(h.api.sendCalls.value.isEmpty())
+        h.viewModel.setComposerText("existing corrected")
+        h.viewModel.sendMessage()
         val request = h.api.sendCalls.first { it.isNotEmpty() }.single().second
-        assertEquals("existing voice", request.text)
+        assertEquals("existing corrected", request.text)
         assertEquals("queue", request.deliveryMode)
         assertEquals("shot.jpg", request.attachments!!.single().filename)
     }
@@ -3684,7 +3688,7 @@ class ChatViewModelInteractionTest {
         h.viewModel.start()
         h.viewModel.attachments.add(preparedShot())
         h.api.uploadCalls.first { it.isNotEmpty() }
-        h.viewModel.sendDictatedText("hold")
+        h.viewModel.appendDictatedText("hold")
         h.viewModel.composer.first { it.text == "hold" }
         h.api.uploadGate!!.complete(Unit)
         h.awaitAttachmentsReady()

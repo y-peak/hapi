@@ -12,7 +12,6 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
 
 private const val RATE = 16000
@@ -30,7 +29,6 @@ internal fun pcmWave(pcm: ByteArray): ByteArray {
 internal class PeakRecorder(private val api: HapiApi, private val scope: CoroutineScope) : DictationRecorder {
     override val filename = "speech.wav"
     override val mimeType = "audio/wav"
-    val preview = MutableStateFlow("")
     private val peak = AtomicInteger()
     private var take: Take? = null
 
@@ -63,7 +61,6 @@ internal class PeakRecorder(private val api: HapiApi, private val scope: Corouti
             mic.release()
             throw e
         }
-        preview.value = ""
         peak.set(0)
         val t = Take()
         take = t
@@ -113,10 +110,8 @@ internal class PeakRecorder(private val api: HapiApi, private val scope: Corouti
                         .put("audio", java.util.Base64.getEncoder().encodeToString(chunk)).put("final", last)
                     val result = JSONObject(api.peakVoice(req.toString()))
                     check(result.getBoolean("ok"))
-                    val text = result.getString("text")
                     ensureActive()
-                    if (last) return@async text
-                    preview.value = text
+                    if (last) return@async result.getString("text")
                     offset += size
                 }
                 null
@@ -145,7 +140,6 @@ internal class PeakRecorder(private val api: HapiApi, private val scope: Corouti
             t.upload.await()?.let { it to t.id }
         } finally {
             if (take === t) take = null
-            preview.value = ""
         }
     }
 
@@ -154,7 +148,6 @@ internal class PeakRecorder(private val api: HapiApi, private val scope: Corouti
         take = null
         t.running = false
         t.upload.cancel()
-        preview.value = ""
         scope.launch(Dispatchers.IO) {
             runCatching { api.peakVoice(JSONObject().put("op", "cancel").put("id", t.id).toString()) }
         }

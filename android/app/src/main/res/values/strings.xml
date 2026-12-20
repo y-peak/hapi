@@ -453,7 +453,7 @@
     <string name="voice_archiving">Marked for Mac archive</string>
     <string name="voice_expired">Recording expired</string>
     <string name="voice_rate_failed">Could not submit. Retry.</string>
-    <string name="voice_listening">Listening · Tap ✓ to send</string>
+    <string name="voice_listening">Listening · Tap ✓ to fill</string>
     <string name="voice_starting">Starting microphone</string>
     <string name="voice_transcribing">Transcribing</string>
     <string name="chat_recording">● Recording…  %1$s</string>
@@ -461,7 +461,7 @@
     <string name="chat_park_draft">Park draft to scratchlist</string>
     <string name="chat_composer_add_attachment">Add attachment</string>
     <string name="chat_composer_mic">Start dictation</string>
-    <string name="chat_composer_stop_recording">Finish recording and send</string>
+    <string name="chat_composer_stop_recording">Finish recording and insert text</string>
     <string name="chat_composer_send">Send</string>
     <string name="chat_composer_send_to_scratchlist">Send to scratchlist</string>
     <string name="chat_composer_scratchlist_toggle">Scratchlist — park notes &amp; drafts</string>

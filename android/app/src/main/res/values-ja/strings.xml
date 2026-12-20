@@ -454,7 +454,7 @@
     <string name="chat_park_draft">下書きをスクラッチリストに退避</string>
     <string name="chat_composer_add_attachment">添付ファイルを追加</string>
     <string name="chat_composer_mic">音声入力を開始</string>
-    <string name="chat_composer_stop_recording">録音を終了して送信</string>
+    <string name="chat_composer_stop_recording">録音を終了して入力</string>
     <string name="chat_composer_send">送信</string>
     <string name="chat_composer_send_to_scratchlist">スクラッチリストに送る</string>
     <string name="chat_composer_scratchlist_toggle">スクラッチリスト — メモと下書きを置いておく</string>

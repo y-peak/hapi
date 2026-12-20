@@ -160,7 +160,6 @@ fun ChatComposer(
     dictation: DictationState? = null,
     onDictationToggle: () -> Unit = {},
     onDictationCancel: () -> Unit = {},
-    voicePreview: String = "",
     voiceForAnswer: Boolean = false,
     voiceLevel: () -> Float? = { null },
     canCancelVoice: Boolean = dictation is DictationState.Recording,
@@ -412,7 +411,7 @@ fun ChatComposer(
                         )
                     }
                     if (voiceOpen) {
-                        VoicePanel(dictation, voicePreview, voiceLevel,
+                        VoicePanel(dictation, voiceLevel,
                             onDictationCancel.takeIf { canCancelVoice }, onDictationToggle, voiceForAnswer)
                         return@composerBody
                     }

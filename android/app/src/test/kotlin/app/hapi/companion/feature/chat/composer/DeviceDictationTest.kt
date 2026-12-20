@@ -32,7 +32,6 @@ class DeviceDictationTest {
     @Test fun onlyFinalTextIsAppendedOnce() {
         val take = begin()
         take.onPartialResults(result("first"))
-        assertEquals("first", take.partial)
         assertEquals(listOf("draft"), draft)
         take.finish()
         assertEquals(DictationState.Transcribing, take.state)
@@ -54,18 +53,16 @@ class DeviceDictationTest {
         assertTrue(errors.isEmpty())
     }
 
-    @Test fun onlyExplicitFinishSubmitsOnce() {
-        val sent = mutableListOf<String>()
+    @Test fun explicitAndAutomaticFinishOnlyAppend() {
         val auto = begin()
         auto.onEndOfSpeech()
         auto.onResults(result("pause"))
         val confirmed = begin()
-        confirmed.finish { sent.add(it) }
+        confirmed.finish()
         confirmed.onEndOfSpeech()
         confirmed.onResults(result("done"))
         confirmed.onResults(result("duplicate"))
-        assertEquals(listOf("draft", "pause"), draft)
-        assertEquals(listOf("done"), sent)
+        assertEquals(listOf("draft", "pause", "done"), draft)
     }
 
     @Test fun silenceDoesNotReplaceTheDraft() {

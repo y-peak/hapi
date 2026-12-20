@@ -221,16 +221,14 @@ internal fun ChatScreen(
     val questionVoice = remember(viewModel) { QuestionVoice() }
     var voiceTarget by rememberSaveable(viewModel.sessionId) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    fun receiveVoice(text: String, confirmed: Boolean, takeId: String? = null) {
+    fun receiveVoice(text: String, takeId: String? = null) {
         val target = voiceTarget
         if (target != null) {
             if (!questionVoice.insert(target, text)) {
                 scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.question_voice_closed)) }
             }
-        } else if (confirmed) viewModel.sendDictatedText(text, takeId)
-        else viewModel.appendDictatedText(text)
+        } else viewModel.appendDictatedText(text, takeId)
     }
-    val streamPreview = dictation?.preview?.collectAsState()?.value.orEmpty()
     val dictationState = dictation?.state?.collectAsState()?.value ?: DictationState.Idle
     val dictationAvailable = dictation?.isAvailable?.collectAsState()?.value ?: false
     LaunchedEffect(dictation) {
@@ -239,7 +237,7 @@ internal fun ChatScreen(
     LaunchedEffect(dictation, context) {
         dictation?.events?.collect { event ->
             when (event) {
-                is DictationEvent.Transcribed -> receiveVoice(event.text, event.confirmed, event.takeId)
+                is DictationEvent.Transcribed -> receiveVoice(event.text, event.takeId)
                 DictationEvent.NoProvider -> snackbarHostState.showSnackbar(
                     context.getString(R.string.chat_notice_no_transcription),
                 )
@@ -274,7 +272,7 @@ internal fun ChatScreen(
         if (dictationAvailable) {
             if (dictationState == DictationState.Idle) dictation?.toggle()
         } else {
-            val next = DeviceDictation({ receiveVoice(it, false) }) { message ->
+            val next = DeviceDictation({ receiveVoice(it) }) { message ->
                 scope.launch { snackbarHostState.showSnackbar(context.getString(message)) }
             }
             take = next
@@ -291,13 +289,13 @@ internal fun ChatScreen(
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { receiveVoice(it, false) }
+                ?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { receiveVoice(it) }
         }
     }
     val onDictationToggle: (String?) -> Unit = toggle@{ target ->
         if (voiceState != DictationState.Idle) {
             if (voiceState is DictationState.Recording) {
-                if (voice?.state is DictationState.Recording) voice.finish { receiveVoice(it, true) }
+                if (voice?.state is DictationState.Recording) voice.finish()
                 else if (dictation?.state?.value is DictationState.Recording) dictation.confirm()
             }
             return@toggle
@@ -614,7 +612,6 @@ internal fun ChatScreen(
                         onScheduleSelected = viewModel::setPendingSchedule,
                         onClearSchedule = { viewModel.setPendingSchedule(null) },
                         dictation = if (dictationAvailable || configState.flavor == "codex" || voiceState != DictationState.Idle) voiceState else null,
-                        voicePreview = if (dictationState != DictationState.Idle) streamPreview else voice?.partial.orEmpty(),
                         voiceLevel = {
                             if (dictationState is DictationState.Recording) dictation?.recordingLevel()
                             else voice?.level

@@ -800,7 +800,10 @@ class ChatViewModel(
 
     private val composerDraft = MutableStateFlow(ComposerDraft())
 
+    private var draftTakes = emptyList<String>()
+
     private fun updateComposerDraft(next: ComposerDraft) {
+        if (next.text.isBlank()) draftTakes = emptyList()
         composerDraft.update { previous ->
             // Preserve close/reopen transitions even when collectors only see the latest draft.
             val entered = previous.skillToken == null && next.skillToken != null
@@ -1904,16 +1907,11 @@ class ChatViewModel(
         }
     }
 
-    /** Only a deliberate checkmark may submit the draft and its ready attachments. */
-    fun sendDictatedText(transcript: String, takeId: String? = null) {
-        if (transcript.isBlank()) return
-        appendDictatedText(transcript)
-        sendMessage(takeId = takeId)
-    }
-
-    /** Dictation transcript arrived: append with a space separator (web `appendTranscript`). */
-    fun appendDictatedText(transcript: String) {
+    /** Finishing a recording only edits the draft. Send remains a separate user action. */
+    fun appendDictatedText(transcript: String, takeId: String? = null) {
+        if (transcript.isBlank() || importingShare.value) return
         setComposerText(appendTranscript(composerDraft.value.text, transcript))
+        if (takeId != null) draftTakes = draftTakes + takeId
     }
 
     /**
@@ -2288,7 +2286,7 @@ class ChatViewModel(
      * send intent to 'default' while a schedule is pending. The pick is
      * cleared with the draft once the send consumes it.
      */
-    fun sendMessage(steer: Boolean? = null, takeId: String? = null) {
+    fun sendMessage(steer: Boolean? = null) {
         if (sendInFlight.value || importingShare.value) return
         if (attachments.hasUnsettled()) {
             _events.tryEmit(ChatEvent.Notice(ChatNotice.AttachmentsUploading))
@@ -2328,6 +2326,7 @@ class ChatViewModel(
             steer == null && mutableFollowUpDefaultAdvertised.value -> "default"
             else -> "queue"
         }
+        val takes = draftTakes
         replaceComposerTextRaw("")
         // 分歧 (same intent as the web, Android-native restore): the web
         // clears the pick in SessionChat only after the send is accepted and
@@ -2358,7 +2357,7 @@ class ChatViewModel(
                     return@launch
                 }
                 val messageId = localIdGenerator()
-                if (takeId != null) voiceSamples?.offer(messageId, takeId)
+                takes.forEach { voiceSamples?.offer(messageId, it) }
                 performSend(
                     text = text,
                     localId = messageId,

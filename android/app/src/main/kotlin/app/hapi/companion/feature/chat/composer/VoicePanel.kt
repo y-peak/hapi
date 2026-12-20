@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
@@ -24,7 +23,6 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun VoicePanel(
     state: DictationState,
-    preview: String,
     level: () -> Float?,
     onCancel: (() -> Unit)?,
     onFinish: () -> Unit,
@@ -47,10 +45,6 @@ internal fun VoicePanel(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        if (preview.isNotBlank()) {
-            Text(preview, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                maxLines = 2, overflow = TextOverflow.Ellipsis, color = colors.onSurface, fontSize = 16.sp)
-        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onCancel != null) {
                 FilledIconButton(onClick = onCancel, colors = IconButtonDefaults.filledIconButtonColors(

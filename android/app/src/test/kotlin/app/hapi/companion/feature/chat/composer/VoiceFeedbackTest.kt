@@ -36,10 +36,33 @@ class VoiceFeedbackTest {
         compose.waitForIdle()
         assertEquals("incorrect", calls.single().getString("op"))
         assertEquals("second", calls.single().getString("id"))
-        assertEquals(mapOf("one" to "first"), samples.pending.value)
+        assertEquals(mapOf("one" to listOf("first")), samples.pending.value)
         samples.rate("one", "first", true)
         assertEquals("accurate", calls.last().getString("op"))
         assertTrue(samples.pending.value.isEmpty())
+    }
+
+    @Test fun multipleTakesInOneEditedMessageAreRatedIndependently() = runTest {
+        val samples = VoiceSamples(backgroundScope) { """{"ok":true}""" }
+        samples.offer("draft", "first")
+        samples.offer("draft", "second")
+        assertEquals(listOf("first", "second"), samples.pending.value["draft"])
+        samples.rate("draft", "second", false)
+        assertEquals(listOf("first"), samples.pending.value["draft"])
+    }
+
+    @Test fun lightPillsStayTappableAndShowConfirmation() = runTest {
+        val samples = VoiceSamples(backgroundScope) { """{"ok":true}""" }
+        samples.offer("one", "first")
+        compose.setContent {
+            HapiTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalVoiceSamples provides samples) { VoiceRating("one") }
+            }
+        }
+        compose.onNodeWithText("不准确").assertIsDisplayed().assertHasClickAction()
+        compose.onNodeWithText("准确").assertIsDisplayed().performClick()
+        compose.onNodeWithText("临时录音已清除").assertIsDisplayed()
+        compose.onNodeWithText("不准确").assertDoesNotExist()
     }
 
     @Test fun waveFallbackPreservesMono16k() {

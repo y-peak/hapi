@@ -19,8 +19,6 @@ internal class DeviceDictation(
     private var engine: SpeechRecognizer? = null
     var state by mutableStateOf<DictationState>(DictationState.Idle)
         private set
-    var partial by mutableStateOf("")
-        private set
     var level by mutableStateOf<Float?>(null)
         private set
 
@@ -32,18 +30,16 @@ internal class DeviceDictation(
             recognizer.setRecognitionListener(this)
             recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false))
         } catch (_: RuntimeException) {
             cancel()
             reportError(R.string.chat_dictation_start_failed)
         }
     }
 
-    private var confirmedAction: ((String) -> Unit)? = null
 
-    fun finish(onConfirmed: (String) -> Unit = onText) {
+    fun finish() {
         if (state !is DictationState.Recording) return
-        confirmedAction = onConfirmed
         state = DictationState.Transcribing
         try {
             engine?.stopListening()
@@ -55,9 +51,7 @@ internal class DeviceDictation(
     fun cancel() {
         val old = engine
         engine = null
-        confirmedAction = null
         state = DictationState.Idle
-        partial = ""
         level = null
         if (old != null) {
             runCatching { old.cancel() }
@@ -81,16 +75,13 @@ internal class DeviceDictation(
     private fun text(results: Bundle?) = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
         ?.firstOrNull()?.trim().orEmpty()
 
-    override fun onPartialResults(partialResults: Bundle?) {
-        if (engine != null) partial = text(partialResults)
-    }
+    override fun onPartialResults(partialResults: Bundle?) = Unit
 
     override fun onResults(results: Bundle?) {
         if (engine == null) return
         val final = text(results)
-        val action = confirmedAction ?: onText
         cancel()
-        if (final.isNotBlank()) action(final) else reportError(R.string.chat_dictation_no_audio)
+        if (final.isNotBlank()) onText(final) else reportError(R.string.chat_dictation_no_audio)
     }
 
     override fun onError(error: Int) {

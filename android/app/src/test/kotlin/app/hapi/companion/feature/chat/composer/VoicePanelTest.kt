@@ -26,14 +26,14 @@ class VoicePanelTest {
                 ChatComposer(
                     state = ComposerUiState(text = "草稿", isSending = false, canSteer = false),
                     onTextChange = { _, _, _ -> }, onSend = { sends++ }, onSendSteer = { sends++ }, onAbort = {},
-                    dictation = stage.value, voicePreview = "试一下", canCancelVoice = true,
+                    dictation = stage.value, canCancelVoice = true,
                     onDictationToggle = { stage.value = DictationState.Transcribing },
                     onDictationCancel = { stage.value = DictationState.Idle },
                 )
             }
         }
-        compose.onNodeWithText("试一下").assertIsDisplayed()
-        compose.onNodeWithContentDescription("结束录音并发送").performClick()
+        compose.onNodeWithText("正在听 · 点 ✓ 填入").assertIsDisplayed()
+        compose.onNodeWithContentDescription("结束录音并填入输入框").performClick()
         compose.onNodeWithText("正在转文字").assertIsDisplayed()
         compose.onNodeWithContentDescription("取消").performClick()
         compose.onNodeWithText("草稿").assertIsDisplayed()
@@ -52,7 +52,7 @@ class VoicePanelTest {
         var samples = 0
         compose.setContent {
             HapiTheme(darkTheme = true, dynamicColor = false) {
-                VoicePanel(stage.value, "", { samples++; .5f }, {}, {})
+                VoicePanel(stage.value, { samples++; .5f }, {}, {})
             }
         }
         compose.mainClock.advanceTimeBy(200)

@@ -100,7 +100,7 @@ sealed interface DictationState {
 /** One-shot dictation outcomes for the screen. */
 sealed interface DictationEvent {
     /** Final transcript — append to the composer via [appendTranscript]. */
-    data class Transcribed(val text: String, val confirmed: Boolean = false, val takeId: String? = null) : DictationEvent
+    data class Transcribed(val text: String, val takeId: String? = null) : DictationEvent
 
     /** The hub has no transcription provider configured. */
     data object NoProvider : DictationEvent
@@ -160,7 +160,6 @@ class DictationController(
     private val languageCode: () -> String? = { null },
 ) {
     private val stream = (api as? HapiDictationApi)?.let { PeakRecorder(it.api, scope) }
-    val preview: StateFlow<String> = stream?.preview ?: MutableStateFlow("")
     private var activeRecorder: DictationRecorder = recorder
     private val _state = MutableStateFlow<DictationState>(DictationState.Idle)
     val state: StateFlow<DictationState> = _state.asStateFlow()
@@ -225,7 +224,7 @@ class DictationController(
     }
 
     fun confirm() {
-        if (_state.value is DictationState.Recording) stopAndTranscribe(confirmed = true)
+        if (_state.value is DictationState.Recording) stopAndTranscribe()
     }
 
     /** Discard a recording or stop waiting for its transcript. */
@@ -293,7 +292,7 @@ class DictationController(
         return chosen?.id
     }
 
-    private fun stopAndTranscribe(confirmed: Boolean = false) {
+    private fun stopAndTranscribe() {
         val provider = cachedProviderId ?: return // unreachable: set before Recording
         _state.value = DictationState.Transcribing
         job = scope.launch {
@@ -324,7 +323,7 @@ class DictationController(
                 if (text.isBlank()) {
                     _events.tryEmit(DictationEvent.Error(DictationErrorKind.NoAudio))
                 } else {
-                    _events.tryEmit(DictationEvent.Transcribed(text, confirmed, live?.second))
+                    _events.tryEmit(DictationEvent.Transcribed(text, live?.second))
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation

@@ -328,7 +328,7 @@ class DictationControllerTest {
         h.controller.state.first { it is DictationState.Idle }
         yield()
         assertEquals(1, h.api.transcribeCalls.size)
-        assertEquals(DictationEvent.Transcribed("hello world", confirmed = true), h.events.single())
+        assertEquals(DictationEvent.Transcribed("hello world"), h.events.single())
     }
 
     @Test fun cancelledTranscriptionCannotSubmit() = runTest {
