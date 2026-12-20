@@ -2,8 +2,12 @@
 set -eu
 cd "$(dirname "$0")"
 app="${1:-$HOME/Applications/Peak Desktop.app}"
-mkdir -p "$app/Contents/MacOS"
-swiftc -swift-version 5 -target arm64-apple-macos14.0 -O PeakDesktop.swift Peer.swift Media.swift Labels.swift Panel.swift -o "$app/Contents/MacOS/PeakDesktop"
+rtc=$(bash webrtc.sh)
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
+ditto "$rtc/WebRTC.framework" "$app/Contents/Frameworks/WebRTC.framework"
+codesign --force --sign - "$app/Contents/Frameworks/WebRTC.framework"
+cp "$rtc/../LICENSE" "$app/Contents/Resources/WebRTC-LICENSE.txt"
+swiftc -swift-version 5 -target arm64-apple-macos14.0 -O -F "$rtc" -Xlinker -rpath -Xlinker @executable_path/../Frameworks PeakDesktop.swift Peer.swift Media.swift ScreenVideo.swift RelayEncoder.swift Panel.swift -o "$app/Contents/MacOS/PeakDesktop"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -11,14 +15,12 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>PeakDesktop</string>
 <key>CFBundleName</key><string>Peak Desktop</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>4</string>
-<key>CFBundleShortVersionString</key><string>1.3</string>
+<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>1.4</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSLocalNetworkUsageDescription</key><string>在局域网内向已配对的手机直接传输共享画面。</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-mkdir -p "$app/Contents/Resources"
-cp ../../android/app/src/main/assets/peak-peer.html "$app/Contents/Resources/"
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"

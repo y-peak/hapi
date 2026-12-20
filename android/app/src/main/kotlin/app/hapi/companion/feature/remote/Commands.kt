@@ -7,12 +7,6 @@ internal data class Control(val kind: String, val label: String, val text: Strin
 internal fun parseControl(raw: String): Control? {
     val input = raw.trim()
     if (input.any { it.isISOControl() }) return null
-    val query = Regex("^(?:请)?(?:帮我找一下|帮我找|找一下|查找)(.+)$").matchEntire(input)
-        ?.groupValues?.get(1)?.trim()?.trimEnd('。')
-    if (!query.isNullOrBlank() && query.length <= 120) return Control("suggest", "查找控件", query)
-    val label = Regex("^(?:请|帮我)?(?:点击|点一下|点按|按一下)\\s*(.+)$").matchEntire(input)
-        ?.groupValues?.get(1)?.trim(' ', '「', '」', '“', '”', '。')
-    if (!label.isNullOrBlank() && label.length <= 80) return Control("pressLabel", "点击「$label」", label)
     if (input.startsWith("输入")) {
         val content = input.drop(2).trimStart(' ', '，', ',', '：', ':')
         return if (content.length in 1..2000) Control("type", "输入文字", content) else null

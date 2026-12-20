@@ -105,7 +105,9 @@ class RemotePageTest {
             if (obj.optString("op") == "read") {
                 val direct = obj.optBoolean("direct")
                 reads.add(direct)
+                response.put("control",true)
                 if (!direct) response.put("image",encoded).put("frame","relay")
+                else response.put("reference","peer").put("offerKey", obj.getString("offerKey"))
             }
             Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("ok")
                 .body(response.toString().toResponseBody()).build()
@@ -117,18 +119,69 @@ class RemotePageTest {
             LaunchedEffect(Unit) { link.resume() }
         }
         compose.waitUntil(5000) { link.frame?.id == "relay" }
-        compose.runOnIdle { link.directImage("{}") }
+        compose.runOnIdle { link.directVideo("{}") }
         compose.waitUntil(3000) { reads.size >= 2 }
         assertFalse(reads.contains(true))
         compose.runOnIdle {
-            link.directImage(JSONObject().put("frame","peer").put("image",encoded).toString())
+            link.directVideo(JSONObject().put("width",640).put("height",360).put("route","p2p").toString())
+            assertNull(link.frame?.image)
+            assertFalse(link.control)
         }
-        compose.waitUntil(5000) { reads.contains(true) }
+        compose.waitUntil(5000) { reads.contains(true) && link.frame?.id == "peer" && link.control }
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(1600))
         compose.waitUntil(5000) { reads.last() == false && link.frame?.id == "relay" }
         compose.runOnIdle { link.disconnect() }
         assertNull(link.frame)
         assertFalse(link.direct)
+    }
+
+    @Test fun relayRequiresRenderedFrameAndCurrentView() {
+        val id = "f".repeat(32)
+        val mock = HapiApi(origin, OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val buf = okio.Buffer()
+            request.body?.writeTo(buf)
+            val obj = JSONObject(buf.readUtf8())
+            val response = JSONObject().put("ok",true).put("online",true).put("share","demo")
+            if (obj.optString("op") == "read" && obj.optBoolean("avc") && obj.optString("window").isEmpty()) {
+                response.put("control",true).put("relayKey",obj.optString("offerKey"))
+                if (obj.optString("afterVideo").isEmpty()) {
+                    response.put("video",org.json.JSONArray().put(JSONObject().put("id",id)))
+                }
+            } else if (obj.optString("op") == "read") response.put("window",obj.optString("window"))
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("ok")
+                .body(response.toString().toResponseBody()).build()
+        }.build())
+        lateinit var link: RemoteLink
+        val received = CopyOnWriteArrayList<String>()
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            link = remember { RemoteLink(mock, scope, RecentShare()) }
+            LaunchedEffect(Unit) { link.resume() }
+        }
+        compose.waitUntil(5000) { link.connected }
+        val previous = link.offerKey
+        compose.runOnIdle {
+            link.renderVideo = { received.add(it) }
+            link.allowRelay(true)
+        }
+        compose.waitUntil(3000) { received.isNotEmpty() }
+        val frame = JSONObject().put("width",640).put("height",360)
+        compose.runOnIdle {
+            link.relayedVideo(frame.put("id","unknown").toString())
+            assertNull(link.frame)
+            assertFalse(link.control)
+            link.relayedVideo(frame.put("id",id).toString())
+        }
+        compose.waitUntil(3000) { link.control && link.frame?.id == id }
+        compose.runOnIdle { link.chooseWindow("22") }
+        compose.waitUntil(3000) { previous != link.offerKey }
+        compose.runOnIdle {
+            link.relayedVideo(frame.toString())
+            assertNull(link.frame)
+            assertFalse(link.control)
+            link.disconnect()
+        }
     }
 
     @Test fun screenAndExplicitTap() {
@@ -172,6 +225,13 @@ class RemotePageTest {
         assertEquals("sample-frame",commands.single().getString("frame"))
         assertEquals(.5,commands.single().getDouble("x"),.01)
         compose.waitUntil(5000) { compose.onAllNodesWithText("已向 Mac 发出操作").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("触摸板").performClick()
+        compose.onNodeWithText("键盘").performClick()
+        compose.onNodeWithText("右键").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/remote-tools.png")
+        compose.onNodeWithText("退格").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("全屏").performClick()
+        compose.onNodeWithText("退出全屏").performClick()
         compose.onNodeWithText("断开").performClick()
         screen.assertDoesNotExist()
     }

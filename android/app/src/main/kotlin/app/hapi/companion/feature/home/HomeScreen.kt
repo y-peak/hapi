@@ -93,7 +93,7 @@ fun HomeScreen(
             runnerSkewChrome?.let { RunnerSkewBanner(it) }
             if (remote && peakApi != null) {
                 androidx.compose.runtime.key(peakApi) {
-                    RemotePage(peakApi, remoteDrafts, if (!state.isOffline) state.rows else emptyList())
+                    RemotePage(peakApi, remoteDrafts, if (!state.isOffline) state.rows else emptyList(), onOpenSession)
                 }
             } else pages.SaveableStateProvider(activeHubUrl) {
                 SessionListScreen(

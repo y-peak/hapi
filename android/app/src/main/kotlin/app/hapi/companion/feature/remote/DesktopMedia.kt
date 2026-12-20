@@ -1,6 +1,10 @@
 package app.hapi.companion.feature.remote
 
 import android.Manifest
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.shape.RoundedCornerShape
+import app.hapi.companion.R
 import android.annotation.SuppressLint
 import android.content.ContentValues
 import android.content.Context
@@ -171,24 +175,34 @@ internal fun MediaTools(link: RemoteLink, idle: Boolean) {
     }
     if (!link.connected) return
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Box {
-                AssistChip(onClick = { picker = true }, label = { Text("窗口 ▾") })
-                DropdownMenu(picker, { picker = false }) {
-                    DropdownMenuItem(text = { Text("主屏幕") }, onClick = { link.chooseWindow(""); picker = false })
-                    link.windows.forEach { (id, title) ->
-                        DropdownMenuItem(text = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            onClick = { link.chooseWindow(id); picker = false })
+        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Row(Modifier.fillMaxWidth().padding(4.dp)) {
+                Box(Modifier.weight(1f)) {
+                    MediaButton("窗口", R.drawable.ic_remote_desktop, true, link.window.isNotEmpty()) { picker = true }
+                    DropdownMenu(picker, { picker = false }) {
+                        DropdownMenuItem(text = { Text("主屏幕") }, onClick = { link.chooseWindow(""); picker = false })
+                        link.windows.forEach { (id, title) ->
+                            DropdownMenuItem(text = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = { link.chooseWindow(id); picker = false })
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    MediaButton("电脑声音", R.drawable.ic_remote_speaker, link.audioAccess, listen) { link.listening = !listen }
+                }
+                Box(Modifier.weight(1f)) {
+                    MediaButton("无线麦", R.drawable.ic_sym_mic, link.canMic && idle, mic) {
+                        if (mic) link.speaking = false else permission.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+                Box(Modifier.weight(1f)) {
+                    MediaButton("文件", R.drawable.ic_sym_attach_file, link.fileAccess && link.control && progress < 0) {
+                        select.launch(arrayOf("*/*"))
                     }
                 }
             }
-            FilterChip(listen, { link.listening = !listen }, { Text("电脑声音") }, enabled = link.audioAccess)
-            FilterChip(mic, {
-                if (mic) link.speaking = false else permission.launch(Manifest.permission.RECORD_AUDIO)
-            }, { Text("无线麦") }, enabled = link.canMic && idle)
-            AssistChip(onClick = { select.launch(arrayOf("*/*")) }, label = { Text("文件") },
-                enabled = link.fileAccess && link.control && progress < 0)
         }
+        Spacer(Modifier.height(6.dp))
         val hint = when {
             mic -> "正在传送麦克风声音，点击「无线麦」停止"
             link.audioAccess && link.control && !link.canMic -> "无线麦需要在 Mac 安装 BlackHole 2ch"
@@ -218,6 +232,24 @@ internal fun MediaTools(link: RemoteLink, idle: Boolean) {
                     TextButton(onClick = { transfer("已拒绝") { receive(context, link, gen, info, false, it) } }) { Text("拒绝") }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MediaButton(title: String, icon: Int, enabled: Boolean, active: Boolean = false, action: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = action, enabled = enabled, shape = RoundedCornerShape(14.dp),
+        color = if (active) colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = when {
+            !enabled -> colors.onSurface.copy(alpha = .46f)
+            active -> colors.onPrimaryContainer
+            else -> colors.onSurfaceVariant
+        }) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 7.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Icon(painterResource(icon), null, Modifier.size(22.dp))
+            Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

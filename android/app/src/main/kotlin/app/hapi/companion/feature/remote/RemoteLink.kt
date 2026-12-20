@@ -13,7 +13,10 @@ import java.util.UUID
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-internal data class Frame(val id: String, val image: ImageBitmap, val time: Long = SystemClock.elapsedRealtime())
+internal data class Frame(
+    val id: String, val image: ImageBitmap?, val time: Long = SystemClock.elapsedRealtime(),
+    val width: Int = image?.width ?: 0, val height: Int = image?.height ?: 0,
+)
 internal data class Destination(val sid: String, val title: String)
 private fun token() = UUID.randomUUID().toString().replace("-", "")
 
@@ -77,16 +80,71 @@ internal class RemoteLink(
     var direct by mutableStateOf(false)
     private var directAt = -10000L
     private var epoch = 0
-    private var decoding = false
+    var offerKey by mutableStateOf(token())
+        private set
+    var route by mutableStateOf("")
+        private set
     private var switching = false
     private var lastFrame = 0L
     private var peerCurrent = false
+    private var avc = false
+    private var afterVideo = ""
+    private var firstPacket = 0L
+    private val sentVideo = linkedMapOf<String, Long>()
+    var renderVideo: ((String) -> Unit)? = null
+
+    fun allowRelay(supported: Boolean) {
+        avc = supported
+        sentVideo.clear()
+        afterVideo = ""
+        firstPacket = 0L
+    }
+
+    fun relayedVideo(text: String) {
+        if (!connected || switching || !peerCurrent || direct || !avc || text.length > 256) return
+        val video = runCatching { JSONObject(text) }.getOrNull() ?: return
+        val width = video.optInt("width")
+        val height = video.optInt("height")
+        val id = video.optString("id")
+        val time = sentVideo.remove(id) ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (width !in 1..4096 || height !in 1..4096 || now - time > 2500) return
+        route = "hub"
+        frame = Frame(id, null, time, width, height)
+        lastFrame = now
+        firstPacket = 0L
+    }
+
+    private suspend fun renderBatch(update: JSONObject, expected: Int) {
+        val packets = update.optJSONArray("video") ?: return
+        if (!avc || direct || packets.length() !in 1..16 || update.optString("relayKey") != offerKey) return
+        val batch = withContext(Dispatchers.Default) { JSONObject.quote(packets.toString()) }
+        if (epoch != expected || direct || !avc || batch.length > 3200000) return
+        val now = SystemClock.elapsedRealtime()
+        if (firstPacket == 0L) firstPacket = now
+        for (i in 0 until packets.length()) {
+            afterVideo = packets.getJSONObject(i).getString("id")
+            sentVideo[afterVideo] = now
+            if (sentVideo.size > 32) sentVideo.remove(sentVideo.keys.first())
+        }
+        renderVideo?.invoke(batch)
+    }
+
+    private fun restartPeer() {
+        allowRelay(false)
+        offerKey = token()
+        route = ""
+        offer = null
+        answer = null
+        direct = false
+        directAt = -10000L
+        peerCurrent = false
+    }
 
     private fun endMedia() {
         generation++
         epoch++
-        offer = null
-        answer = null
+        restartPeer()
         windows = emptyList()
         window = ""
         fileAccess = false
@@ -101,27 +159,23 @@ internal class RemoteLink(
         peerCurrent = false
     }
 
-    fun directImage(text: String) {
-        if (decoding || switching || !peerCurrent) return
-        val expected = epoch
-        val target = window
-        decoding = true
-        scope.launch {
-            try {
-                val image = withContext(Dispatchers.Default) {
-                    val data = JSONObject(text)
-                    if (data.optString("window") == target) decode(data) else null
-                }
-                if (expected == epoch && image != null && connected && peerCurrent) {
-                    frame = image
-                    lastFrame = SystemClock.elapsedRealtime()
-                    directAt = lastFrame
-                    direct = true
-                }
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { /* Hub remains the fallback until a frame decodes. */ }
-            finally { decoding = false }
+    // Only the local renderer can report a displayed video frame. Input also needs
+    // a fresh reference from the authenticated Mac connection for this offer.
+    fun directVideo(text: String) {
+        if (!connected || switching || !peerCurrent || text.length > 256) return
+        val video = runCatching { JSONObject(text) }.getOrNull() ?: return
+        val width = video.optInt("width")
+        val height = video.optInt("height")
+        if (width !in 1..4096 || height !in 1..4096) return
+        route = video.optString("route")
+        val prev = frame
+        if (!direct || prev == null || prev.width != width || prev.height != height) {
+            frame = Frame("", null, 0L, width, height)
+            control = false
         }
+        lastFrame = SystemClock.elapsedRealtime()
+        directAt = lastFrame
+        direct = true
     }
 
     fun chooseWindow(id: String) {
@@ -134,7 +188,10 @@ internal class RemoteLink(
             try {
                 val reply = post(payload("view").put("window", id))
                 if (generation != previous) return@launch
-                if (reply.optBoolean("ok")) window = id else notice = "窗口已关闭，请重新选择"
+                if (reply.optBoolean("ok")) {
+                    window = id
+                    restartPeer()
+                } else notice = "窗口已关闭，请重新选择"
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { if (generation == previous) notice = "窗口切换未确认" }
             finally { if (previous == generation) switching = false }
@@ -142,7 +199,14 @@ internal class RemoteLink(
     }
 
     private fun syncMedia(update: JSONObject) {
-        answer = update.optString("answer").ifBlank { null }
+        if (update.optString("offerKey") == offerKey) {
+            update.optString("answer").takeIf { it.isNotEmpty() }?.let { answer = it }
+            val ref = update.optString("reference")
+            val previous = frame
+            if (direct && previous != null && ref.isNotBlank() && ref != previous.id) {
+                frame = previous.copy(id = ref, time = SystemClock.elapsedRealtime())
+            }
+        }
         windows = buildList {
             update.optJSONArray("windows")?.let { rows ->
                 for (i in 0 until rows.length()) {
@@ -176,8 +240,6 @@ internal class RemoteLink(
     private var session = ""
     private var client = ""
     private var completed: (() -> Unit)? = null
-    var suggestion: String? = null
-    private var pendingKind = ""
     private var pending = ""
     private var sentAt = 0L
     private var retry: Triple<String, String, String>? = null
@@ -232,6 +294,7 @@ internal class RemoteLink(
     private fun invalidateFrame() {
         epoch++
         peerCurrent = false
+        route = ""
         directAt = -10000L
         direct = false
         speaking = false
@@ -321,9 +384,16 @@ internal class RemoteLink(
                             mustJoin = false
                         }
                         val expectedEpoch = epoch
-                        direct = SystemClock.elapsedRealtime() - directAt < 1300
+                        if (direct && SystemClock.elapsedRealtime() - directAt >= 1300) {
+                            invalidateFrame()
+                            restartPeer()
+                            status = "正在恢复画面…"
+                            continue
+                        }
                         val update = post(payload("read").put("after", frame?.id.orEmpty())
-                            .put("offer", offer).put("direct", direct))
+                            .put("offer", offer).put("offerKey", offerKey)
+                            .put("window", window).put("direct", direct)
+                            .put("avc", avc && !direct).put("afterVideo", afterVideo))
                         if (expectedEpoch != epoch || switching) { delay(80); continue }
                         ensureActive()
                         if (!update.optBoolean("ok")) {
@@ -339,14 +409,19 @@ internal class RemoteLink(
                         syncMedia(update)
                         if (window != update.optString("window")) {
                             invalidateFrame()
+                            restartPeer()
                             window = update.optString("window")
                             lastFrame = SystemClock.elapsedRealtime()
                             continue
                         }
                         peerCurrent = true
+                        if (firstPacket > 0 && SystemClock.elapsedRealtime() - firstPacket > 2800) allowRelay(false)
+                        renderBatch(update, expectedEpoch)
+                        if (epoch != expectedEpoch) continue
                         if (update.has("image") && !direct) {
                             val image = withContext(Dispatchers.Default) { decode(update) }
                             if (epoch != expectedEpoch || direct) continue
+                            route = ""
                             frame = image
                             lastFrame = SystemClock.elapsedRealtime()
                         }
@@ -356,9 +431,12 @@ internal class RemoteLink(
                             break
                         }
                         if (age > 6000 && frame != null) invalidateFrame()
-                        control = frame != null && update.optBoolean("control")
+                        control = window.isEmpty() && frame?.let {
+                            it.id.isNotBlank() && SystemClock.elapsedRealtime() - it.time <= 4000
+                        } == true && update.optBoolean("control")
                         status = when {
-                            window.isNotEmpty() && age > 3000 -> "窗口不可见，请切回主屏幕"
+                            window.isNotEmpty() && age > 3000 -> "画面不可见，请切回主屏幕"
+                            window.startsWith("d") -> "扩展屏 · 仅查看"
                             window.isNotEmpty() -> "单窗口 · 仅查看"
                             age > 6000 -> "等待画面恢复…"
                             frame == null -> "等待首帧…"
@@ -367,10 +445,16 @@ internal class RemoteLink(
                         }
                         failureStart = null
                         resolveCommand(update)
-                        delay(if (busy) 140 else if (direct) 450 else 250)
+                        delay(when {
+                            !direct && avc && afterVideo.isNotEmpty() -> if (update.has("video")) 20 else 65
+                            busy -> 110
+                            direct -> 450
+                            else -> 250
+                        })
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) {
                         ensureActive()
+                        if (direct || afterVideo.isNotEmpty() || answer != null) restartPeer()
                         invalidateFrame()
                         if (e is ApiError && e.status in listOf(401, 403)) {
                             recent.forget()
@@ -416,12 +500,11 @@ internal class RemoteLink(
         if (!matched && SystemClock.elapsedRealtime() - sentAt <= 8000) return
         notice = when (if (matched) update.optString("result") else "") {
             "done" -> {
-                suggestion = if (pendingKind == "suggest") update.optString("suggestion").takeIf { it.isNotBlank() } else null
                 completed?.invoke()
-                if (suggestion != null) "已找到「$suggestion」，核对画面后确认点击" else "已向 Mac 发出操作"
+                "已向 Mac 发出操作"
             }
             "denied" -> "Mac 未允许操作，或输入框不可写"
-            "missing" -> if (pendingKind in setOf("pressLabel", "suggest")) "没有找到唯一匹配的文字，请放大查看或手动点按" else "请先打开目标应用或选中输入框"
+            "missing" -> "请先打开目标应用或选中输入框"
             "stale" -> "画面已变化，请重新确认"
             "failed" -> "Mac 操作失败"
             else -> "结果未确认，请查看画面，勿重复操作"
@@ -431,14 +514,12 @@ internal class RemoteLink(
     }
 
     fun command(command: Control, snapshot: Frame? = frame, onSuccess: (() -> Unit)? = null) {
-        if (!connected || !control || busy || snapshot == null) return
+        if (!connected || !control || busy || snapshot == null || snapshot.id.isBlank()) return
         if (SystemClock.elapsedRealtime() - snapshot.time > 4000) {
             notice = "画面已过期，请等待刷新"
             return
         }
         completed = onSuccess
-        pendingKind = command.kind
-        suggestion = null
         pending = token()
         busy = true
         sentAt = SystemClock.elapsedRealtime()

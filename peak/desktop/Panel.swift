@@ -5,44 +5,37 @@ import SwiftUI
     var body: some Scene {
         Window("Peak Remote · Mac 共享", id: "share") {
             VStack(alignment: .leading, spacing: 13) {
-                Label("共享主屏幕", systemImage: "display").font(.title2.bold())
-                Text("手机打开「远控」即可连接。主屏幕的窗口和通知会出现在手机上。").foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                Toggle("允许手机操作电脑", isOn: $desktop.control).disabled(desktop.active)
-                Toggle("尝试局域网直连（向手机提供本机局域网地址）", isOn: $desktop.lan).disabled(desktop.active)
-                if desktop.control && !desktop.active {
-                    DisclosureGroup("识别方式 · " + desktop.vision.mode.rawValue) {
-                        VStack(alignment:.leading,spacing:8) {
-                            Picker("选择方式",selection:$desktop.vision.mode) {
-                                ForEach(VisionService.Mode.allCases,id: \.self) { mode in Text(mode.rawValue).tag(mode) }
-                            }.onChange(of:desktop.vision.mode) {
-                                desktop.vision.consent = false
-                                desktop.vision.key = ""
-                            }
-                            if desktop.vision.mode == .off {
-                                Text("无需安装模型，可直接说「点击保存」或「帮我找设置」。").font(.caption)
-                            } else {
-                                if desktop.vision.usesEndpoint {
-                                    TextField("接口地址，例如 https://example.com/v1",text:$desktop.vision.address)
-                                        .onChange(of:desktop.vision.address) {
-                                            desktop.vision.key = ""
-                                            desktop.vision.consent = false
-                                        }
-                                    SecureField("接口密钥（仅本次共享）",text:$desktop.vision.key)
-                                }
-                                TextField("支持图片输入的模型 ID",text:$desktop.vision.model)
-                                    .onChange(of:desktop.vision.model) { desktop.vision.consent = false }
-                                Text("「帮我找」无法唯一匹配时，模型可建议一个按钮。仍需在手机确认点击。服务可能收费。")
-                                    .font(.caption).fixedSize(horizontal:false,vertical:true)
-                                Toggle("允许把画面、可见文字和指令发给所选服务",isOn:$desktop.vision.consent)
-                            }
-                        }.padding(.top,6)
+                HStack(spacing: 14) {
+                    Image(systemName: "display")
+                        .font(.title2.weight(.semibold)).foregroundStyle(.tint)
+                        .frame(width: 46,height: 46).background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("共享主屏幕").font(.title2.bold())
+                        Text("手机打开「远控」即可连接。共享时会显示桌面通知。")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     }
                 }
-                Toggle("允许文件收发（每个文件最多 12 MiB）", isOn: $desktop.files).disabled(desktop.active)
-                Toggle("允许传输电脑声音及无线麦", isOn: $desktop.sound).disabled(desktop.active)
-                if desktop.sound {
-                    Text("电脑声音包含其他应用。无线麦需启用手机操作并在目标应用选择 BlackHole 2ch。").font(.caption)
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("允许手机操作电脑", isOn: $desktop.control)
+                    Toggle("允许查看其他显示器（只读）", isOn: $desktop.extraScreens)
+                    Toggle("尝试局域网直连", isOn: $desktop.lan)
+                    if desktop.lan {
+                        Text("只向已连接的手机提供局域网候选地址。").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Divider()
+                    Toggle("允许收发文件（每个文件最多 12 MiB）", isOn: $desktop.files)
+                    Toggle("允许传输电脑声音及无线麦", isOn: $desktop.sound)
+                    if desktop.sound {
+                        Text("电脑声音包含其他应用。无线麦需允许操作，并在目标应用选择 BlackHole 2ch。")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                        if !AudioIO.hasVirtualMic {
+                            Label("未检测到 BlackHole 2ch。已安装时请先重启 Mac。", systemImage:"info.circle")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+                    }
                 }
+                .disabled(desktop.active)
+                .padding(16).background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 16))
                 if desktop.watching && desktop.files {
                     HStack {
                         Button("发送文件到手机") { desktop.sendFile() }
@@ -55,7 +48,7 @@ import SwiftUI
                 }
                 if !desktop.activity.isEmpty { Text(desktop.activity).font(.caption) }
                 if desktop.active {
-                    Text("可最小化此窗口，手机无需再输入连接码。").font(.callout)
+                    Text("可最小化此窗口。更改权限前请先停止共享。").font(.callout)
                     Text("最迟于 \(desktop.until.formatted(date: .omitted, time: .shortened)) 结束，锁屏或关闭此窗口会停止共享。").font(.callout)
                 }
                 HStack {

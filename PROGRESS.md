@@ -127,3 +127,10 @@
 
 - 经 [Sharkode Pilot 社区说明](https://github.com/challmy/Sharkode/blob/68bb27c810e27f6dfbd6544acd37e106c50cff9c/Experiments/Pilot/README.md) 和 [官方版本记录](https://apps.apple.com/cn/app/sharkode/id6842548275) 核对，Pilot 由用户在 Mac 配置模型，未查到官方固定视觉模型。Peak 的模型设置默认收起，仅用系统 OCR。除本机 Ollama 外新增自选 Chat Completions、Responses 接口与单独传图许可，服务只可建议已有文字，点击仍需手机确认。
 - Swift 测试覆盖禁用及未同意时不生成请求、接口协议、回复与地址校验。已在未共享时备份、安装、验签并启动 1.3。未接入真实供应商、发送真实桌面或代开共享。新版在 macOS 上可能需要重新允许录屏及辅助功能。安卓版本和 Hub 接口不变。
+
+## 2026-12-21 远控视频与操作 · 安卓 peak.47（2259）和 Peak Desktop 1.4
+
+- 参考 Sharkode Community 的个人安卓与 Mac 场景。Mac 用 ScreenCaptureKit 连续采集、WebRTC 直连与 VideoToolbox 中转。Hub 沿用已配对主账号和 HTTPS，不新增端口，限制中转帧组并按查看者和窗口隔离。安卓按实际呈现切换视频，线路标签区分直连、中转与临时预览。
+- 新增可选的其他显示器只读查看、相对触摸板、右键、双击、虚拟键盘、直接输入文字和从远控页进入已选 Codex 会话。旧文件、音频、无线麦、快捷指令、语音草稿确认及任务状态保留。未集成 Skydive，智能识屏与模型操作按决定移到 [TODO](ROADMAP.md)。
+- [部署与复测](peak/deploy/README.md) 已更新。59 项 Python、251 项安卓 App 和 52 项网络数据层测试通过。Mac 纯逻辑检查、构建签名、安卓签名和版本检查通过。合成 NV12 画面在 Mac 原生发送端与 Chrome 收端实测 video/H264，连续解码至少 30 帧，中转编解码器在播放中输出 9/9 帧。服务器隔离实例校验主账号、命名空间、20 个模拟包、并发音频文件和操作回执。用模拟数据检查明暗界面及离线教程三种宽度。
+- 没有对用户主屏幕做真实录屏或点按，真机与公网时延仍需实测。BlackHole 2ch 驱动已安装，但系统未列出音频设备，安装器要求重启。没有自动重启或修改默认输入。单窗口和其他显示器只读。任务和推送使用现有 Codex 会话，未实现独立的第三方窗口任务监控。

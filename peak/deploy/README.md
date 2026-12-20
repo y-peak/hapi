@@ -94,19 +94,19 @@ mkdir -p -m 700 "$HOME/Peak-Voice"
 
 ## Mac 主屏幕共享与安卓远控
 
-安卓 0.37.3-peak.43 起，首页的「远控」与「会话」并列。开发指令通过现有同步会话发送，可单独使用。画面和桌面操作需要另外开启 Peak Desktop。交互参考 Sharkode 的手机接管场景，使用本项目的原生实现。无需注册第三方账号。从 peak.46 和 Peak Desktop 1.2 开始支持 Mac 主屏幕及可见单窗口、WebRTC 局域网画面和 HTTPS 中转。当前主机是 Mac。
+安卓 0.37.3-peak.43 起，首页的「远控」与「会话」并列。开发指令通过现有同步会话发送，可单独使用。画面和桌面操作需要另外开启 Peak Desktop。交互参考 Sharkode 的手机接管场景，使用本项目的原生实现。无需注册第三方账号。peak.47 和 Peak Desktop 1.4 支持 Mac 主屏幕、可见窗口和用户允许的其他显示器。
 
 ### 部署
 
 1. Hub 的 peak-index 需要同一版本的 server.py、remote.py、voice_stream.py。已有部署先备份，放入 /opt/peak-hapi 后重启 peak-index，复查原会话索引。已有 /api/peak/ 反代可用。保持 HTTPS，禁用请求体与响应体日志，不要交给会缓存私有内容的代理。
-2. 在已完成 Peak 绑定的 Apple Silicon Mac 上使用 macOS 14 或以上版本和 Swift 命令行工具，运行 `bash peak/desktop/build.sh`。默认安装至 `~/Applications/Peak Desktop.app`。本地临时签名仅供自用，重新构建后 macOS 可能要求再次授权。沿用当前用户的 Hub 及 worker.key，应用不会替用户开启共享。
+2. 在已完成 Peak 绑定的 Apple Silicon Mac 上使用 macOS 14 或以上版本和 Swift 命令行工具，运行 `bash peak/desktop/build.sh`。首次构建从 [WebRTC 预编译包](https://github.com/stasel/WebRTC/releases/tag/159.0.0) 下载 macOS 框架，按 [脚本](../desktop/webrtc.sh) 中的 SHA-256 校验并缓存，构建时带入许可证。默认安装至 `~/Applications/Peak Desktop.app`。本地临时签名仅供自用，重新构建后 macOS 可能要求再次授权。沿用当前用户的 Hub 及 worker.key，应用不会替用户开启共享。
 3. 打开 Peak Desktop。仅查看需要屏幕录制权限。要操作电脑，先勾选「允许手机操作电脑」，并按系统提示授予辅助功能权限。macOS 提示退出重开时，重开后再点「开始共享」。保持窗口打开，可以切换到其他应用。从 peak.44 起，只需在手机首次配对时扫描 Hub 二维码。Mac 开始共享后，在同一主账号手机上打开「远控」会尝试连接。旧 Mac 面板的 8 位码仅供 peak.43 使用。最多共享 4 小时，锁屏、休眠、切换用户、停止共享和关闭窗口会终止共享。
-4. 主屏幕上的窗口和通知可能出现在手机上。画面经过你的 Hub，TLS 分段传输，服务端可以读取明文。请只连接可信 Hub。同一 Hub 默认命名空间主账号已登录的设备共享远控资格，同时只接入一个查看者。切后台或离开远控页会暂停接收和录音，返回会尝试恢复。手动断开后不会自动恢复，点「连接」重新查看。彻底关闭请在 Mac 点「停止共享」。
+4. 主屏幕上的窗口和通知可能出现在手机上。中转画面、声音、文件和指令走分段 HTTPS，服务器能读取中转内容。直连的视频数据在设备之间传输。请只连接可信 Hub。同一 Hub 默认命名空间主账号已登录的设备共享远控资格，同时只接入一个查看者。切后台或离开远控页会暂停接收和录音，返回会尝试恢复。手动断开后不会自动恢复，点「连接」重新查看。彻底关闭请在 Mac 点「停止共享」。
 
 ### 一次配对与断线恢复（peak.44）
 
 - 先更新 peak-index 的 server.py 和 remote.py，再发布客户端。手机请求先由本机 Hub 验证登录身份，再核对默认命名空间和 /var/lib/peak-hapi/owner-id.json 中的主账号。缺少所有者信息会拒绝访问。Mac 端仍通过独立的 worker.key 身份验证，手机不持有这项凭据。
-- Mac 本地控制共享、录屏和辅助功能许可。画面通过可信 Hub 中转。App 允许截图，包括全屏画面，截图分享前请遮住敏感内容。
+- Mac 本地控制共享、录屏和辅助功能许可。优先尝试局域网直连，也可通过可信 Hub 中转。App 允许截图，包括全屏画面，截图分享前请遮住敏感内容。
 - 安卓单次远控请求超时为 4.5 秒，短于中转端 12 秒的查看连接有效期。远控页在前台会重试同一次共享，短暂中断后最多等待约 45 秒。失去画面时清空点按权限和未确认动作，不重发电脑操作。如果 Mac 重新开启了另一轮共享，点「连接」确认。
 - 右上角「教程」加载 [离线练习](../../android/app/src/main/assets/peak-remote-guide.html)，可在浏览器独立打开。模拟数据不访问真实摄像头、麦克风或远控接口。
 
@@ -115,16 +115,18 @@ mkdir -p -m 700 "$HOME/Peak-Voice"
 - 在「发给 Codex」选择已连接会话。语音点对号转为草稿，确认后才提交，忙时排队。目标由所选会话决定，不依赖当前显示的窗口。若原副本已失效，需重新选择。会话切换不改变正在显示的 Mac 桌面。
 - 「控制 Mac」支持切换到已打开的 Codex 或浏览器、切换应用、向上或向下滚动、输入指定文字、回车、Esc、刷新和保存。先查看动作预览，再确认。文字输入需要支持辅助功能写入的焦点字段，不自动回车。任意自然语言开发任务请发给指定 Codex 会话。
 - 双指缩放，拖动查看。默认只看画面，开启「远程点按」后轻触会在 Mac 上发送一次点击。桌面回执只确认输入事件，操作效果以画面为准。超时不自动重试。切换窗口、刷新或界面延迟时先确认画面再操作。
-- 主机地址和共享码都不写入仓库。服务端仅在内存保留当前连接、短时画面和操作状态。检查 `python3.12 -B -m unittest discover -s peak`，安卓运行 `:app:testDebugUnitTest --tests '*feature.remote.*'`，Mac 运行 `swiftc -swift-version 5 -target arm64-apple-macos14.0 peak/desktop/{PeakDesktop,Check,Peer,Media,Labels}.swift -o /tmp/peak-frame-check && /tmp/peak-frame-check`。使用合成画面和测试会话，勿在日常会话回放指令。
+- 主机地址和共享码都不写入仓库。服务端仅在内存保留当前连接、短时画面和操作状态。检查 `python3.12 -B -m unittest discover -s peak`，安卓运行 `:app:testDebugUnitTest --tests '*feature.remote.*'`，Mac 运行 `rtc=$(bash peak/desktop/webrtc.sh) && swiftc -swift-version 5 -target arm64-apple-macos14.0 -F "$rtc" -Xlinker -rpath -Xlinker "$rtc" peak/desktop/{PeakDesktop,Check,Peer,Media,ScreenVideo,RelayEncoder}.swift -o /tmp/peak-frame-check && /tmp/peak-frame-check`。使用合成画面和测试会话，勿在日常会话回放指令。
 
-### peak.46 远控架构与使用
+### peak.47 远控架构与使用
 
 - **鉴权与状态**。保留 Hub 主账号、设备配对和现有会话协议。Mac 和安卓均通过原来的 HTTPS 入口交换连接信息。远控只允许一个查看者，共享关闭或查看者过期后清空窗口、连接信息、待接收文件和音频。不更改代理配置或开放新端口。先部署 peak/server.py 与 peak/remote.py，再构建 Mac 和手机。
-- **画面**。控制心跳与视频帧分别请求。Mac 的共享开关默认允许尝试局域网直连，向已授权手机提供本机局域网候选地址。两端内置同一份 [WebRTC 页面](../../android/app/src/main/assets/peak-peer.html)。收到可解码帧后暂停经 Hub 上传图像，仍向 Hub 登记可操作的帧编号。约 1.3 秒未收到直连帧后下一轮轮询请求恢复中转。采用分块 JPEG 和有界发送队列，非 H.264 视频轨道。未配置公网 STUN/TURN，蜂窝网络通常走 HTTPS。未测小米真机帧率。
-- **操作**。只有主屏幕允许输入。可切换到可见的应用窗口只读查看，窗口消失时不会自动展示整个桌面。语音支持「先切换到浏览器，然后向下滚动」，逐步核对。「点击保存」用 Apple Vision 离线检查前后画面的唯一文字和位置。不确定时不点击。「帮我找…」只填入建议，需另行确认。
-- **可选模型**。Peak Desktop 1.3 默认只用 Apple Vision 在本机识别文字。开启操作后可展开「识别方式」选择 Ollama 或支持图片输入的 Chat Completions / Responses 服务。兼容地址可填 HTTPS 基础地址（含 /v1）或完整接口路径，本机回环可用 HTTP。模型 ID 与密钥由用户提供，程序不自动读取 Codex 或 Hub 凭据，停止共享时清除密钥与传图许可。只有选择模型、明确勾选允许传图且「帮我找」未能唯一命中时，才向该服务发送画面、指令与候选文字。模型只能建议可见的唯一控件，仍须单独确认点击。使用外部服务前确认隐私和计费。未内置或下载模型。
+- **采集**。ScreenCaptureKit 连续采集 NV12 画面，最长边不超过 1600 像素，配置上限 24 fps。待发送队列只保留最新采样，静止画面降低重复编码频率。帧率取决于设备和网络。
+- **直连**。允许直连时 Mac 原生 WebRTC 和[手机的本地播放页](../../android/app/src/main/assets/peak-peer.html)协商单向 H.264 视频轨。只在手机确认已经呈现帧后暂停 Hub 视频。直连停帧约 1.3 秒后，手机在下一次读状态时重新协商。未接入第三方 STUN 或 TURN。
+- **外网**。复用同一个 HTTPS 入口。Mac 使用 VideoToolbox 生成 H.264 Annex B，最多一个中转请求在途，慢网跳过尚未编码的采样。Hub 只保留一组关键帧和增量帧，最多 16 帧、150 万个 Base64 字符、2.5 秒。WebCodecs 解码成功后显示「H.264 中转」。启动、WebView 不支持视频解码或解码器不可用时显示「Hub 预览」，此时是 JPEG。控制信令独立于 Mac 视频上传。
+- **操作**。开启「远程点按」后轻触单击，长按右键。「触摸板」用相对位移定位，支持单击、双击、右键。「键盘」有方向键、退格、Tab、回车、Esc、行首行尾、撤销与保存。竖屏输入框只送入文本，回车另按。语音操作按明确的动作分步确认。切换画面会清除旧连接及点按授权，主屏幕之外只读。可选显示器需要先在 Mac 勾选。
+- **暂缓**。智能识屏和模型驱动的操作见 [路线图](../../ROADMAP.md)。本版不启用识屏、不向模型发送画面。
 - **音频**。共享前在 Mac 单独勾选允许传音。手机「电脑声音」可播放系统音频。「无线麦」另需允许操作、手机麦克风许可和 Mac 的 [BlackHole 2ch](https://existential.audio/blackhole/) 虚拟声卡。按安装器要求重启后，在目标应用把输入选为 BlackHole 2ch，不需要改系统默认设备。音频用 16 kHz 单声道 PCM 单独传输，旧包过期即丢，离开远控页会关闭麦克风。
 - **文件**。双方确认，单个文件 1 字节至 12 MiB，单向一次一份，手机接收需 Android 10 以上。Mac 主动选择发送或接收，不提供远程任意路径读写。分块经可信 Hub 内存转发，首块起 180 秒过期，断开即清除。文件保存到各设备下载目录的 Peak Remote 文件夹，同名文件不在 Mac 上覆盖。
-- **任务**。在远控页选择已同步的 Codex 会话后沿用首页任务状态和已读逻辑。查看、文件、声音与 Codex 的任务发送分开。离开远控页不会停止 Codex 任务。
+- **任务**。在远控页选择已同步的 Codex 会话后沿用首页任务状态和已读逻辑。「查看会话」可进入已选会话处理回复或授权，使用原有 Codex 任务通知。未另行监视第三方应用窗口中的文字。离开远控页不会停止 Codex 任务。
 - **验收边界**。按 [Sharkode Community](https://github.com/challmy/Sharkode/tree/68bb27c) 的个人远控场景独立实现。未打包其源码或官方服务。与原版在传输、语音规划和文件规格上仍有差异，适用组合为安卓手机与 Mac。
-- **复测直连**。在已装 Chrome、Node、Playwright 的 Apple Silicon Mac 上运行 `bash peak/desktop/tests/check-peer.sh`。它使用临时目录交换连接信息，只在本机传送 12 份合成数据，不访问 Hub 或用户桌面。
+- **复测直连**。在已装 Chrome、Node、Playwright 的 Apple Silicon Mac 上运行 `bash peak/desktop/tests/check-peer.sh`。它使用临时目录交换连接信息，用合成 NV12 画面验证直连 video/H264 及中转编解码器连续输出，不访问 Hub 或用户桌面。

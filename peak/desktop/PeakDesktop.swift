@@ -58,7 +58,6 @@ struct Snapshot {
     let pid: pid_t
     let display: CGDirectDisplayID
     let bounds: CGRect
-    var preview: Data? = nil
 
     func valid(now: Date, front: pid_t, screen: CGDirectDisplayID, rect: CGRect) -> Bool {
         (0..<6).contains(now.timeIntervalSince(time)) && pid == front && display == screen && bounds == rect
@@ -95,10 +94,6 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
             message = "请允许辅助功能，或取消「允许操作」仅查看画面"
             return
         }
-        if control && vision.mode != .off && !vision.configured {
-            message = "请检查视觉设置，或选择仅本机文字识别"
-            return
-        }
         guard let gateway = try? Gateway() else { message = "请先完成 Peak Remote 的 Mac 配对"; return }
         self.gateway = gateway
         pin = String(Int.random(in: 10000000...99999999))
@@ -112,8 +107,6 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
     func stop() {
         guard active else { return }
         active = false
-        vision.consent = false
-        vision.key = ""
         endViewer()
         task?.cancel()
         task = nil
@@ -142,7 +135,6 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
     private var window = ""
     private var peer: PreviewPeer?
     private var direct = false
-    private var commandJob: Task<Void, Never>?
     private var ack: Object = [:]
     private var video: Task<Void, Never>?
     private var windows: [Object] = []
@@ -150,14 +142,36 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
     @Published var files = false
     @Published var sound = false
     @Published var lan = true
-    @Published var vision = VisionService()
+    @Published var extraScreens = false
+    private var offerKey: String?
+    private var relayKey: String?
+    private var relayTask: Task<Void,Never>?
+    private var lastRelay = Date.distantPast
+    private var streaming: Task<Void,Never>?
+    private var lastVideo: Snapshot?
+    private var captureGeneration = 0
+    private var live: ScreenVideo?
     @Published var incoming: Object?
     @Published var activity = ""
     @Published var watching = false
 
+    private func stopVideo() {
+        captureGeneration += 1
+        relayTask?.cancel()
+        relayTask = nil
+        relayKey = nil
+        lastRelay = .distantPast
+        streaming?.cancel()
+        streaming = nil
+        live?.stop()
+        live = nil
+        lastVideo = nil
+        direct = false
+    }
+
     private func endViewer() {
-        commandJob?.cancel()
-        commandJob = nil
+        stopVideo()
+        offerKey = nil
         ack = [:]
         video?.cancel()
         video = nil
@@ -191,7 +205,6 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
     }
 
     private func loop(_ gateway: Gateway, _ id: String) async {
-        if control { DesktopLabel.warmUp() }
         let virtualMic = sound && AudioIO.hasVirtualMic
         while active && share == id && !Task.isCancelled {
             guard Date() < until, unlocked() else { stop(); return }
@@ -201,6 +214,13 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
                 body["client"] = viewer
                 body["windows"] = windows
                 body["answer"] = peer?.answer
+                body["offerKey"] = offerKey
+                body["window"] = window
+                if direct, let frame = lastVideo, Date().timeIntervalSince(frame.time) < 1.3 {
+                    // Signaling carries a short-lived input reference, never the video bytes.
+                    body["frame"] = frame.id
+                    remember(frame)
+                }
             }
             body.merge(ack) { _, new in new }
             ack = [:]
@@ -223,40 +243,41 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
                         video = Task { await stream(gateway, id, client) }
                     }
                 }
-                if let offer = response["offer"] as? String { peer?.accept(offer) }
-                direct = response["direct"] as? Bool == true && peer?.ready == true
                 incoming = response["incoming"] as? Object
                 let target = response["window"] as? String ?? ""
                 if window != target {
-                    commandJob?.cancel()
                     ack = [:]
+                    stopVideo()
+                    peer?.close()
+                    offerKey = nil
                     window = target
                     frames.removeAll()
                 }
+                if let offer = response["offer"] as? String, let key = response["offerKey"] as? String {
+                    if key != offerKey {
+                        stopVideo()
+                        peer?.close()
+                        offerKey = key
+                    }
+                    peer?.accept(offer)
+                }
+                let requested = response["relayKey"] as? String
+                if requested != relayKey, requested != nil {
+                    stopVideo()
+                }
+                relayKey = requested
+                if (peer?.ready == true || relayKey != nil), let viewer {
+                    if streaming == nil { beginVideo(gateway, id, viewer) }
+                    direct = peer?.ready == true && response["direct"] as? Bool == true && lastVideo != nil
+                } else if streaming != nil { stopVideo() }
                 let listen = sound && response["listen"] as? Bool == true
                 let mic = sound && allow && response["mic"] as? Bool == true
                 media?.audio(listen: listen, mic: mic)
-                message = viewer == nil ? "等待手机连接" : (direct ? "WebRTC 直连" : "Hub 中转") + (allow && window.isEmpty ? " · 可操作" : " · 只读") + (listen ? " · 传音中" : "") + (mic ? " · 无线麦" : "")
+                message = viewer == nil ? "等待手机连接" : (direct ? "H.264 直连" : Date().timeIntervalSince(lastRelay) < 1.5 ? "H.264 中转" : "Hub 预览") + (allow && window.isEmpty ? " · 可操作" : " · 只读") + (listen ? " · 传音中" : "") + (mic ? " · 无线麦" : "")
                 if let cmd = response["command"] as? Object, let request = cmd["id"] as? String,
                    done.insert(request).inserted {
-                    // Recognition may take seconds on a cold system. Keep heartbeats running
-                    // and discard its result if the viewer, target or command has changed.
-                    commandJob?.cancel()
-                    commandJob = Task {
-                        guard !Task.isCancelled, viewer == client, share == id, unlocked() else { return }
-                        var reply: Object
-                        if cmd["kind"] as? String == "suggest", window.isEmpty, allow,
-                           let name = cmd["text"] as? String, let frameID = cmd["frame"] as? String,
-                           let frame = frames.first(where: { $0.id == frameID }) {
-                            if let label = await DesktopLabel.suggest(name, in:frame, service:vision) {
-                                reply = ["ack":request, "result":"done", "suggestion":label]
-                            } else { reply = ["ack":request, "result":"missing"] }
-                        } else {
-                            let result = window.isEmpty ? await executeChecked(cmd) : "denied"
-                            reply = ["ack": request, "result": result]
-                        }
-                        if !Task.isCancelled, viewer == client, share == id { ack = reply }
-                    }
+                    let result = window.isEmpty ? execute(cmd) : "denied"
+                    ack = ["ack":request, "result":result]
                 }
             } catch {
                 if share != id { return }
@@ -268,36 +289,101 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
         }
     }
 
+    private func remember(_ snapshot: Snapshot) {
+        frames.removeAll { $0.id == snapshot.id || Date().timeIntervalSince($0.time) >= 6 }
+        frames.append(snapshot)
+    }
+
+    private func beginVideo(_ gateway: Gateway, _ id: String, _ client: String) {
+        let selected = window, generation = captureGeneration
+        let capture = ScreenVideo()
+        let encoder = RelayEncoder()
+        var nextSend = Date.distantPast
+        live = capture
+        streaming = Task {
+            defer {
+                if generation == captureGeneration {
+                    capture.stop()
+                    streaming = nil
+                    live = nil
+                    lastVideo = nil
+                    direct = false
+                }
+            }
+            do {
+                let (filter, config) = try await plan(selected,compact:false)
+                try await capture.start(filter,config)
+                let display = CGMainDisplayID(), bounds = CGDisplayBounds(display)
+                let started = Date()
+                while share == id && viewer == client && !Task.isCancelled && generation == captureGeneration {
+                    guard unlocked(), Date() < until else { stop(); return }
+                    guard CGMainDisplayID() == display, CGDisplayBounds(display) == bounds else { return }
+                    if let pixel = try capture.take(), let front = NSWorkspace.shared.frontmostApplication {
+                        peer?.publish(pixel)
+                        let frame = Snapshot(id:token(),time:Date(),pid:front.processIdentifier,display:display,bounds:bounds)
+                        lastVideo = frame
+                        // One in flight. Capture continues during network delays and drops obsolete frames.
+                        if let key = relayKey, !direct, relayTask == nil, Date() >= nextSend {
+                            nextSend = Date().addingTimeInterval(0.083)
+                            relayTask = Task {
+                                defer { if generation == captureGeneration { relayTask = nil } }
+                                do {
+                                    let (packet,isKey) = try await encoder.encode(pixel)
+                                    guard !Task.isCancelled, generation == captureGeneration, viewer == client,
+                                          key == relayKey, !direct, unlocked(), Date() < until else { return }
+                                    remember(frame)
+                                    let reply = try await gateway.post(["op":"avc","share":id,"pin":pin,"client":client,
+                                        "window":selected,"relayKey":key,"frame":frame.id,
+                                        "video":packet.base64EncodedString(),"key":isKey])
+                                    guard !Task.isCancelled, generation == captureGeneration else { return }
+                                    if reply["ok"] as? Bool == true { lastRelay = Date() }
+                                    else { encoder.refresh() }
+                                } catch { encoder.refresh() }
+                            }
+                        }
+                    }
+                    if Date().timeIntervalSince(lastVideo?.time ?? started) > 3 { return }
+                    try await Task.sleep(nanoseconds:36_000_000)
+                }
+            } catch { return }
+        }
+    }
+
     private func stream(_ gateway: Gateway, _ id: String, _ client: String) async {
         var errors = 0
         var compact = false
         var fastFrames = 0
+        var refreshed = Date.distantPast
         while active && share == id && viewer == client && !Task.isCancelled {
             guard unlocked(), Date() < until else { stop(); return }
             let selected = window
+            if direct || Date().timeIntervalSince(lastRelay) < 1.5 {
+                if Date().timeIntervalSince(refreshed) > 2 {
+                    refreshed = Date()
+                    do { _ = try await plan(selected, compact:false) }
+                    catch { if selected == window && !Task.isCancelled { stopVideo() } }
+                }
+                try? await Task.sleep(nanoseconds:150_000_000)
+                continue
+            }
             do {
                 let (frame,image) = try await capture(selected, compact:compact && !direct)
                 guard share == id, viewer == client, !Task.isCancelled else { return }
                 guard unlocked(), Date() < until else { stop(); return }
-                if selected != window { continue }
-                frames = frames.filter { Date().timeIntervalSince($0.time) < 6 }
-                frames.append(frame)
-                var payload: Object = ["op":"frame","share":id,"pin":pin,"client":client,"window":selected,"frame":frame.id]
-                if !direct { payload["image"] = image }
+                if selected != window || direct || Date().timeIntervalSince(lastRelay) < 1.5 { continue }
+                remember(frame)
+                let payload: Object = ["op":"frame","share":id,"pin":pin,"client":client,"window":selected,
+                                       "frame":frame.id,"image":image]
                 errors = 0
                 do {
                     // Only registered frames can generate a command, even on a direct connection.
                     let start = ProcessInfo.processInfo.systemUptime
-                    let r = try await gateway.post(payload)
+                    _ = try await gateway.post(payload)
                     let elapsed = ProcessInfo.processInfo.systemUptime - start
                     if !direct {
                         fastFrames = elapsed < 0.22 ? fastFrames + 1 : 0
                         if elapsed > 0.55 { compact = true }
                         if fastFrames >= 8 { compact = false }
-                    }
-                    if r["ok"] as? Bool == true, share == id, viewer == client, selected == window,
-                       !Task.isCancelled, unlocked(), Date() < until {
-                        peer?.publish(["image":image,"frame":frame.id,"window":selected])
                     }
                 } catch { direct = false }
             } catch {
@@ -310,26 +396,31 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
                 }
                 try? await Task.sleep(nanoseconds: 400_000_000)
             }
-            try? await Task.sleep(nanoseconds: direct ? 75_000_000 : 230_000_000)
+            try? await Task.sleep(nanoseconds: 230_000_000)
         }
     }
 
-    private func capture(_ selected: String, compact: Bool) async throws -> (Snapshot, String) {
+    private func plan(_ selected: String, compact: Bool) async throws -> (SCContentFilter, SCStreamConfiguration) {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        let displayID = CGMainDisplayID()
-        guard let screen = content.displays.first(where: { $0.displayID == displayID }),
-              let front = NSWorkspace.shared.frontmostApplication else { throw URLError(.cannotDecodeContentData) }
+        let primary = CGMainDisplayID()
+        let displayID = selected.hasPrefix("d") && extraScreens ? UInt32(selected.dropFirst()) ?? 0 : primary
+        guard let screen = content.displays.first(where: { $0.displayID == displayID }) else { throw URLError(.cannotDecodeContentData) }
+        if selected.hasPrefix("d") && (!extraScreens || displayID == primary) { throw URLError(.resourceUnavailable) }
         let pid = ProcessInfo.processInfo.processIdentifier
         let filter: SCContentFilter
         let available = content.windows.filter {
             $0.isOnScreen && $0.windowLayer == 0 && $0.frame.width >= 100 && $0.frame.height >= 60 &&
                 $0.owningApplication != nil && $0.owningApplication?.processID != pid
         }.prefix(50)
-        windows = available.map { w in
+        let displays: [Object] = extraScreens ? content.displays.filter { $0.displayID != primary }
+            .enumerated().map { index, screen in
+                ["id":"d\(screen.displayID)", "name":"显示器 \(index + 2) · \(screen.width) × \(screen.height)"]
+            } : []
+        windows = displays + available.map { w in
             ["id":String(w.windowID), "name":String(((w.owningApplication?.applicationName ?? "") + " · " + (w.title ?? "")).prefix(86))]
         }
         var width = screen.width, height = screen.height
-        if !selected.isEmpty {
+        if !selected.isEmpty && !selected.hasPrefix("d") {
             guard let target = available.first(where: { String($0.windowID) == selected }) else {
                 throw URLError(.resourceUnavailable)
             }
@@ -352,34 +443,24 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
         config.width = Int(Double(width) * scale)
         config.height = Int(Double(height) * scale)
         config.showsCursor = true
-        var frame = Snapshot(id: token(), time: Date(), pid: front.processIdentifier,
+        return (filter, config)
+    }
+
+    private func capture(_ selected:String,compact:Bool) async throws -> (Snapshot,String) {
+        let (filter, config) = try await plan(selected,compact:compact)
+        try Task.checkCancellation()
+        guard let front = NSWorkspace.shared.frontmostApplication, unlocked(), Date() < until else { throw URLError(.cancelled) }
+        let displayID = CGMainDisplayID()
+        let frame = Snapshot(id: token(), time: Date(), pid: front.processIdentifier,
                              display: displayID, bounds: CGDisplayBounds(displayID))
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         let rep = NSBitmapImageRep(cgImage: image)
         for quality in [compact ? 0.5 : 0.68, 0.45, 0.25] {
             if let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: quality]), jpg.count < 670000 {
-                frame.preview = jpg
                 return (frame, jpg.base64EncodedString())
             }
         }
         throw URLError(.dataLengthExceedsMaximum)
-    }
-
-    private func executeChecked(_ cmd: Object) async -> String {
-        guard cmd["kind"] as? String == "pressLabel" else { return execute(cmd) }
-        guard let name = cmd["text"] as? String, name.count <= 80,
-              let id = cmd["frame"] as? String, let f = frames.first(where: { $0.id == id }),
-              control, unlocked(), AXIsProcessTrusted(), window.isEmpty else { return "denied" }
-        guard let point = await DesktopLabel.find(name, in: f) else { return "missing" }
-        guard let current = frames.last, window.isEmpty, current.pid == f.pid,
-              let verified = await DesktopLabel.find(name, in: current),
-              abs(point.x - verified.x) < 0.006, abs(point.y - verified.y) < 0.006,
-              Date() < until, !Task.isCancelled else { return "stale" }
-        var click = cmd
-        click["kind"] = "click"
-        click["x"] = Double(point.x)
-        click["y"] = Double(point.y)
-        return execute(click)
     }
 
     private func execute(_ cmd: Object) -> String {
@@ -405,15 +486,22 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
         }
         guard front.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return "denied" }
         switch kind {
-        case "click":
+        case "click", "rightClick", "doubleClick":
             guard let x = cmd["x"] as? Double, let y = cmd["y"] as? Double,
                   (0...1).contains(x), (0...1).contains(y) else { return "failed" }
             let p = CGPoint(x: f.bounds.minX + x * (f.bounds.width - 1), y: f.bounds.minY + y * (f.bounds.height - 1))
-            guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: p, mouseButton: .left),
-                  let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: p, mouseButton: .left)
-            else { return "failed" }
-            down.post(tap: .cghidEventTap)
-            up.post(tap: .cghidEventTap)
+            let right = kind == "rightClick"
+            let button: CGMouseButton = right ? .right : .left
+            guard let down = CGEvent(mouseEventSource: nil, mouseType: right ? .rightMouseDown : .leftMouseDown,
+                                     mouseCursorPosition: p, mouseButton: button),
+                  let up = CGEvent(mouseEventSource: nil, mouseType: right ? .rightMouseUp : .leftMouseUp,
+                                   mouseCursorPosition: p, mouseButton: button) else { return "failed" }
+            for count in 1...(kind == "doubleClick" ? 2 : 1) {
+                for event in [down, up] {
+                    event.setIntegerValueField(.mouseEventClickState, value: Int64(count))
+                    event.post(tap: .cghidEventTap)
+                }
+            }
         case "up", "down":
             guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1,
                                       wheel1: kind == "up" ? 7 : -7, wheel2: 0, wheel3: 0) else { return "failed" }
@@ -432,11 +520,13 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
                   AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString) == .success
             else { return "denied" }
         default:
-            let keys: [String: CGKeyCode] = ["enter": 36, "escape": 53, "save": 1, "refresh": 15]
+            let keys: [String: CGKeyCode] = ["enter": 36, "escape": 53, "save": 1, "refresh": 15,
+                "left":123, "right":124, "arrowDown":125, "arrowUp":126, "tab":48, "backspace":51,
+                "undo":6, "lineStart":123, "lineEnd":124]
             guard let code = keys[kind],
                   let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
                   let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else { return "failed" }
-            if kind == "save" || kind == "refresh" { down.flags = .maskCommand; up.flags = .maskCommand }
+            if ["save", "refresh", "undo", "lineStart", "lineEnd"].contains(kind) { down.flags = .maskCommand; up.flags = .maskCommand }
             down.postToPid(f.pid)
             up.postToPid(f.pid)
         }

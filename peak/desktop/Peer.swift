@@ -1,80 +1,86 @@
-import WebKit
+import Foundation
+import WebRTC
 
-@MainActor final class PreviewPeer: NSObject, WKScriptMessageHandler {
-    private let page = WKWebView()
+/// Receive-only phone, send-only Mac. No audio capture or desktop commands on this peer.
+@MainActor final class PreviewPeer: NSObject, RTCPeerConnectionDelegate {
+    private static let factory: RTCPeerConnectionFactory = {
+        RTCInitializeSSL()
+        return RTCPeerConnectionFactory(encoderFactory: RTCVideoEncoderFactoryH264(),
+                                        decoderFactory: RTCVideoDecoderFactoryH264())
+    }()
+    private var pc: RTCPeerConnection?
+    private var source: RTCVideoSource?
+    private var capturer: RTCVideoCapturer?
     private(set) var answer: String?
     private(set) var ready = false
     private var offer = ""
-    override init() {
-        super.init()
-        guard let url = Bundle.main.url(forResource: "peak-peer", withExtension: "html"),
-              let html = try? String(contentsOf: url, encoding: .utf8) else { return }
-        page.configuration.userContentController.add(self, name: "peak")
-        page.loadHTMLString(html, baseURL: URL(string: "https://peak.invalid/"))
-    }
+    private let constraints = RTCMediaConstraints(mandatoryConstraints:nil,optionalConstraints:nil)
+    private var gather: Task<Void,Never>?
+
     func accept(_ sdp: String) {
-        guard offer != sdp, sdp.count <= 32768, !page.isLoading else { return }
+        guard offer != sdp, sdp.utf8.count <= 32768, sdp.contains("m=video "),
+              sdp.contains("a=recvonly"), !sdp.contains("m=audio "), !sdp.contains("m=application ") else { return }
+        close()
         offer = sdp
+        let config = RTCConfiguration()
+        config.sdpSemantics = .unifiedPlan
+        config.continualGatheringPolicy = .gatherOnce
+        let factory = Self.factory
+        guard let connection = factory.peerConnection(with:config,constraints:constraints,delegate:self) else { return }
+        pc = connection
+        let source = factory.videoSource(forScreenCast:true)
+        self.source = source
+        capturer = RTCVideoCapturer(delegate:source)
+        let track = factory.videoTrack(with:source,trackId:"screen")
+        _ = connection.add(track,streamIds:["desktop"])
+        gather = Task { [weak self] in
+            do {
+                try await connection.setRemoteDescription(RTCSessionDescription(type:.offer,sdp:sdp))
+                let description = try await connection.answer(for:RTCMediaConstraints(mandatoryConstraints:nil,optionalConstraints:nil))
+                try await connection.setLocalDescription(description)
+                for _ in 0..<60 {
+                    if connection.iceGatheringState == .complete { break }
+                    try await Task.sleep(nanoseconds:50_000_000)
+                }
+                guard !Task.isCancelled, self?.pc === connection, let value = connection.localDescription?.sdp,
+                      value.contains("H264/90000"), value.utf8.count <= 32768 else { return }
+                self?.answer = value
+            } catch { if self?.pc === connection { self?.close() } }
+        }
+    }
+
+    func publish(_ pixel: CVPixelBuffer) {
+        guard ready, let capturer, let source else { return }
+        let frame = RTCVideoFrame(buffer: RTCCVPixelBuffer(pixelBuffer:pixel), rotation:._0,
+                                  timeStampNs:Int64(DispatchTime.now().uptimeNanoseconds))
+        source.capturer(capturer,didCapture:frame)
+    }
+
+    func close() {
+        gather?.cancel()
+        gather = nil
+        pc?.delegate = nil
+        pc?.close()
+        pc = nil
         ready = false
         answer = nil
-        page.callAsyncJavaScript("await start(sdp)", arguments: ["sdp":sdp], in: nil, in: .page) { [weak self] result in
-            if case .failure = result { self?.offer = "" }
-        }
-    }
-    func publish(_ frame: Object) {
-        if ready { page.callAsyncJavaScript("publish(frame)", arguments: ["frame":frame], in: nil, in: .page, completionHandler: nil) }
-    }
-    func close() {
-        ready = false
-        page.configuration.userContentController.removeScriptMessageHandler(forName: "peak")
-        page.evaluateJavaScript("reset()")
-    }
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let body = message.body as? Object else { return }
-        if body["kind"] as? String == "answer" { answer = (body["value"] as? String).map { LocalRoute.withLAN($0, hosts:LocalRoute.addresses()) } }
-        if body["kind"] as? String == "open" { ready = true }
-    }
-}
-
-// Publish this host's LAN candidates alongside WebKit's mDNS names only to the
-// authenticated viewer. Isolated Wi-Fi networks often cannot resolve .local.
-enum LocalRoute {
-    static func addresses() -> [String] {
-        var list: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&list) == 0, let first = list else { return [] }
-        defer { freeifaddrs(first) }
-        var result: [String] = []
-        for item in sequence(first:first,next: { $0.pointee.ifa_next }) {
-            let device = item.pointee
-            guard String(cString:device.ifa_name).hasPrefix("en"), let sa = device.ifa_addr,
-                  Int32(sa.pointee.sa_family) == AF_INET else { continue }
-            let host = sa.withMemoryRebound(to:sockaddr_in.self,capacity:1) { ptr in
-                String(cString:inet_ntoa(ptr.pointee.sin_addr))
-            }
-            let octets = host.split(separator:".").compactMap { Int($0) }
-            if octets.count == 4 && (octets[0] == 10 || (octets[0] == 192 && octets[1] == 168) ||
-                (octets[0] == 172 && (16...31).contains(octets[1]))) {
-                result.append(host)
-            }
-        }
-        return Array(result.prefix(3))
+        offer = ""
+        capturer = nil
+        source = nil
     }
 
-    static func withLAN(_ sdp: String, hosts: [String]) -> String {
-        let lines = sdp.components(separatedBy:"\r\n")
-        var out: [String] = []
-        for line in lines {
-            out.append(line)
-            let fields = line.components(separatedBy:" ")
-            guard fields.count >= 8, line.hasPrefix("a=candidate:"), fields[2].lowercased() == "udp",
-                  fields[4].hasSuffix(".local"), fields[7] == "host" else { continue }
-            for (i, host) in hosts.enumerated() {
-                var copy = fields
-                copy[0] = "a=candidate:peak\(i)\(out.count)"
-                copy[4] = host
-                out.append(copy.joined(separator:" "))
-            }
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCIceConnectionState) {
+        Task { @MainActor [weak self] in
+            guard self?.pc === pc else { return }
+            self?.ready = state == .connected || state == .completed
         }
-        return out.joined(separator:"\r\n")
     }
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCSignalingState) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didChange state: RTCIceGatheringState) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didAdd stream: RTCMediaStream) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
+    nonisolated func peerConnection(_ pc: RTCPeerConnection, didOpen channel: RTCDataChannel) { channel.close() }
+    nonisolated func peerConnectionShouldNegotiate(_ pc: RTCPeerConnection) {}
 }

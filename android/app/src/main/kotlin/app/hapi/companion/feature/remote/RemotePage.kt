@@ -1,10 +1,14 @@
 package app.hapi.companion.feature.remote
 
 import android.Manifest
+import android.webkit.WebView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,7 +48,12 @@ internal class RemoteDrafts {
 }
 
 @Composable
-internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { RemoteDrafts() }, rows: List<SessionRowUi> = emptyList()) {
+internal fun RemotePage(
+    api: HapiApi,
+    storage: RemoteDrafts = remember(api) { RemoteDrafts() },
+    rows: List<SessionRowUi> = emptyList(),
+    onOpenSession: ((String) -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val link = remember(api, storage) { RemoteLink(api, scope, storage.recent) }
@@ -98,12 +107,15 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
             }
         }
     }
-    if (link.connected) PreviewPeer(link)
+    val page = rememberPreviewPeer(link)
+    val pointer = remember(touch, link.offerKey, link.control) { PointerState() }
+    val pad = pointer.takeIf { touch && link.control && it.trackpad }
     if (fullscreen && link.connected) {
         Dialog(onDismissRequest = { fullscreen = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-                Screen(link, touch, Modifier.fillMaxWidth().weight(1f))
+            Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().imePadding()) {
+                Screen(link, touch, pad, page, Modifier.fillMaxWidth().weight(1f))
+                if (touch && link.control) PointerTools(link, pointer)
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(link.notice.ifBlank { link.status }, Modifier.weight(1f).padding(start = 12.dp), maxLines = 1,
@@ -139,9 +151,16 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                 TextButton(onClick = { fullscreen = true }, enabled = link.frame != null && idle) { Text("全屏") }
                 TextButton(onClick = { link.disconnect(); mic.cancel() }) { Text("断开") }
             }
-            Screen(link, touch, Modifier.padding(horizontal = 12.dp).fillMaxWidth().aspectRatio(1.48f).clip(RoundedCornerShape(18.dp)))
+            Screen(link, touch, pad, if (fullscreen) null else page, Modifier.padding(horizontal = 12.dp).fillMaxWidth().aspectRatio(1.48f).clip(RoundedCornerShape(18.dp)))
             Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (link.direct) "WebRTC 直连 · 双指缩放" else "Hub 中转 · 双指缩放", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                val transport = when {
+                    !link.direct && link.route == "hub" -> "H.264 中转"
+                    !link.direct -> "Hub 预览"
+                    link.route == "turn" -> "H.264 中继"
+                    link.route == "p2p" -> "H.264 直连"
+                    else -> "H.264 视频"
+                }
+                Text(if (pad == null) "$transport · 双指缩放" else "滑动画面移动光标", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (link.control) {
                     Text("远程点按", style = MaterialTheme.typography.labelMedium)
@@ -149,6 +168,7 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                     Switch(touch, { touch = it })
                 }
             }
+            if (touch && link.control && !fullscreen) PointerTools(link, pointer)
         }
         MediaTools(link, idle)
         Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(22.dp),
@@ -160,7 +180,7 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                     FilterChip(controlMode, { controlMode = true; link.notice = "" }, { Text("控制 Mac") }, enabled = editable)
                 }
                 if (controlMode) {
-                    Text(if (link.control) "可说「帮我找保存」「点击保存」「切换到浏览器然后向下滚动」。逐步确认，输入后需单独回车。"
+                    Text(if (link.control) "可说「切换到浏览器然后向下滚动」。逐步确认，输入后需单独回车。"
                         else "直接操作桌面。请先连接 Mac 并开启操作权限。", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -181,7 +201,18 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                             catch (_: Exception) { outcome = null }
                         }
                     }
-                    selected?.turnBadge(outcome)?.let { TurnLabel(it) }
+                    if (selected != null) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            selected.turnBadge(outcome)?.let { TurnLabel(it) }
+                            Spacer(Modifier.weight(1f))
+                            if (onOpenSession != null) {
+                                TextButton({ onOpenSession(selected.id) }, enabled = editable && !link.speaking) {
+                                    Text("查看会话")
+                                    Icon(painterResource(R.drawable.ic_sym_chevron_right), null, Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
                     var menu by remember { mutableStateOf(false) }
                     LaunchedEffect(menu) { if (menu) link.refreshTargets() }
                     Box {
@@ -220,7 +251,7 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                                 focus.clearFocus()
                                 if (parsed != null) link.command(parsed, onSuccess = {
                                     if (drafts[slot] == draft) {
-                                        val next = link.suggestion?.let { "点击「$it」" } ?: step.second
+                                        val next = step.second
                                         drafts = if (next.isBlank()) drafts - slot else drafts + (slot to next)
                                     }
                                 })
@@ -239,37 +270,47 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
 }
 
 @Composable
-private fun Screen(link: RemoteLink, touch: Boolean, modifier: Modifier) {
+private fun Screen(link: RemoteLink, touch: Boolean, pad: PointerState?, page: WebView?, modifier: Modifier) {
     val snapshot = link.frame
-    Box(modifier.background(Color(0xff10141f)), contentAlignment = Alignment.Center) {
-        if (snapshot == null) CircularProgressIndicator(Modifier.size(28.dp))
-        else {
-            var zoom by remember { mutableFloatStateOf(1f) }
-            var offset by remember { mutableStateOf(Offset.Zero) }
-            val current by rememberUpdatedState(snapshot)
-            val ratio = snapshot.image.width.toFloat() / snapshot.image.height
-            Box(Modifier.fillMaxSize().clipToBounds()
-                .pointerInput(ratio) {
-                    detectTransformGestures { _, pan, scale, _ ->
-                        zoom = (zoom * scale).coerceIn(1f, 5f)
-                        val w = minOf(size.width.toFloat(), size.height * ratio) * zoom
-                        val dx = ((w - size.width) / 2).coerceAtLeast(0f)
-                        val dy = ((w / ratio - size.height) / 2).coerceAtLeast(0f)
-                        offset = Offset((offset.x + pan.x).coerceIn(-dx, dx), (offset.y + pan.y).coerceIn(-dy, dy))
-                    }
-                }.pointerInput(touch, ratio) {
-                    detectTapGestures { p ->
-                        if (touch) screenPoint(p.x, p.y, size.width.toFloat(), size.height.toFloat(), ratio, zoom, offset.x, offset.y)
-                            ?.let { link.command(Control("click", "点按", point = it), current) }
-                    }
-                }) {
-                Image(snapshot.image, "Mac 主屏幕", Modifier.fillMaxSize().graphicsLayer {
-                    scaleX = zoom
-                    scaleY = zoom
-                    translationX = offset.x
-                    translationY = offset.y
-                })
-            }
+    val ratio = snapshot?.let { it.width.toFloat() / it.height } ?: 1f
+    var zoom by remember(ratio, link.window, pad) { mutableFloatStateOf(1f) }
+    var offset by remember(ratio, link.window, pad) { mutableStateOf(Offset.Zero) }
+    val current by rememberUpdatedState(snapshot)
+    Box(modifier.clipToBounds().background(Color(0xff10141f)), contentAlignment = Alignment.Center) {
+        val transformed = Modifier.fillMaxSize().graphicsLayer {
+            scaleX = zoom
+            scaleY = zoom
+            translationX = offset.x
+            translationY = offset.y
         }
+        snapshot?.image?.let { Image(it, null, transformed) }
+        if (page != null) VideoSurface(page, transformed.graphicsLayer { alpha = if (snapshot != null && snapshot.image == null) 1f else .01f })
+        if (snapshot != null && pad != null) PointerMarker(pad, ratio)
+        if (snapshot == null) CircularProgressIndicator(Modifier.size(28.dp))
+        else Box(Modifier.matchParentSize().semantics {
+            contentDescription = if (link.window.isEmpty()) "Mac 主屏幕" else "Mac 窗口"
+        }.pointerInput(ratio, pad) {
+            if (pad != null) detectDragGestures { change, delta ->
+                change.consume()
+                val width = minOf(size.width.toFloat(), size.height * ratio)
+                pad.move(delta, width, width / ratio)
+            } else detectTransformGestures { _, pan, scale, _ ->
+                zoom = (zoom * scale).coerceIn(1f, 5f)
+                val w = minOf(size.width.toFloat(), size.height * ratio) * zoom
+                val dx = ((w - size.width) / 2).coerceAtLeast(0f)
+                val dy = ((w / ratio - size.height) / 2).coerceAtLeast(0f)
+                offset = Offset((offset.x + pan.x).coerceIn(-dx, dx), (offset.y + pan.y).coerceIn(-dy, dy))
+            }
+        }.pointerInput(touch, ratio, pad) {
+            fun sendPoint(p: Offset, kind: String, label: String) {
+                if (!touch) return
+                val point = pad?.let { it.cursor.x to it.cursor.y }
+                    ?: screenPoint(p.x, p.y, size.width.toFloat(), size.height.toFloat(), ratio, zoom, offset.x, offset.y)
+                    ?: return
+                link.command(Control(kind, label, point = point), current)
+            }
+            detectTapGestures(onLongPress = { sendPoint(it, "rightClick", "右键") },
+                onTap = { sendPoint(it, "click", "点按") })
+        })
     }
 }
