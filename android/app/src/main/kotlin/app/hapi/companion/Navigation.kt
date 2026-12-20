@@ -603,6 +603,22 @@ fun HapiNavigation() {
                     graph.runShareAction { graph.shareInbox.clearTarget(batch.id) }
                 }
             }
+            // A native rewrite freezes the current Hub ID. Follow only a verified
+            // replacement for this Mac thread, never replay the old composer.
+            LaunchedEffect(holder, currentEntry) {
+                if (currentEntry !== entry) return@LaunchedEffect
+                val detail = hubGraph.sessionStore.sessionDetail(sessionId).first {
+                    it?.metadata?.conversationHistoryDiverged == true && it.metadata?.codexSessionId != null
+                }
+                val tid = detail?.metadata?.codexSessionId ?: return@LaunchedEffect
+                val api = hubGraph.session.api
+                val next = app.hapi.companion.feature.home.followMacBinding(
+                    tid, sessionId, api::peakStatus, { api.peakAction("repair", tid, sessionId) },
+                ) ?: return@LaunchedEffect
+                if (navController.currentBackStackEntry === entry && graph.activeHubGraph.value === hubGraph) {
+                    navController.navigate(Routes.chat(next)) { popUpTo(Routes.CHAT) { inclusive = true } }
+                }
+            }
             val closeChat: () -> Unit = {
                 navigationScope.launch {
                     graph.runShareAction {

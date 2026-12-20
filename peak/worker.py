@@ -122,11 +122,16 @@ def restore(tid=None, payload=None, removal=None, repair_sid=None):
                 if tid in catalogue():
                     return dict(ok=False, error="Mac 尚未确认操作结果，请刷新会话列表")
                 return dict(ok=True)
+            loaded = tid in {r["threadId"] for r in local.loaded()}
             if repair_sid is not None:
                 thread = call("thread/read", dict(threadId=tid, includeTurns=False))["thread"]
-                if thread["id"] != tid or thread["status"]["type"] not in ("idle", "notLoaded"):
-                    return dict(ok=False, error="Mac 会话正在工作，请稍后再修复")
-            if tid not in {r["threadId"] for r in local.loaded()}:
+                status = thread["status"]
+                # A frozen phone view can leave the native turn running. Only
+                # attach to its existing writer, never resume or restart it.
+                observing = loaded and status["type"] == "active" and status.get("activeFlags") == []
+                if thread["id"] != tid or (status["type"] not in ("idle", "notLoaded") and not observing):
+                    return dict(ok=False, error="Mac 会话状态待确认，请稍后再修复")
+            if not loaded:
                 result = call("thread/resume", dict(threadId=tid))
                 if result["thread"]["id"] != tid:
                     raise ValueError()

@@ -195,7 +195,7 @@ internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boo
                 TurnLabel(badge)
             } else if (!item.active) FilledTonalButton(onClick = restore, enabled = online && !busy && !revealed,
                 contentPadding = PaddingValues(horizontal = 12.dp), shape = RoundedCornerShape(12.dp)) {
-                Text(if (item.frozen) "修复连接" else "恢复", fontSize = 13.sp, maxLines = 1)
+                Text(if (item.frozen) "重新连接" else "恢复", fontSize = 13.sp, maxLines = 1)
             }
         }
     }

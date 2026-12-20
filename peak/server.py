@@ -81,10 +81,14 @@ def check_repair(auth, tid, row, sid):
         return "连接已变化，请刷新列表"
     if session.get("thinking") or session.get("attachedJob") or session.get("pendingRequestsCount"):
         return "会话仍有任务或待处理请求，暂不能修复"
+
+
+def has_old_queue(sid):
+    # A queued Hub message may already be executing natively when the view froze.
+    # Leave that queue on the old ID. Never copy its inputs into the new one.
     with sqlite3.connect(database, uri=True) as db:
-        if db.execute("""SELECT 1 FROM messages WHERE session_id=? AND invoked_at IS NULL
-                         AND local_id IS NOT NULL LIMIT 1""", (sid,)).fetchone():
-            return "旧副本还有排队消息，请先处理后再修复"
+        return db.execute("""SELECT 1 FROM messages WHERE session_id=? AND invoked_at IS NULL
+                             AND local_id IS NOT NULL LIMIT 1""", (sid,)).fetchone() is not None
 
 
 def status(auth, update):
@@ -277,6 +281,7 @@ def action(auth, op, tid, token=""):
                 return dict(ok=False, error=problem)
             if not online():
                 return dict(ok=False, error="Mac 当前离线")
+            old_queue = has_old_queue(token)
             with lock:
                 cmd.update(payload={"sid": token}, sent=False)
         if op == "remove" and row and row["active"]:
@@ -321,6 +326,8 @@ def action(auth, op, tid, token=""):
             current = bindings(auth).get(tid)
             if not current or not current["active"] or current["sid"] != cmd["result"].get("sid") or current["sid"] == token:
                 return dict(ok=False, error="未确认新连接，请刷新检查")
+            if old_queue:
+                return dict(cmd["result"], oldQueue=True)
         return cmd["result"]
     finally:
         with lock:

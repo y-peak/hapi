@@ -50,9 +50,11 @@ class RepairTest(unittest.TestCase):
             return json.dumps(dict(sessions=list(self.sessions.values())))
         return json.dumps(dict(session=self.sessions[path.split("/")[1]]))
 
-    def test_confirmed_repair_preserves_old_copy_without_resurrecting_it(self):
+    def test_repair_preserves_old_copy_without_resurrecting_or_resending_it(self):
         s = self.s
         self.assertTrue(s.status("auth", None)["threads"][0]["frozen"])
+        with sqlite3.connect(s.database) as db:
+            db.execute("INSERT INTO messages VALUES(?,NULL,'queued')", (self.old,))
         results = []
         thread = threading.Thread(target=lambda: results.append(s.action("auth", "repair", self.tid, self.old)), daemon=True)
         thread.start()
@@ -66,20 +68,21 @@ class RepairTest(unittest.TestCase):
         self.add(self.new, False)
         s.agent(dict(key=job["key"], result=dict(ok=True, sid=self.new)))
         thread.join(2)
-        self.assertEqual(results, [dict(ok=True, sid=self.new)])
+        self.assertEqual(results, [dict(ok=True, sid=self.new, oldQueue=True)])
+        self.assertTrue(s.has_old_queue(self.old))
+        self.assertFalse(s.has_old_queue(self.new))
         self.assertIn(self.old, self.sessions)
         self.assertEqual(s.status("auth", None)["hubSessionIds"], [self.new])
         self.assertFalse(s.action("auth", "repair", self.tid, self.old)["ok"])
         del self.sessions[self.new]
         self.assertNotIn("sid", s.status("auth", None)["threads"][0])
 
-    def test_wrong_binding_active_or_queued_cannot_dispatch(self):
+    def test_wrong_binding_active_or_pending_permission_cannot_dispatch(self):
         self.assertFalse(self.s.action("auth", "repair", self.tid, self.new)["ok"])
         self.sessions[self.old]["active"] = True
         self.assertFalse(self.s.action("auth", "repair", self.tid, self.old)["ok"])
         self.sessions[self.old]["active"] = False
-        with sqlite3.connect(self.s.database) as db:
-            db.execute("INSERT INTO messages VALUES(?,NULL,'queued')", (self.old,))
+        self.sessions[self.old]["pendingRequestsCount"] = 1
         self.assertFalse(self.s.action("auth", "repair", self.tid, self.old)["ok"])
         self.assertNotIn("key", self.s.agent({}))
 

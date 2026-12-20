@@ -46,3 +46,38 @@ describe('attached completed-history checkpoint', () => {
         expect(await readFile(file, 'utf8')).toBe('{');
     });
 });
+
+describe('late unified exec results', () => {
+    const original = { ...turn('t'), startedAt: 100, completedAt: 110 };
+    const late = { type: 'commandExecution', id: 'exec-1', source: 'unifiedExecStartup',
+        startedAtMs: 105000, completedAtMs: 405000, status: 'completed', exitCode: 0 };
+    const append = (...items: unknown[]) => ({ ...original, items: [...original.items, ...items] });
+
+    it.each(['completed', 'interrupted'] as const)('accepts late results on %s and immediately seals them', async status => {
+        const file = await checkpoint();
+        await validateAttachedHistory(file, { turns: [{ ...original, status }, turn('next')] });
+        const updated = { ...append(late, { ...late, id: 'exec-2', status: 'failed', exitCode: 143 }), status };
+        await validateAttachedHistory(file, { turns: [updated, turn('next')] });
+        await expect(validateAttachedHistory(file, { turns: [original, turn('next')] })).rejects.toBeInstanceOf(AttachedHistoryChangedError);
+    });
+
+    it('upgrades an existing checkpoint only when its exact prefix matches', async () => {
+        const file = await checkpoint();
+        await validateAttachedHistory(file, { turns: [original] });
+        const [stored] = JSON.parse(await readFile(file, 'utf8'));
+        delete stored.count;
+        await writeFile(file, JSON.stringify([stored]));
+        await expect(validateAttachedHistory(file, { turns: [{ ...original, items: [turn('t', 'edited').items[0], late] }] }))
+            .rejects.toBeInstanceOf(AttachedHistoryChangedError);
+        await validateAttachedHistory(file, { turns: [append(late)] });
+        expect(JSON.parse(await readFile(file, 'utf8'))[0].count).toBe(2);
+    });
+
+    it.each([{ type: 'agentMessage' }, { source: 'agent' }, { status: 'inProgress' }, { id: 't' },
+        { startedAtMs: 99000 }, { startedAtMs: 120000 }, { completedAtMs: 106000 }])('rejects unrelated append %j', async change => {
+        const file = await checkpoint();
+        await validateAttachedHistory(file, { turns: [original] });
+        await expect(validateAttachedHistory(file, { turns: [append({ ...late, ...change })] }))
+            .rejects.toBeInstanceOf(AttachedHistoryChangedError);
+    });
+});

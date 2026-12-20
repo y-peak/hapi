@@ -106,11 +106,11 @@ class RestoreFlowTest {
     @Test fun localTabStaysSelectedAfterSync() = exercise(true, local = true)
     @Test fun failureReturnsToRestoreButton() = exercise(false)
 
-    @Test fun repairRequiresConfirmationAndOpensOnlyTheNewBinding() = exercise(true, repair = true)
+    @Test fun frozenRowAutomaticallyRepairsAndOpensOnlyTheNewBinding() = exercise(true, repair = true)
 
     private fun exercise(success: Boolean, local: Boolean = false, repair: Boolean = false) {
         val old = "10000000-1111-2222-3333-444444444444"
-        val button = if (repair) "修复连接" else "恢复"
+        val button = if (repair) "重新连接" else "恢复"
         val release = CountDownLatch(1)
         val visible = mutableStateOf<Map<String, String?>>(emptyMap())
         var opened = ""
@@ -150,15 +150,14 @@ class RestoreFlowTest {
             }
         }
         try {
-            compose.waitUntil(4000) { compose.onAllNodesWithText(button).fetchSemanticsNodes().isNotEmpty() }
-            if (local) compose.onNodeWithText("仅本地").performClick()
             if (repair) {
-                compose.onNodeWithText("小说大纲").performClick()
-                compose.onNodeWithText("取消").performClick()
-                assertEquals("", opened)
+                compose.waitUntil(4000) { compose.onAllNodesWithText("同步中").fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText("重新连接").assertDoesNotExist()
+            } else {
+                compose.waitUntil(4000) { compose.onAllNodesWithText(button).fetchSemanticsNodes().isNotEmpty() }
+                if (local) compose.onNodeWithText("仅本地").performClick()
+                compose.onNodeWithText(button).performClick()
             }
-            compose.onNodeWithText(button).performClick()
-            if (repair) compose.onNodeWithText("重新连接").performClick()
             if (success) compose.runOnIdle { visible.value = mapOf("hub" to tid) }
             compose.onNodeWithText("同步中").assertIsDisplayed()
             compose.onNodeWithText("全部会话").assertIsDisplayed()

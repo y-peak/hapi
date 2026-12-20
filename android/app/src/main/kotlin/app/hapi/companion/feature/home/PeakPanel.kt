@@ -74,7 +74,7 @@ internal fun PeakPanel(
     val updates = LocalUpdateCenter.current
     val transfer by peakUpdates.state.collectAsState()
     var busy by remember { mutableStateOf(false) }
-    var repair by remember(api) { mutableStateOf<MacThread?>(null) }
+    val attemptedRepairs = remember(api) { mutableSetOf<String>() }
     var restoring by remember { mutableStateOf<MacThread?>(null) }
     var restored by remember { mutableStateOf<MacThread?>(null) }
     LaunchedEffect(restored) {
@@ -128,6 +128,7 @@ internal fun PeakPanel(
                         val sid = result.getString("sid").also { require(it.isNotBlank()) }
                         restored = row.copy(sid = sid, active = true, frozen = false)
                         state = state?.withRestoredBinding(row.id, sid)
+                        if (result.optBoolean("oldQueue")) notify("已按 Mac 恢复，旧副本的排队消息未重发")
                         if (tab == FeedTab.Local) notify("已同步，可在「已同步」中查看")
                     } else notify(result.optString("error", "恢复失败，请重试"))
                 } else {
@@ -303,22 +304,13 @@ internal fun PeakPanel(
             },
         )
     }
-    repair?.let { target ->
-        val current = threads.any { it.id == target.id && it.sid == target.sid && it.frozen }
-        AlertDialog(
-            onDismissRequest = { repair = null },
-            title = { Text("修复连接") },
-            text = { Text(if (current)
-                "「${target.title}」的同步记录与 Mac 历史不一致。将从同一条 Mac 会话重新同步，保留旧副本。旧副本里的草稿和附件缓存不会迁移。"
-                else "连接状态已变化，请返回列表查看。") },
-            confirmButton = {
-                TextButton(enabled = online && current && !busy, onClick = {
-                    repair = null
-                    action(target, "repair", target.sid)
-                }) { Text("重新连接") }
-            },
-            dismissButton = { TextButton(onClick = { repair = null }) { Text("取消") } },
-        )
+    // Only an authoritative frozen binding is eligible. Never sync a local-only
+    // thread or loop on an offline Mac. Retry a failed repair on an explicit tap.
+    LaunchedEffect(threads, online, busy, confirm, managing) {
+        if (!online || busy || confirm != null || challenge != null || managing != null) return@LaunchedEffect
+        val row = threads.firstOrNull { it.frozen && it.sid !in attemptedRepairs } ?: return@LaunchedEffect
+        attemptedRepairs.add(row.sid)
+        action(row, "repair", row.sid)
     }
     val groups = macGroups(feed.ordered, projects, tab == FeedTab.All && query.isBlank() && !filters)
     val revealed = remember(api, tab, query, filters, busy, failed) { mutableStateOf<String?>(null) }
@@ -326,7 +318,7 @@ internal fun PeakPanel(
         outcomes[item.sid to idle[item.sid]], confirmed[item.sid].orEmpty()) else null
     return HomeFeed(feed, tab, empty, { reload++ }, hidden, state == null && !failed && !fallback, groups, ::badge) { item ->
         MacRow(item, online, busy, failed,
-            restore = { if (item.frozen) repair = item else action(item, "restore") },
+            restore = { if (item.frozen) action(item, "repair", item.sid) else action(item, "restore") },
             remove = { confirm = item },
             open = { open(item.sid) }, manage = { managing = item },
             badge = badge(item), revealedThread = revealed,
