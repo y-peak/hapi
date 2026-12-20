@@ -6,6 +6,8 @@ import os
 import time
 import uuid
 
+from project_sidebar import SidebarError, register, registered
+
 HOME = Path.home()
 BASE = HOME / "Documents/Codex"
 
@@ -43,7 +45,7 @@ def display_path(path):
     return str(Path("~") / path.relative_to(HOME)) if path.is_relative_to(HOME) else str(path)
 
 
-def roots(call, disks):
+def roots(call, disks, projects, desktop):
     result = {"": (BASE, None, "Codex"), "home": (HOME, None, "个人文件夹")}
     for k, name in [("Documents", "文稿"), ("Desktop", "桌面"), ("Downloads", "下载")]:
         if local(HOME / k, disks):
@@ -54,14 +56,24 @@ def roots(call, disks):
         github = disk / "01-Workspace/GitHub"
         if local(github, disks):
             result[token + "-git"] = (github, None, "GitHub · " + disk.name)
+    visible = {}
     cursor = None
     while True:
         page = call("project/list", dict(cursor=cursor, limit=100))
         for project in page["data"]:
+            projects[project["id"]] = project
             for row in project["roots"]:
                 path = Path(row["path"])
                 if local(path, disks) and path not in [HOME, *disks]:
+                    # Prefer the desktop ID when stale duplicate rows describe the
+                    # same project. Never merge by name or remove native records.
+                    key = (path, project["name"], tuple(r["path"] for r in project["roots"]))
+                    if key in visible:
+                        if desktop.get(str(path)) != project["id"]:
+                            continue
+                        del result[visible[key]]
                     token = hashlib.sha256((project["id"] + str(path)).encode()).hexdigest()
+                    visible[key] = token
                     result[token] = (path, project["id"], project["name"])
         cursor = page.get("nextCursor")
         if not cursor:
@@ -97,7 +109,14 @@ def children(path, disks, timeout=6):
 def workspace(payload, call, attach):
     op = payload["op"]
     disks = volumes()
-    options = roots(call, disks)
+    projects = {}
+    try:
+        desktop = registered(HOME)
+    except SidebarError as exc:
+        if op == "project":
+            return dict(ok=False, error=str(exc))
+        desktop = {}
+    options = roots(call, disks, projects, desktop)
     root = payload.get("root", "")
     rel = payload.get("path", "")
     parts = rel.split("/") if rel else []
@@ -120,14 +139,35 @@ def workspace(payload, call, attach):
             return dict(ok=False, error="该名称已存在")
         rel = str(path.relative_to(base))
     elif op == "project":
-        if project or any(pid and p == path for p, pid, _ in options.values()):
-            return dict(ok=False, error="这个目录已有项目，请从项目列表选择")
-        created = call("project/create", dict(name=name, roots=[dict(path=str(path))],
-                       idempotencyKey=str(uuid.UUID(payload["key"]))))["project"]
-        options = roots(call, disks)
-        root = next(k for k, (p, pid, _) in options.items() if pid == created["id"] and p == path)
+        matches = [(k, pid, label) for k, (p, pid, label) in options.items()
+                   if pid and p.samefile(path)]
+        if matches:
+            if len(matches) != 1 or matches[0][2] != name:
+                return dict(ok=False, error="这个目录已有项目，请从项目列表选择")
+            root, pid, _ = matches[0]
+            created = projects[pid]
+        else:
+            if project or str(path) in desktop:
+                return dict(ok=False, error="这个目录已有项目，请刷新项目列表")
+            created = call("project/create", dict(name=name, roots=[dict(path=str(path))],
+                           idempotencyKey=str(uuid.UUID(payload["key"]))))["project"]
+            if created["roots"] != [dict(path=str(path))] or created["name"] != name:
+                return dict(ok=False, error="项目已变更，请刷新列表")
+            options = roots(call, disks, projects, desktop)
+            root = next((k for k, (p, pid, _) in options.items() if pid == created["id"] and p == path), None)
+            if not root:
+                return dict(ok=False, error="项目已变更，请刷新列表")
+        try:
+            register(HOME, created)
+        except SidebarError as exc:
+            return dict(ok=False, error=f"项目已保留。{exc}")
         rel = ""
     elif op == "start":
+        if project:
+            try:
+                register(HOME, projects[project])
+            except SidebarError as exc:
+                return dict(ok=False, error=str(exc))
         args = dict(cwd=str(path), ephemeral=False)
         if project:
             args["projectId"] = project
@@ -145,6 +185,12 @@ def workspace(payload, call, attach):
                 return dict(ok=False, error="Mac 正在保存新对话，请刷新后从列表恢复")
             time.sleep(.1)
             thread = call("thread/read", dict(threadId=tid, includeTurns=False))["thread"]
+        if project:
+            try:
+                register(HOME, projects[project], tid)
+            except SidebarError as exc:
+                # Never retry thread/start after the server persisted the new thread.
+                return dict(ok=False, error=f"会话已建，请从列表恢复。{exc}")
         return attach(tid)
     elif op != "list":
         raise ValueError("operation")

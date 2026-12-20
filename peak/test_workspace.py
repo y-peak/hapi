@@ -1,3 +1,5 @@
+import json
+import sqlite3
 import tempfile
 import unittest
 import uuid
@@ -5,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import mac_workspace as mac
+import project_sidebar as sidebar
 
 
 class WorkspaceTest(unittest.TestCase):
@@ -18,6 +21,19 @@ class WorkspaceTest(unittest.TestCase):
         settings.start()
         self.addCleanup(settings.stop)
         self.projects = []
+        self.dbfile = home / ".codex/.codex-global-state.sqlite"
+        self.dbfile.parent.mkdir()
+        self.db = sqlite3.connect(self.dbfile, isolation_level=None)
+        self.addCleanup(self.db.close)
+        self.db.executescript("""PRAGMA user_version=1;
+            CREATE TABLE settings(scope TEXT, key TEXT, value TEXT, PRIMARY KEY(scope,key));""")
+
+    def put(self, key, value):
+        self.db.execute("INSERT OR REPLACE INTO settings VALUES('global',?,?)", (key, json.dumps(value)))
+
+    def get(self, key):
+        row = self.db.execute("SELECT value FROM settings WHERE scope='global' AND key=?", (key,)).fetchone()
+        return json.loads(row[0]) if row else None
 
     def call(self, method, args):
         if method == "project/list":
@@ -86,3 +102,89 @@ class WorkspaceTest(unittest.TestCase):
             self.assertIn("Documents", mac.children(mac.HOME, []))
         finally:
             gate.set()
+
+    def test_empty_project_then_multiple_threads_and_retry(self):
+        self.put("project-order", ["other"])
+        self.put("thread-project-assignments", {"old": {"projectKind": "remote"}})
+        first = self.request("project", name="写作")
+        self.assertTrue(first["ok"])
+        self.assertFalse(hasattr(self, "started"))
+        pid = self.projects[0]["id"]
+        self.assertEqual(self.get("local-projects")[pid]["rootPaths"], [str(self.base)])
+        self.assertEqual(self.request("project", name="写作")["root"], first["root"])
+        self.assertFalse(self.request("project", name="其他")["ok"])
+        self.assertEqual(len(self.projects), 1)
+        for _ in range(2):
+            self.assertTrue(self.request("start", root=first["root"])["ok"])
+            self.assertEqual(self.started["projectId"], pid)
+        assignments = self.get("thread-project-assignments")
+        self.assertEqual(assignments.pop("old"), {"projectKind": "remote"})
+        self.assertEqual(len(assignments), 2)
+        self.assertEqual(set(assignments), set(self.get("thread-project-membership-host-ids")))
+        self.assertTrue(all(a["projectId"] == pid for a in assignments.values()))
+        self.assertEqual(self.get("project-order"), [pid, "other"])
+
+    def test_legacy_desktop_id_preferred_and_duplicate_not_deleted(self):
+        self.projects = [dict(name="应用", id=pid, roots=[dict(path=str(self.base))])
+                         for pid in ("old", "canonical")]
+        self.put(sidebar.MAPPING, {"local:" + str(self.dbfile.parent): {"alias": "canonical"}})
+        self.put("local-projects", {"alias": dict(id="alias", name="应用", rootPaths=[str(self.base)])})
+        result = self.request("list")
+        self.assertEqual(len(result["projects"]), 1)
+        self.assertTrue(self.request("start", root=result["projects"][0]["id"])["ok"])
+        self.assertEqual(self.started["projectId"], "canonical")
+        self.assertEqual(list(self.get("thread-project-assignments").values()),
+                         [dict(projectKind="local", projectId="alias")])
+        self.assertEqual(len(self.projects), 2)
+
+    def test_distinct_roots_with_same_name(self):
+        for rel in ("one", "two"):
+            (self.base / rel).mkdir()
+            self.assertTrue(self.request("project", name="项目", path=rel)["ok"])
+        self.assertEqual(len(self.request("list")["projects"]), 2)
+        self.assertEqual(len(self.get("local-projects")), 2)
+
+    def test_registration_rolls_back_and_retry_reuses_server_project(self):
+        self.put("project-order", {})
+        result = self.request("project", name="重试")
+        self.assertFalse(result["ok"])
+        self.assertIsNone(self.get("local-projects"))
+        self.assertEqual(len(self.projects), 1)
+        self.put("project-order", [])
+        self.assertTrue(self.request("project", name="重试")["ok"])
+        self.assertEqual(len(self.projects), 1)
+
+    def test_unknown_schema_blocks_creation_but_allows_browsing(self):
+        self.db.execute("PRAGMA user_version=2")
+        self.assertFalse(self.request("project", name="项目")["ok"])
+        self.assertEqual(self.projects, [])
+        self.assertTrue(self.request("list")["ok"])
+
+    def test_projectless_and_foreign_memberships_are_preserved(self):
+        self.put("projectless-thread-ids", ["excluded"])
+        self.put("thread-project-membership-host-ids", {"foreign": "remote"})
+        p = dict(id="proj", name="应用", roots=[dict(path=str(self.base))])
+        for tid in ("excluded", "foreign"):
+            with self.assertRaises(sidebar.SidebarError):
+                sidebar.register(mac.HOME, p, tid)
+        self.assertIsNone(self.get("local-projects"))
+        self.assertIsNone(self.get("thread-project-assignments"))
+
+    def test_unified_order_only_for_unambiguous_sidebar(self):
+        for n in (1, 2):
+            scope = "electron-owner-atoms:" + str(n)
+            self.db.execute("INSERT INTO settings VALUES(?,?,?)", (scope, sidebar.ORDER, '["existing"]'))
+            rel = str(n)
+            (self.base / rel).mkdir()
+            self.assertTrue(self.request("project", name="项目" + rel, path=rel)["ok"])
+        orders = [json.loads(row[0]) for row in self.db.execute(
+            "SELECT value FROM settings WHERE key=? ORDER BY scope", (sidebar.ORDER,))]
+        self.assertEqual(orders, [["codex:project:" + self.projects[0]["id"], "existing"], ["existing"]])
+
+    def test_missing_desktop_does_not_create_an_empty_database(self):
+        self.db.close()
+        self.dbfile.unlink()
+        self.assertFalse(self.request("project", name="写作")["ok"])
+        self.assertFalse(self.dbfile.exists())
+        self.assertTrue(self.request("list")["ok"])
+        self.assertTrue(self.request("start")["ok"])
