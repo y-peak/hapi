@@ -446,6 +446,13 @@
     <string name="question_voice_closed">Question changed or closed. Nothing was sent.</string>
     <string name="question_voice_listening">Listening · Tap ✓ to fill</string>
     <string name="question_voice_fill">Finish recording and fill answer</string>
+    <string name="voice_rating">Transcript</string>
+    <string name="voice_correct">Accurate</string>
+    <string name="voice_wrong">Inaccurate</string>
+    <string name="voice_discarded">Temporary recording removed</string>
+    <string name="voice_archiving">Marked for Mac archive</string>
+    <string name="voice_expired">Recording expired</string>
+    <string name="voice_rate_failed">Could not submit. Retry.</string>
     <string name="voice_listening">Listening · Tap ✓ to send</string>
     <string name="voice_starting">Starting microphone</string>
     <string name="voice_transcribing">Transcribing</string>

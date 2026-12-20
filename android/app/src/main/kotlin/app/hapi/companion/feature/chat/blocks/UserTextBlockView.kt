@@ -127,6 +127,9 @@ fun UserTextBlockView(block: UserTextBlock, modifier: Modifier = Modifier) {
                             .padding(top = 2.dp, end = 4.dp),
                     )
                 }
+                if (localId != null && block.status != "failed") {
+                    app.hapi.companion.feature.chat.composer.VoiceRating(localId)
+                }
                 if (block.status == "failed") {
                     val interactions = LocalChatInteractions.current
                     val retryLocalId = block.localId

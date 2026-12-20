@@ -44,7 +44,7 @@ interface DictationApi {
 }
 
 /** Production [DictationApi] over [HapiApi]. */
-class HapiDictationApi(private val api: HapiApi) : DictationApi {
+class HapiDictationApi(internal val api: HapiApi) : DictationApi {
     override suspend fun transcriptionProviders(): TranscriptionProvidersResponse =
         api.getTranscriptionProviders()
 
@@ -100,7 +100,7 @@ sealed interface DictationState {
 /** One-shot dictation outcomes for the screen. */
 sealed interface DictationEvent {
     /** Final transcript — append to the composer via [appendTranscript]. */
-    data class Transcribed(val text: String, val confirmed: Boolean = false) : DictationEvent
+    data class Transcribed(val text: String, val confirmed: Boolean = false, val takeId: String? = null) : DictationEvent
 
     /** The hub has no transcription provider configured. */
     data object NoProvider : DictationEvent
@@ -159,11 +159,14 @@ class DictationController(
     private val preferredProviderId: () -> String? = { null },
     private val languageCode: () -> String? = { null },
 ) {
+    private val stream = (api as? HapiDictationApi)?.let { PeakRecorder(it.api, scope) }
+    val preview: StateFlow<String> = stream?.preview ?: MutableStateFlow("")
+    private var activeRecorder: DictationRecorder = recorder
     private val _state = MutableStateFlow<DictationState>(DictationState.Idle)
     val state: StateFlow<DictationState> = _state.asStateFlow()
 
     fun recordingLevel(): Float? =
-        if (state.value is DictationState.Recording) recorder.level() else null
+        if (state.value is DictationState.Recording) activeRecorder.level() else null
 
     /** Hidden until the hub confirms a standard-capable provider. */
     private val _isAvailable = MutableStateFlow(false)
@@ -229,11 +232,12 @@ class DictationController(
     fun cancel() {
         if (_state.value == DictationState.Transcribing) {
             job?.cancel()
+            if (activeRecorder === stream) stream?.cancel()
             _state.value = DictationState.Idle
             return
         }
         if (_state.value !is DictationState.Recording) return
-        runCatching { recorder.cancel() }
+        runCatching { activeRecorder.cancel() }
         _state.value = DictationState.Idle
     }
 
@@ -249,7 +253,15 @@ class DictationController(
             cachedProviderId = provider
             _isAvailable.value = true
             try {
-                recorder.start()
+                activeRecorder = recorder
+                if (provider == "openai-compatible" && stream != null) {
+                    try {
+                        stream.start()
+                        activeRecorder = stream
+                    } catch (_: Exception) {
+                        recorder.start()
+                    }
+                } else recorder.start()
                 _state.value = DictationState.Recording(now())
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -286,7 +298,7 @@ class DictationController(
         _state.value = DictationState.Transcribing
         job = scope.launch {
             val audio = try {
-                recorder.stop()
+                activeRecorder.stop()
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
@@ -300,18 +312,19 @@ class DictationController(
                 return@launch
             }
             try {
-                val result = api.transcribe(
+                val live = if (activeRecorder === stream) stream?.result() else null
+                val text = live?.first ?: api.transcribe(
                     audio = audio,
-                    filename = recorder.filename,
-                    mimeType = recorder.mimeType,
+                    filename = activeRecorder.filename,
+                    mimeType = activeRecorder.mimeType,
                     provider = provider,
                     language = languageCode(),
-                )
+                ).text
                 if (!isActive) return@launch
-                if (result.text.isBlank()) {
+                if (text.isBlank()) {
                     _events.tryEmit(DictationEvent.Error(DictationErrorKind.NoAudio))
                 } else {
-                    _events.tryEmit(DictationEvent.Transcribed(result.text, confirmed))
+                    _events.tryEmit(DictationEvent.Transcribed(text, confirmed, live?.second))
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation

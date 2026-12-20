@@ -1,6 +1,7 @@
 """Private HTTPS reverse proxy backend. No raw thread bodies in this index."""
 
 import base64
+from voice_stream import VoiceStream
 import hmac
 import hashlib
 import json
@@ -17,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 P = pathlib.Path
 root = P.cwd()
+stream = VoiceStream(root / "voice")
 index = root / "titles.json"
 secret = (root / "worker.key").read_text().strip()
 titles = json.loads(index.read_text()) if index.exists() else {}
@@ -287,9 +289,27 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def voice_request(self, auth, mac=False):
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+            if not 0 < n <= 750000:
+                raise ValueError()
+            data = json.loads(self.rfile.read(n))
+            if not mac and data.get("op") == "chunk":
+                config = json.loads(call(auth, "voice/transcription/credentials"))["openaiCompatible"]
+                if config.get("baseUrl") != "http://127.0.0.1:18752/v1" or config.get("model") != "sensevoice-small":
+                    return self.send({}, 409)
+            return self.send(stream.handle(data, auth, mac))
+        except (ValueError, TypeError, KeyError):
+            return self.send({}, 400)
+
     def handle_request(self):
         path = self.path
         auth = self.headers.get("Authorization", "")
+        if path == "/api/peak/voice/mac" and self.command == "POST":
+            if not hmac.compare_digest(auth, "Bearer " + secret):
+                return self.send({}, 403)
+            return self.voice_request(auth, mac=True)
         if path == "/api/peak/worker" and self.command == "POST":
             if not hmac.compare_digest(auth, "Bearer " + secret):
                 return self.send({}, 403)
@@ -306,6 +326,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
         except Exception:
             return self.send({}, 401)
+        if path == "/api/peak/voice" and self.command == "POST":
+            return self.voice_request(auth)
         if self.command == "GET":
             manifest = release / "latest.json"
             update = json.loads(manifest.read_text()) if manifest.exists() else None
@@ -356,4 +378,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    threading.Thread(target=stream.sweep, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", 3016), Handler).serve_forever()

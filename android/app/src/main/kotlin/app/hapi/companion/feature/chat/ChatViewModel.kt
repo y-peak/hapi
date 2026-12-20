@@ -588,6 +588,7 @@ class ChatViewModel(
     private val draftSaveDebounceMs: Long = DRAFT_SAVE_DEBOUNCE_MS,
     private val now: () -> Long = System::currentTimeMillis,
     /** Web `makeClientSideId('local')` twin; injectable for deterministic tests. */
+    val voiceSamples: app.hapi.companion.feature.chat.composer.VoiceSamples? = null,
     private val localIdGenerator: () -> String = { "local-${UUID.randomUUID()}" },
     /** Serialized UI event loop; JVM tests inject their UI dispatcher. */
     uiDispatcher: CoroutineDispatcher = Dispatchers.Main,
@@ -1904,10 +1905,10 @@ class ChatViewModel(
     }
 
     /** Only a deliberate checkmark may submit the draft and its ready attachments. */
-    fun sendDictatedText(transcript: String) {
+    fun sendDictatedText(transcript: String, takeId: String? = null) {
         if (transcript.isBlank()) return
         appendDictatedText(transcript)
-        sendMessage()
+        sendMessage(takeId = takeId)
     }
 
     /** Dictation transcript arrived: append with a space separator (web `appendTranscript`). */
@@ -2287,7 +2288,7 @@ class ChatViewModel(
      * send intent to 'default' while a schedule is pending. The pick is
      * cleared with the draft once the send consumes it.
      */
-    fun sendMessage(steer: Boolean? = null) {
+    fun sendMessage(steer: Boolean? = null, takeId: String? = null) {
         if (sendInFlight.value || importingShare.value) return
         if (attachments.hasUnsettled()) {
             _events.tryEmit(ChatEvent.Notice(ChatNotice.AttachmentsUploading))
@@ -2356,9 +2357,11 @@ class ChatViewModel(
                     } finally { sendInFlight.value = false }
                     return@launch
                 }
+                val messageId = localIdGenerator()
+                if (takeId != null) voiceSamples?.offer(messageId, takeId)
                 performSend(
                     text = text,
-                    localId = localIdGenerator(),
+                    localId = messageId,
                     createdAt = now(),
                     deliveryMode = deliveryMode,
                     attachments = attachmentMetadata,

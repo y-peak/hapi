@@ -214,6 +214,11 @@ class HapiApi internal constructor(
         ))).toString().toRequestBody(JSON_MEDIA_TYPE), tier = CallTimeoutTier.ARCHIVE,
     )
 
+    suspend fun peakVoice(payload: String): String = requestText(
+        "POST", url("api", "peak", "voice").build(), payload.toRequestBody(JSON_MEDIA_TYPE),
+        tier = CallTimeoutTier.ARCHIVE,
+    )
+
     suspend fun peakQuota(): String = requestText("GET", url("api", "peak", "quota").build(), tier = CallTimeoutTier.ARCHIVE)
 
     suspend fun peakAction(action: String, id: String, token: String = ""): String {

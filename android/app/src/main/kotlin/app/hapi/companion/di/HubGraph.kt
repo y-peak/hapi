@@ -109,6 +109,7 @@ class HubGraph(
     )
 
     /** Normalized primary origin (logical hub identity / persistence key). */
+    val voiceSamples = app.hapi.companion.feature.chat.composer.VoiceSamples(scope, session.api::peakVoice)
     val hubUrl: String get() = session.hubUrl
 
     /**
