@@ -91,3 +91,21 @@ mkdir -p -m 700 "$HOME/Peak-Voice"
 ### 单独检查 Nginx 模板
 
 用普通用户在 Ubuntu 执行 `bash peak/deploy/check-nginx.sh`。脚本隔离前缀、PID、日志与五个临时目录。不要在生产机上用 root 对临时配置执行 `nginx -t -c`。即使没有 reload，Nginx 也可能按临时配置的默认用户重设线上请求体目录属主，导致较大的附件和语音请求返回 500。正式站点仅检查实际生效的完整配置，并确认工作进程用户可写 client_body_temp_path。上线验收需包含超过内存缓冲区的合成录音或测试附件。
+
+## Mac 主屏幕共享与安卓远控
+
+安卓 0.37.3-peak.43 起，首页的「远控」与「会话」并列。开发指令通过现有同步会话发送，可单独使用。画面和桌面操作需要另外开启 Peak Desktop。交互参考 Sharkode 的手机接管场景，使用本项目的原生实现。无需注册第三方账号。当前仅支持 Mac 主显示器，使用 HTTPS 中转的定时 JPEG 画面，未接入 WebRTC、Windows 主机或通用视觉模型。
+
+### 部署
+
+1. Hub 的 peak-index 需要同一版本的 server.py、remote.py、voice_stream.py。已有部署先备份，放入 /opt/peak-hapi 后重启 peak-index，复查原会话索引。已有 /api/peak/ 反代可用。保持 HTTPS，禁用请求体与响应体日志，不要交给会缓存私有内容的代理。
+2. 在已完成 Peak 绑定的 Apple Silicon Mac 上使用 macOS 14 或以上版本和 Swift 命令行工具，运行 `bash peak/desktop/build.sh`。默认安装至 `~/Applications/Peak Desktop.app`。本地临时签名仅供自用，重新构建后 macOS 可能要求再次授权。沿用当前用户的 Hub 及 worker.key，应用不会替用户开启共享。
+3. 打开 Peak Desktop。仅查看需要屏幕录制权限。要操作电脑，先勾选「允许手机操作电脑」，并按系统提示授予辅助功能权限。macOS 提示退出重开时，重开后再点「开始共享」。保持窗口打开，可以切换到其他应用。离开 Mac 之前，在手机「远控」输入本次 8 位连接码。最多共享 4 小时，锁屏、休眠、切换用户、停止共享和关闭窗口会终止共享。
+4. 主屏幕上的窗口和通知可能出现在手机上。画面经过你的 Hub，TLS 分段传输，服务端可以读取明文。请只连接可信 Hub。每次只接入一位查看者。手机回到后台、切页或主动断开会结束本次查看，回到页面需重新连接。彻底关闭请在 Mac 点「停止共享」，下次开启会生成新码。
+
+### 使用
+
+- 在「发给 Codex」选择已连接会话。语音点对号转为草稿，确认后才提交，忙时排队。目标由所选会话决定，不依赖当前显示的窗口。若原副本已失效，需重新选择。会话切换不改变正在显示的 Mac 桌面。
+- 「控制 Mac」支持切换到已打开的 Codex 或浏览器、切换应用、向上或向下滚动、输入指定文字、回车、Esc、刷新和保存。先查看动作预览，再确认。文字输入需要支持辅助功能写入的焦点字段，不自动回车。任意自然语言开发任务请发给指定 Codex 会话。
+- 双指缩放，拖动查看。默认只看画面，开启「远程点按」后轻触会在 Mac 上发送一次点击。桌面回执只确认输入事件，操作效果以画面为准。超时不自动重试。切换窗口、刷新或界面延迟时先确认画面再操作。
+- 主机地址和共享码都不写入仓库。服务端仅在内存保留当前连接、短时画面和操作状态。检查 `python3.12 -B -m unittest discover -s peak`，安卓运行 `:app:testDebugUnitTest --tests '*feature.remote.*'`，Mac 运行 `swiftc -swift-version 5 -target arm64-apple-macos14.0 peak/desktop/PeakDesktop.swift peak/desktop/Check.swift -o /tmp/peak-frame-check && /tmp/peak-frame-check`。使用合成画面和测试会话，勿在日常会话回放指令。

@@ -121,6 +121,15 @@ private class Harness(testScope: kotlinx.coroutines.test.TestScope) {
 // ------------------------------------------------------------------ tests --
 
 class DictationControllerTest {
+    @Test fun cancelBeforeProviderReadyDoesNotStartMicrophone() = runTest {
+        val h = Harness(this)
+        h.controller.toggle()
+        h.controller.cancel()
+        yield()
+        assertIs<DictationState.Idle>(h.controller.state.value)
+        assertEquals(0, h.recorder.startCalls)
+    }
+
 
     @Test
     fun `preflight enables dictation without recording and reuses provider`() = runTest {

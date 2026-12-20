@@ -199,6 +199,10 @@ class HapiApi internal constructor(
         "POST", url("api", "peak", "mac").build(), payload.toRequestBody(JSON_MEDIA_TYPE), tier = CallTimeoutTier.ARCHIVE,
     )
 
+    suspend fun peakDesktop(payload: String): String = requestText(
+        "POST", url("api", "peak", "desktop").build(), payload.toRequestBody(JSON_MEDIA_TYPE),
+    )
+
     suspend fun peakStatus(): String = requestText("GET", url("api", "peak", "status").build())
 
     suspend fun peakTasks(ids: Collection<String>): String = requestText(

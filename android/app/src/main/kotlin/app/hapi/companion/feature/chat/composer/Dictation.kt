@@ -229,6 +229,11 @@ class DictationController(
 
     /** Discard a recording or stop waiting for its transcript. */
     fun cancel() {
+        if (_state.value == DictationState.Starting) {
+            job?.cancel()
+            _state.value = DictationState.Idle
+            return
+        }
         if (_state.value == DictationState.Transcribing) {
             job?.cancel()
             if (activeRecorder === stream) stream?.cancel()

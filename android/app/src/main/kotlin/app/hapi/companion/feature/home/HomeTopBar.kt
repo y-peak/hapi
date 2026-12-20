@@ -19,6 +19,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -78,6 +81,8 @@ internal fun HomeTopBar(
     onSwitchHub: (String) -> Unit,
     onPairAnotherHub: () -> Unit,
     onOpenSettings: (() -> Unit)?,
+    remote: Boolean = false,
+    onTab: ((Boolean) -> Unit)? = null,
     onSignOut: () -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -107,13 +112,30 @@ internal fun HomeTopBar(
                     // The subtitle shares the bar, so a reconnect never
                     // shifts the list (iOS 26 navigation-subtitle parity).
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
+                        if (onTab != null) {
+                            Row(Modifier.clip(RoundedCornerShape(22.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(3.dp)) {
+                                listOf(false, true).forEach { page ->
+                                    val selected = remote == page
+                                    Box(Modifier.clip(RoundedCornerShape(20.dp))
+                                        .background(if (selected) MaterialTheme.colorScheme.surface else androidx.compose.ui.graphics.Color.Transparent)
+                                        .selectable(selected, role = Role.Tab, onClick = { onTab(page) })
+                                        .widthIn(min = 56.dp).heightIn(min = 38.dp),
+                                        contentAlignment = Alignment.Center) {
+                                        Text(if (page) "远控" else "会话", maxLines = 1,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                                    }
+                                }
+                            }
+                        } else Text(
                             stringResource(R.string.sessions_section_sessions),
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        connectionStatus?.let { status ->
+                        if (!remote) connectionStatus?.let { status ->
                             Text(
                                 stringResource(
                                     when (status) {
@@ -133,14 +155,14 @@ internal fun HomeTopBar(
             },
             navigationIcon = {
                 if (!searching) {
-                    // Match the two action widths so a truncated title stays centered.
-                    Box(Modifier.width(96.dp)) {
+                    // Leave room for both tabs on compact screens.
+                    Box(Modifier.width(if (onTab != null) 48.dp else 96.dp)) {
                         HubMenu(activeHubUrl, pairedHubs, onSwitchHub, onPairAnotherHub, onOpenSettings, onSignOut)
                     }
                 }
             },
             actions = {
-                if (!searching) {
+                if (!searching && !remote) {
                     IconButton(onClick = onOpenSearch, modifier = Modifier.size(48.dp)) {
                         Icon(painterResource(R.drawable.ic_sym_search), stringResource(R.string.sessions_search_open))
                     }

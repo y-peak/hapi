@@ -2,6 +2,7 @@
 
 import base64
 from voice_stream import VoiceStream
+from remote import DesktopRelay
 import hmac
 import hashlib
 import json
@@ -18,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 P = pathlib.Path
 root = P.cwd()
+desktop = DesktopRelay()
 stream = VoiceStream(root / "voice")
 index = root / "titles.json"
 secret = (root / "worker.key").read_text().strip()
@@ -347,6 +349,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def desktop_request(self, mac=False):
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= (1000000 if mac else 16384):
+                raise ValueError()
+            data = json.loads(self.rfile.read(size))
+            if not isinstance(data, dict):
+                raise ValueError()
+            return self.send(desktop.mac(data) if mac else desktop.phone(data))
+        except (ValueError, TypeError, KeyError):
+            return self.send({}, 400)
+
     def voice_request(self, auth, mac=False):
         try:
             n = int(self.headers.get("Content-Length", 0))
@@ -364,6 +378,10 @@ class Handler(BaseHTTPRequestHandler):
     def handle_request(self):
         path = self.path
         auth = self.headers.get("Authorization", "")
+        if path == "/api/peak/desktop/mac" and self.command == "POST":
+            if not hmac.compare_digest(auth, "Bearer " + secret):
+                return self.send({}, 403)
+            return self.desktop_request(mac=True)
         if path == "/api/peak/voice/mac" and self.command == "POST":
             if not hmac.compare_digest(auth, "Bearer " + secret):
                 return self.send({}, 403)
@@ -384,6 +402,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
         except Exception:
             return self.send({}, 401)
+        if path == "/api/peak/desktop" and self.command == "POST":
+            return self.desktop_request()
         if path == "/api/peak/voice" and self.command == "POST":
             return self.voice_request(auth)
         if self.command == "GET":
@@ -436,5 +456,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    threading.Thread(target=desktop.sweep, daemon=True).start()
     threading.Thread(target=stream.sweep, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", 3016), Handler).serve_forever()
