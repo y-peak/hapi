@@ -5,7 +5,10 @@ internal data class MacSection(val id: String, val name: String, val pinned: Boo
 internal data class MacThread(
     val id: String, val title: String, val sid: String, val active: Boolean,
     val section: MacSection? = null, val position: Long = Long.MAX_VALUE,
-)
+    val hasFork: Boolean = false,
+) {
+    val nativeRemoval: String get() = if (hasFork) "archive" else "erase"
+}
 
 internal fun sidebarOrder(rows: List<MacThread>): List<MacThread> = rows.sortedWith(
     compareBy<MacThread> { when (it.section?.pinned) { true -> 0; false -> 1; null -> 2 } }

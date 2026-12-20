@@ -61,6 +61,20 @@ class HapiApiTest {
     }
 
     @Test
+    fun peakArchiveHasSeparateConfirmationAndRequiresToken() = runBlocking {
+        val token = "a".repeat(32)
+        assertFailsWith<IllegalArgumentException> { session.api.peakAction("archive", "one") }
+        server.enqueue(MockResponse().setBody("{}"))
+        session.api.peakAction("archive-request", "one")
+        assertEquals("/api/peak/archive-request/one", server.takeRequest().path)
+        server.enqueue(MockResponse().setBody("{}"))
+        session.api.peakAction("archive", "one", token)
+        val req = server.takeRequest()
+        assertEquals("/api/peak/archive/one", req.path)
+        assertEquals("""{"token":"$token"}""", req.body.readUtf8())
+    }
+
+    @Test
     fun peakProgressUsesDownloadedBytes() = runBlocking {
         val body = "x".repeat(250_000)
         server.enqueue(MockResponse().setBody(body))

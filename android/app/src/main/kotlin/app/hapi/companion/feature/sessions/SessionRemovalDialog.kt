@@ -33,54 +33,65 @@ internal fun MacRemovalDialog(
     synced: Boolean,
     online: Boolean,
     busy: Boolean,
-    confirmingErase: Boolean,
+    confirmingNative: Boolean,
     onDismiss: () -> Unit,
     onRemoveSync: () -> Unit,
-    onRequestErase: () -> Unit,
-    onErase: () -> Unit,
+    onRequestNative: () -> Unit,
+    onConfirmNative: () -> Unit,
+    hasFork: Boolean = false,
 ) {
-    val showOption = synced && !confirmingErase
-    var includeMac by remember(showOption) { mutableStateOf(false) }
+    val showOption = synced && !confirmingNative
+    var includeMac by remember(showOption, hasFork) { mutableStateOf(false) }
     val removeCopy = showOption && !includeMac
     SessionRemovalDialog(
         heading = when {
-            confirmingErase -> "永久删除会话？"
-            removeCopy -> "移除同步？"
+            confirmingNative && hasFork -> "归档 Mac 原记录？"
+            confirmingNative -> "永久删除会话？"
+            hasFork && !synced -> "归档 Mac 会话？"
+            hasFork || removeCopy -> "移除同步？"
             showOption -> "删除会话？"
             else -> "删除 Mac 会话？"
         },
         title = title,
         description = when {
-            confirmingErase && synced -> "Mac 原记录和同步副本将被永久删除，无法恢复。项目文件不受影响。"
-            confirmingErase -> "Mac 原记录将被永久删除，无法恢复。项目文件不受影响。"
+            confirmingNative && hasFork && synced -> "将移除手机和服务器上的副本，并把原会话移到 Mac 的归档中。已有分支仍可继续使用。"
+            confirmingNative && hasFork -> "原会话将移到 Mac 的归档中。已有分支仍可继续使用。"
+            hasFork && removeCopy -> "仅移除手机和服务器上的副本。\n分支正在使用原记录，可归档，不能删除。"
+            hasFork && synced -> "移除同步并归档 Mac 原记录。\n分支仍可使用，原记录会保留在归档中。"
+            hasFork -> "已有分支依赖这条会话，无法永久删除。归档可将它从最近会话中移除。"
+            confirmingNative && synced -> "Mac 原记录和同步副本将被永久删除，无法恢复。项目文件不受影响。"
+            confirmingNative -> "Mac 原记录将被永久删除，无法恢复。项目文件不受影响。"
             removeCopy -> "仅移除手机和服务器上的副本。\nMac 保留原记录，可随时恢复同步。"
-            showOption -> "将删除 Mac 原记录和所有同步副本。\n删除后无法恢复，下一步需再次确认。"
+            showOption -> "将删除 Mac 原记录和所有同步副本。\n删除后无法恢复，需再次确认。"
             else -> "会话仅保存在 Mac 上，手机只显示标题。删除后将无法恢复。"
-        } + if (!online) "\nMac 离线，暂时无法删除原记录。" else "",
+        } + if (!online) "\nMac 离线，暂时无法处理原记录。" else "",
         confirmLabel = when {
-            confirmingErase -> "永久删除"
-            removeCopy -> "移除同步"
-            else -> "下一步"
+            confirmingNative && hasFork -> "确认归档"
+            confirmingNative -> "永久删除"
+            synced -> "移除同步"
+            hasFork -> "归档会话"
+            else -> "删除会话"
         },
         destructive = !removeCopy,
+        showUnlink = hasFork || removeCopy,
         enabled = !busy && (removeCopy || online),
         onDismiss = onDismiss,
         onConfirm = when {
-            confirmingErase -> onErase
+            confirmingNative -> onConfirmNative
             removeCopy -> onRemoveSync
-            else -> onRequestErase
+            else -> onRequestNative
         },
         option = if (showOption) {
             {
                 // If the Mac goes offline, allow unchecking without silently changing the action.
-                MacEraseOption(includeMac, enabled = !busy && (online || includeMac)) { includeMac = it }
+                MacRemovalOption(includeMac, hasFork, enabled = !busy && (online || includeMac)) { includeMac = it }
             }
         } else null,
     )
 }
 
 @Composable
-private fun MacEraseOption(checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+private fun MacRemovalOption(checked: Boolean, hasFork: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -95,7 +106,7 @@ private fun MacEraseOption(checked: Boolean, enabled: Boolean, onChange: (Boolea
             colors = CheckboxDefaults.colors(checkedColor = colors.error, checkmarkColor = colors.onError),
         )
         Text(
-            "同时删除 Mac 原记录", style = MaterialTheme.typography.bodyMedium,
+            if (hasFork) "同时归档 Mac 原记录" else "同时删除 Mac 原记录", style = MaterialTheme.typography.bodyMedium,
             color = when {
                 !enabled -> colors.onSurface.copy(alpha = .38f)
                 checked -> colors.error
@@ -114,6 +125,7 @@ internal fun SessionRemovalDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
     destructive: Boolean = true,
+    showUnlink: Boolean = !destructive,
     enabled: Boolean = true,
     option: (@Composable () -> Unit)? = null,
 ) {
@@ -128,7 +140,7 @@ internal fun SessionRemovalDialog(
             Column(Modifier.verticalScroll(rememberScrollState()).padding(22.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.size(40.dp).background(accent.copy(alpha = .09f), CircleShape), contentAlignment = Alignment.Center) {
-                        ActionIcon(if (destructive) ActionGlyph.Delete else ActionGlyph.Unlink, Modifier.size(21.dp), accent)
+                        ActionIcon(if (showUnlink) ActionGlyph.Unlink else ActionGlyph.Delete, Modifier.size(21.dp), accent)
                     }
                     Text(heading, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 }

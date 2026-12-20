@@ -1,7 +1,10 @@
 """Only synthetic sidebar data. No access to the user's Codex or Hub."""
+import json
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
-from thread_actions import organize, PINNED
+from thread_actions import fork_parents, organize, PINNED
 
 
 class SidebarTest(unittest.TestCase):
@@ -18,6 +21,21 @@ class SidebarTest(unittest.TestCase):
     def run_op(self, op, value="", source=""):
         payload = {"tid": self.tid, "op": op, "value": value, "from": source}
         return organize(payload, self.call, self.attach, None)
+
+    def test_only_local_matching_headers_identify_fork_parents(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve()
+            for directory in ("sessions", "archived_sessions", "other"):
+                folder = root / directory
+                folder.mkdir()
+                path = folder / f"rollout-{self.child}.jsonl"
+                path.write_text("{")
+                self.assertFalse(fork_parents(root, [(self.child, str(path))]))
+                path.write_text(json.dumps(dict(type="session_meta", payload=dict(
+                    id=self.child, forked_from_id=self.tid))) + "\ninvalid second line")
+                self.assertFalse(fork_parents(root, [(self.tid, str(path))]))
+                parents = fork_parents(root, [(self.child, str(path))])
+                self.assertEqual(parents, set() if directory == "other" else {self.tid})
 
     def test_invalid_targets_and_names(self):
         self.assertFalse(self.run_op("move", "unknown")["ok"])

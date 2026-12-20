@@ -60,7 +60,11 @@ class ActiveWriter(Exception):
     """The original desktop process still owns this thread."""
 
 
-def restore(tid=None, payload=None, erase=False):
+class ForkDependency(Exception):
+    """Codex prevented deletion to preserve another thread's history."""
+
+
+def restore(tid=None, payload=None, removal=None):
     if payload is None and tid not in catalogue():
         raise ValueError()
     with open(local.base / "lock", "w") as lock:
@@ -87,6 +91,8 @@ def restore(tid=None, payload=None, erase=False):
                                 in err.get("message", "")
                             ):
                                 raise ActiveWriter()
+                            if method == "thread/delete" and "forked history still references" in err.get("message", ""):
+                                raise ForkDependency()
                             raise ValueError(method)
                         return obj["result"]
 
@@ -96,10 +102,13 @@ def restore(tid=None, payload=None, erase=False):
                 if payload["op"] in OPERATIONS:
                     return organize(payload, call, attach, codex)
                 return workspace(payload, call, attach)
-            if erase:
+            if removal in ("erase", "archive"):
+                parent = snapshot(codex)[1]["locations"].get(tid, {}).get("hasFork", False)
+                if parent != (removal == "archive"):
+                    return dict(ok=False, error="分支状态已变化，请刷新后重新选择")
                 thread = call("thread/read", dict(threadId=tid, includeTurns=False))["thread"]
                 if thread["id"] != tid or thread["status"]["type"] not in ("idle", "notLoaded"):
-                    return dict(ok=False, error="会话正在工作，请结束任务后再删除")
+                    return dict(ok=False, error="会话正在工作，请结束任务后再操作")
                 binding = next((t for t in api.api("peak/status")["threads"] if t["id"] == tid), None)
                 if not binding:
                     return dict(ok=False, error="会话已变更，请刷新")
@@ -107,9 +116,12 @@ def restore(tid=None, payload=None, erase=False):
                     session = api.api("sessions/" + binding["sid"])["session"]
                     if (session.get("thinking") or session.get("pendingRequestsCount") or session.get("attachedJob")
                             or session["metadata"].get("codexSessionId") != tid):
-                        return dict(ok=False, error="会话仍有任务或绑定已变化，暂不能删除")
-                call("thread/delete", dict(threadId=tid))
-                return dict(ok=tid not in catalogue())
+                        return dict(ok=False, error="会话仍有任务或绑定已变化，请刷新")
+                method = "thread/archive" if removal == "archive" else "thread/delete"
+                call(method, dict(threadId=tid))
+                if tid in catalogue():
+                    return dict(ok=False, error="Mac 尚未确认操作结果，请刷新会话列表")
+                return dict(ok=True)
             if tid not in {r["threadId"] for r in local.loaded()}:
                 result = call("thread/resume", dict(threadId=tid))
                 if result["thread"]["id"] != tid:
@@ -256,19 +268,25 @@ def run():
                         rapid_until = time.monotonic() + 60
                         result = restore(payload=response["payload"])
                         previous = None
-                    elif response["op"] == "erase":
-                        result = restore(tid=response["id"], erase=True)
+                    elif response["op"] in ("erase", "archive"):
+                        result = restore(tid=response["id"], removal=response["op"])
                     elif response["op"] == "release":
                         result = release(response["id"])
-                    else:
+                    elif response["op"] == "restore":
                         result = restore(response["id"])
+                    else:
+                        result = dict(ok=False, error="无法识别的操作，请更新 Mac 服务")
+                except ForkDependency:
+                    result = dict(ok=False, error="有分支仍在使用原记录，不能永久删除。可移除同步或归档。")
                 except ActiveWriter:
                     result = dict(ok=False, error="Mac 正在独立使用，请完全退出并重新打开 ChatGPT 后再恢复")
                 except Exception as e:
-                    print(response["op"], type(e).__name__, flush=True)
-                    result = dict(
-                        ok=False, error="操作未完成，请刷新并检查 Mac 上的 Codex 共享模式"
-                    )
+                    stage = str(e) if str(e) in ("thread/read", "thread/delete", "thread/archive") else ""
+                    print(response["op"], type(e).__name__, stage, flush=True)
+                    if response["op"] in ("erase", "archive"):
+                        result = dict(ok=False, error="未收到 Mac 的操作确认，同步副本已保留，请刷新后检查")
+                    else:
+                        result = dict(ok=False, error="操作未完成，请刷新并检查 Mac 上的 Codex 共享模式")
                 body = dict(key=response["key"], result=result)
                 continue
             time.sleep(0.65 if time.monotonic() < rapid_until else 4)

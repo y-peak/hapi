@@ -94,11 +94,11 @@ internal fun PeakPanel(
         scope.launch {
             try {
                 val result = JSONObject(api.peakAction(op, row.id, token))
-                if (op == "erase-request" && result.optBoolean("ok")) {
+                if (op == "${row.nativeRemoval}-request" && result.optBoolean("ok")) {
                     challenge = row to result.getString("token")
                     return@launch
                 }
-                if (result.optBoolean("ok") && op in listOf("erase", "remove")) onRemoved(row.sid)
+                if (result.optBoolean("ok") && op in listOf("erase", "archive", "remove") && row.sid.isNotBlank()) onRemoved(row.sid)
                 if (op == "restore") {
                     if (result.optBoolean("ok")) {
                         val sid = result.getString("sid").also { require(it.isNotBlank()) }
@@ -109,7 +109,8 @@ internal fun PeakPanel(
                 } else {
                     state = JSONObject(api.peakStatus())
                     if (!result.optBoolean("ok")) notify(result.optString("error","操作失败"))
-                    else if (op == "erase") notify("已删除 Mac 会话和同步副本")
+                    else if (op == "archive") notify("已归档 Mac 原记录，分支可继续使用")
+                    else if (op == "erase") notify(if (row.sid.isBlank()) "已删除 Mac 会话" else "已删除 Mac 会话和同步副本")
                     else notify("已移除同步，随时可以从 Mac 恢复")
                 }
                 refresh()
@@ -145,7 +146,8 @@ internal fun PeakPanel(
         List(rows?.length() ?: 0) { i ->
             val r = rows!!.getJSONObject(i)
             MacThread(r.getString("id"), r.getString("title"), r.optString("sid"), r.optBoolean("active"),
-                sections.find { it.id == r.optString("sectionId") }, r.optLong("position", Long.MAX_VALUE))
+                sections.find { it.id == r.optString("sectionId") }, r.optLong("position", Long.MAX_VALUE),
+                hasFork = r.optBoolean("hasFork"))
         }
     }
     // Invalidate old confirmations synchronously on a change of candidates,
@@ -236,8 +238,8 @@ internal fun PeakPanel(
         !online -> "Mac 离线，暂时没有可显示的会话"
         else -> "在 Mac 上新建 Codex 对话后，标题会显示在这里。"
     }
-    val pendingErase = challenge
-    val row = pendingErase?.first ?: confirm
+    val pendingNative = challenge
+    val row = pendingNative?.first ?: confirm
     if (row != null) key(row.id) {
         fun dismiss() {
             challenge = null
@@ -248,14 +250,15 @@ internal fun PeakPanel(
             synced = row.sid.isNotBlank(),
             online = online,
             busy = busy,
-            confirmingErase = pendingErase != null,
+            confirmingNative = pendingNative != null,
+            hasFork = row.hasFork,
             onDismiss = ::dismiss,
             onRemoveSync = { dismiss(); action(row, "remove") },
-            onRequestErase = { dismiss(); action(row, "erase-request") },
-            onErase = {
-                if (pendingErase != null) {
+            onRequestNative = { dismiss(); action(row, "${row.nativeRemoval}-request") },
+            onConfirmNative = {
+                if (pendingNative != null) {
                     dismiss()
-                    action(row, "erase", pendingErase.second)
+                    action(row, row.nativeRemoval, pendingNative.second)
                 }
             },
         )

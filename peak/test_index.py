@@ -96,6 +96,48 @@ class IndexTest(unittest.TestCase):
             self.assertFalse(s.action("user", "erase", self.tid, token)["ok"])
             call.assert_not_called()
 
+    def test_archive_and_erase_cannot_share_confirmation(self):
+        s = self.s
+        s.sidebar = {"locations": {self.tid: {"hasFork": True}}}
+        self.assertFalse(s.action("user", "erase-request", self.tid)["ok"])
+        token = s.action("user", "archive-request", self.tid)["token"]
+        self.assertFalse(s.action("user", "archive", self.tid, "wrong")["ok"])
+        s.sidebar = None
+        self.assertFalse(s.action("user", "erase", self.tid, token)["ok"])
+        self.assertFalse(s.action("user", "archive-request", self.tid)["ok"])
+        token = s.action("user", "erase-request", self.tid)["token"]
+        s.sidebar = {"locations": {self.tid: {"hasFork": True}}}
+        self.assertFalse(s.action("user", "archive", self.tid, token)["ok"])
+        self.assertEqual(s.commands, {})
+
+    def test_archive_needs_mac_ack_before_removing_the_bound_copy(self):
+        s = self.s
+        s.sidebar = {"locations": {self.tid: {"hasFork": True}}}
+        row = {self.tid: dict(sid="copy", active=False)}
+        for accepted in (False, True):
+            with self.subTest(accepted=accepted), patch.object(
+                s, "bindings", side_effect=[row, row, row, {}]
+            ), patch.object(s, "call") as call:
+                token = s.action("user", "archive-request", self.tid)["token"]
+                results = []
+                thread = threading.Thread(target=lambda: results.append(s.action("user", "archive", self.tid, token)))
+                thread.start()
+                for _ in range(100):
+                    job = s.agent({})
+                    if "key" in job:
+                        break
+                    s.time.sleep(.01)
+                self.assertEqual((job["id"], job["op"]), (self.tid, "archive"))
+                call.assert_not_called()
+                s.agent(dict(key=job["key"], result=dict(ok=accepted)))
+                thread.join(2)
+                self.assertEqual(results, [dict(ok=accepted)])
+                if accepted:
+                    call.assert_called_once_with("user", "sessions/copy", "DELETE")
+                else:
+                    call.assert_not_called()
+                self.assertFalse(s.action("user", "archive", self.tid, token)["ok"])
+
     def test_busy_session_cannot_be_removed(self):
         s = self.s
         with patch.object(s, "bindings", return_value={self.tid: dict(active=True, sid="copy")}), patch.object(s, "call") as call:

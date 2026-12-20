@@ -1,11 +1,44 @@
 """Native Codex sidebar operations. All writes go through the app server."""
+import json
 import sqlite3
+from functools import lru_cache
+from pathlib import Path
 import time
 import uuid
 
 # Built-in section, stable across Codex profiles (unlike a localized display name).
 PINNED = "01984de2-8f74-7c91-a3b2-5c5e937cf318"
 OPERATIONS = {"rename", "move", "create-section", "fork"}
+
+
+@lru_cache(maxsize=4096)
+def _fork_source(root, tid, rollout):
+    # thread/list omits forkedFromId. Only inspect the immutable local session
+    # header, never a turn. Cache the ID, not the header or the transcript.
+    path = Path(rollout).resolve()
+    if not path.is_relative_to(root / "sessions") and not path.is_relative_to(root / "archived_sessions"):
+        return None
+    if not path.name.endswith(f"-{tid}.jsonl") or not path.is_file():
+        raise ValueError("missing rollout")
+    with path.open("rb") as f:
+        entry = json.loads(f.readline(1024 * 1024))
+    data = entry["payload"]
+    if entry["type"] == "session_meta" and data["id"] == tid:
+        return data.get("forked_from_id")
+
+
+def fork_parents(codex, rows):
+    root = codex.resolve()
+    parents = set()
+    for tid, path in rows:
+        try:
+            parent = _fork_source(root, tid, path)
+            if parent:
+                parents.add(str(uuid.UUID(parent)))
+        except (OSError, KeyError, ValueError, TypeError, AttributeError, RuntimeError):
+            # Incomplete/new rollouts are retried. Native delete is still authoritative.
+            continue
+    return parents
 
 
 def snapshot(codex):
@@ -22,6 +55,10 @@ def snapshot(codex):
             titles[tid] = " ".join((label or "").split())[:80] or "未命名 " + tid[-6:]
             if section:
                 locations[tid] = dict(sectionId=section, position=position)
+        # Archived branches can still require their original history.
+        parents = fork_parents(codex, db.execute("SELECT id,rollout_path FROM threads"))
+        for tid in parents.intersection(titles):
+            locations.setdefault(tid, {})["hasFork"] = True
         return titles, dict(sections=sections, locations=locations)
 
 

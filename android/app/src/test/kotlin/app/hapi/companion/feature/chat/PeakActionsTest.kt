@@ -59,14 +59,14 @@ class PeakActionsTest {
 
     private val macOnline = mutableStateOf(true)
 
-    private fun showRemoval(synced: Boolean, online: Boolean = true, challenge: Boolean = false) {
+    private fun showRemoval(synced: Boolean, online: Boolean = true, challenge: Boolean = false, hasFork: Boolean = false) {
         macOnline.value = online
         compose.setContent {
             HapiTheme {
                 MacRemovalDialog(
-                    "会话", synced, macOnline.value, busy = false, confirmingErase = challenge,
+                    "会话", synced, macOnline.value, busy = false, confirmingNative = challenge, hasFork = hasFork,
                     onDismiss = { actions += "cancel" }, onRemoveSync = { actions += "remove" },
-                    onRequestErase = { actions += "request" }, onErase = { actions += "erase" },
+                    onRequestNative = { actions += "request" }, onConfirmNative = { actions += if (hasFork) "archive" else "erase" },
                 )
             }
         }
@@ -76,13 +76,13 @@ class PeakActionsTest {
         showRemoval(false)
         compose.onNodeWithText("移除同步").assertDoesNotExist()
         compose.onNodeWithText("永久删除").assertDoesNotExist()
-        compose.onNodeWithText("下一步").performClick()
+        compose.onNodeWithText("删除会话").performClick()
         assertEquals(listOf("request"), actions)
     }
 
     @Test fun offlineMacCannotBeErased() {
         showRemoval(false, online = false)
-        compose.onNodeWithText("下一步").assertIsNotEnabled()
+        compose.onNodeWithText("删除会话").assertIsNotEnabled()
         compose.onNodeWithText("取消").performClick()
         assertEquals(listOf("cancel"), actions)
     }
@@ -94,15 +94,15 @@ class PeakActionsTest {
         assertEquals(listOf("remove"), actions)
     }
 
-    @Test fun selectingMacOnlyChangesScopeUntilNext() {
+    @Test fun selectingMacPreservesLabelAndOnlyRequestsConfirmation() {
         showRemoval(true)
         val option = compose.onNodeWithText("同时删除 Mac 原记录")
         option.assertIsOff().performClick()
         option.assertIsOn()
-        compose.onNodeWithText("移除同步").assertDoesNotExist()
+        compose.onNodeWithText("下一步").assertDoesNotExist()
         compose.onNodeWithText("永久删除").assertDoesNotExist()
         assertEquals(emptyList(), actions)
-        compose.onNodeWithText("下一步").performClick()
+        compose.onNodeWithText("移除同步").performClick()
         assertEquals(listOf("request"), actions)
     }
 
@@ -122,12 +122,29 @@ class PeakActionsTest {
         val option = compose.onNodeWithText("同时删除 Mac 原记录")
         option.performClick()
         compose.runOnIdle { macOnline.value = false }
-        compose.onNodeWithText("下一步").assertIsNotEnabled()
+        compose.onNodeWithText("移除同步").assertIsNotEnabled()
         option.assertIsOn().performClick()
         option.assertIsOff().assertIsNotEnabled()
         compose.onNodeWithText("移除同步").assertIsEnabled()
         compose.onNodeWithText("取消").performClick()
         assertEquals(listOf("cancel"), actions)
+    }
+
+    @Test fun parentKeepsTheSameButtonButOnlyOffersArchive() {
+        showRemoval(true, hasFork = true)
+        compose.onNodeWithText("同时删除 Mac 原记录").assertDoesNotExist()
+        compose.onNodeWithText("同时归档 Mac 原记录").assertIsOff().performClick()
+        compose.onNodeWithText("下一步").assertDoesNotExist()
+        assertEquals(emptyList(), actions)
+        compose.onNodeWithText("移除同步").performClick()
+        assertEquals(listOf("request"), actions)
+    }
+
+    @Test fun parentConfirmationCannotOfferPermanentDeletion() {
+        showRemoval(true, challenge = true, hasFork = true)
+        compose.onNodeWithText("永久删除").assertDoesNotExist()
+        compose.onNodeWithText("确认归档").performClick()
+        assertEquals(listOf("archive"), actions)
     }
 
     @Test fun secondConfirmationCanErase() {

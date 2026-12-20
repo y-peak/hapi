@@ -185,20 +185,28 @@ def action(auth, op, tid, token=""):
         if (tid not in titles or tid in commands
                 or commands.get("mac", {}).get("payload", {}).get("tid") == tid):
             return dict(ok=False, error="会话不存在或正在处理")
-        if op == "erase-request":
+        native = op in ("erase", "archive")
+        if native or op in ("erase-request", "archive-request"):
+            mode = op.removesuffix("-request")
+            parent = (sidebar or {}).get("locations", {}).get(tid, {}).get("hasFork", False)
+            if parent and mode == "erase":
+                return dict(ok=False, error="有分支在使用原记录，不能永久删除。请移除同步或更新后选择归档")
+            if not parent and mode == "archive":
+                return dict(ok=False, error="分支状态已变化，请刷新后重新选择")
+        if op in ("erase-request", "archive-request"):
             if not online():
                 return dict(ok=False, error="请在 Mac 上线后操作")
             nonce = uuid.uuid4().hex
-            confirmations[tid] = (requester, nonce, time.monotonic() + 90, titles[tid])
+            confirmations[tid] = (requester, nonce, time.monotonic() + 90, titles[tid], mode)
             return dict(ok=True, token=nonce)
-        if op == "erase":
+        if native:
             expected = confirmations.get(tid)
             if (not expected or expected[0] != requester or not isinstance(token, str)
                     or not hmac.compare_digest(expected[1], token)
-                    or expected[2] < time.monotonic() or titles[tid] != expected[3]):
+                    or expected[2] < time.monotonic() or titles[tid] != expected[3] or expected[4] != op):
                 return dict(ok=False, error="确认已失效，请重新选择会话")
             confirmations.pop(tid)
-        cmd = dict(op=op, key=uuid.uuid4().hex, event=threading.Event(), sent=op in ("remove", "erase"))
+        cmd = dict(op=op, key=uuid.uuid4().hex, event=threading.Event(), sent=native or op == "remove")
         commands[tid] = cmd
     try:
         row = bindings(auth).get(tid)
@@ -207,7 +215,7 @@ def action(auth, op, tid, token=""):
             if (snapshot.get("thinking") or snapshot.get("pendingRequestsCount") or snapshot.get("attachedJob")
                     or snapshot.get("metadata", {}).get("codexSessionId") != tid):
                 return dict(ok=False, error="会话正在工作或绑定已变更，请刷新后重试")
-        if op == "erase":
+        if native:
             if not online():
                 return dict(ok=False, error="Mac 当前离线")
             with lock:
@@ -216,16 +224,16 @@ def action(auth, op, tid, token=""):
                 return dict(ok=False, error="Mac 未确认，请刷新检查会话")
             if not cmd["result"].get("ok"):
                 return cmd["result"]
-        if op in ("remove", "erase"):
+        if native or op == "remove":
             if row:
                 path = "sessions/" + row["sid"]
-                if op == "erase":
-                    # Native deletion may have disconnected the bridge already.
+                if native:
+                    # Native removal may have disconnected the bridge already.
                     current = bindings(auth).get(tid)
                     if not current:
                         return dict(ok=True)
                     if current["sid"] != row["sid"]:
-                        return dict(ok=False, error="Mac 已删除，服务器绑定已更换，请刷新")
+                        return dict(ok=False, error="Mac 操作已完成，服务器绑定已更换，请刷新")
                     row = current
                 if row["active"]:
                     call(auth, path + "/archive", "POST")
@@ -315,10 +323,10 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < n <= 8192:
                 return self.send({}, 400)
             return self.send(mac(json.loads(self.rfile.read(n))))
-        match = re.fullmatch("/api/peak/(restore|remove|release|erase-request|erase)/([a-f0-9-]{36})", path)
+        match = re.fullmatch("/api/peak/(restore|remove|release|erase-request|erase|archive-request|archive)/([a-f0-9-]{36})", path)
         if match and self.command == "POST":
             token = ""
-            if match.group(1) == "erase":
+            if match.group(1) in ("erase", "archive"):
                 n = int(self.headers.get("Content-Length", 0))
                 if not 0 < n <= 256:
                     return self.send({}, 400)
