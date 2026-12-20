@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.sessions
 
+import app.hapi.companion.feature.home.HomeTabSelection
 import app.hapi.data.api.ApiError
 import app.hapi.data.sse.ConnectionState
 import app.hapi.data.store.LastSeenState
@@ -223,6 +224,7 @@ class SessionListViewModel(
     private val cursorChatStoreProbe: suspend (String) -> CursorChatStoreStatus = {
         error("cursor chat-store probe not wired")
     },
+    internal val homeTab: HomeTabSelection = HomeTabSelection(),
 ) {
     // Reuse the native sidebar when returning from chat. Scoped to this Hub
     // holder only, never written to saved state or disk.

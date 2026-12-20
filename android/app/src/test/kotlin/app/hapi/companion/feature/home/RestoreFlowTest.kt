@@ -30,6 +30,33 @@ class RestoreFlowTest {
     @get:Rule val compose = createComposeRule()
     private val tid = "00000000-1111-2222-3333-444444444444"
 
+    @Test fun homeRetainsChosenTabUntilNewHubLifetime() {
+        val selection = mutableStateOf(HomeTabSelection())
+        val home = mutableStateOf(true)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).code(200).message("OK").protocol(Protocol.HTTP_1_1)
+                .body("""{"online":true,"threads":[]}""".toResponseBody()).build()
+        }.build()
+        val api = HapiApi("https://fixture.invalid", client)
+        compose.setContent {
+            HapiTheme {
+                if (home.value) Column {
+                    PeakPanel(api, {}, {}, emptyMap(), "", false, selection = selection.value) {}
+                }
+            }
+        }
+        compose.onNodeWithText("全部", substring = true).assertIsSelected()
+        for (label in listOf("已同步", "仅本地")) {
+            compose.onNodeWithText(label).performClick()
+            compose.runOnIdle { home.value = false }
+            compose.onNodeWithText(label).assertDoesNotExist()
+            compose.runOnIdle { home.value = true }
+            compose.onNodeWithText(label).assertIsSelected()
+        }
+        compose.runOnIdle { selection.value = HomeTabSelection() }
+        compose.onNodeWithText("全部", substring = true).assertIsSelected()
+    }
+
     @Test fun suppressOnlyEarlyEchoOfExactThread() {
         val old = MacThread(tid, "同名", "old", false)
         val visible = mapOf("old" to tid, "echo" to tid, "other" to "other-thread", "no-id" to null)

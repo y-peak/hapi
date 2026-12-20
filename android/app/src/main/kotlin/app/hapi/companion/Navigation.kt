@@ -1103,6 +1103,7 @@ private class SessionListViewModelHolder : ViewModel() {
             lastSeenStore = hubGraph.lastSeenStore,
             scope = nextScope,
             hubKey = hubGraph.hubUrl,
+            homeTab = hubGraph.homeTab,
             connectionState = hubGraph.sseEngine.connectionState(SseSubscriptionKey.Global),
             orderStore = orderStore,
             cursorChatStoreProbe = hubGraph.session.api::getCursorChatStoreStatus,

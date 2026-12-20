@@ -14,6 +14,11 @@ import app.hapi.data.api.HapiApi
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
+/** Shared by home screens for this active Hub only. Never restore after process death. */
+class HomeTabSelection {
+    internal var current by mutableStateOf(FeedTab.All)
+}
+
 internal class HomeFeed(
     val feed: PeakFeed,
     val tab: FeedTab,
@@ -44,9 +49,10 @@ internal fun PeakPanel(
     query: String, filters: Boolean,
     indexOwner: app.hapi.companion.feature.sessions.SessionListViewModel? = null,
     sessions: Map<String, app.hapi.companion.feature.sessions.SessionRowUi> = emptyMap(),
+    selection: HomeTabSelection = indexOwner?.homeTab ?: remember(api) { HomeTabSelection() },
     refresh: () -> Unit,
 ): HomeFeed {
-    var tab by remember { mutableStateOf(FeedTab.All) }
+    val tab = selection.current
     var reload by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -255,7 +261,7 @@ internal fun PeakPanel(
     if (query.isBlank()) PeakHeader(status, online, if (showDock) null else updateButton(updates?.latest, transfer)) {
         updates?.open()
     }
-    FeedTabs(feed, tab) { tab = it }
+    FeedTabs(feed, tab) { selection.current = it }
     if (busy && restoring == null && updates?.offer == null) LinearProgressIndicator(Modifier.fillMaxWidth())
     val empty = when {
         failed -> "暂时连不上服务器，正在重试…"

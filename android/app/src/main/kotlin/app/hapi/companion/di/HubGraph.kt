@@ -1,5 +1,6 @@
 package app.hapi.companion.di
 
+import app.hapi.companion.feature.home.HomeTabSelection
 import app.hapi.companion.feature.chat.attachments.AttachmentVault
 import app.hapi.companion.feature.chat.attachments.ComposerAttachments
 import android.content.Context
@@ -85,6 +86,8 @@ class HubGraph(
 
     /** Child of nothing on purpose: cancelled explicitly in [close]. */
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    internal val homeTab = HomeTabSelection()
 
     private val normalizedPrimaryUrl: String = HubUrls.normalize(hubUrl) ?: hubUrl.trimEnd('/')
 
