@@ -76,6 +76,46 @@ class TaskNotificationTest {
         assertTrue(manager.activeNotifications.isEmpty())
     }
 
+    @Test fun questionsNeedBothTheCurrentTurnAndAPendingHubRequest() {
+        val alerts = QuestionAlerts()
+        val events = mutableListOf<String>()
+        val q = "codex-async-question:live"
+        val row = SessionSummary(id = "chat", active = true,
+            pendingRequests = listOf(PendingRequest(q, "input", "tool", 1)))
+        assertTrue(row.copy(thinking = false).needsTaskWatch)
+        assertFalse(row.copy(active = false).needsTaskWatch)
+        fun sample(pending: SessionSummary?, confirmed: Set<String>, foreground: Boolean = false) {
+            alerts.update("chat", pending, confirmed, foreground,
+                { events.add("show $it") }, { events.add("clear $it") })
+        }
+        sample(row, setOf("codex-async-question:old"))
+        sample(row.copy(active = false), setOf(q))
+        sample(row, setOf(q), true)
+        sample(null, setOf(q))
+        assertTrue(events.isEmpty())
+        repeat(2) { sample(row, setOf(q)) }
+        sample(row, emptySet())
+        sample(row, setOf(q))
+        sample(row.copy(pendingRequests = emptyList()), setOf(q))
+        assertEquals(listOf("show chat", "clear chat", "show chat", "clear chat"), events)
+        assertTrue(alerts.empty)
+    }
+
+    @Test fun questionNotificationOpensOnlyTheTargetSession() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        NotificationChannels.ensureCreated(app)
+        val manager = app.getSystemService(NotificationManager::class.java)!!
+        PushNotifications.question(app, "private-session")
+        val n = manager.activeNotifications.single().notification
+        assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)
+        assertFalse(n.extras.getString(Notification.EXTRA_TEXT).orEmpty().contains("private-session"))
+        assertTrue(n.actions.isNullOrEmpty())
+        assertEquals("private-session", shadowOf(n.contentIntent).savedIntent.getStringExtra(PushNotifications.EXTRA_SESSION_ID))
+        PushNotifications.cancel(app, "question-private-session")
+        assertTrue(manager.activeNotifications.isEmpty())
+    }
+
     @Test fun backgroundAlertsOnlyOncePerLivePermission() {
         val alerts = ApprovalAlerts()
         val events = mutableListOf<String>()

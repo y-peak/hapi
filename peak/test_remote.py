@@ -67,5 +67,45 @@ class TestDesktopRelay(unittest.TestCase):
         self.assertFalse(self.r.mac(self.host)["watch"])
         self.assertNotIn("image",self.send(op="read"))
 
+    def test_screen_gate_is_never_a_share(self):
+        self.r.mac(dict(self.host,stop=True,reason="locked"))
+        self.assertEqual("locked", self.send(op="status")["reason"])
+        self.assertFalse(self.send(op="status")["online"])
+        self.assertFalse(self.send(op="availability",reason="permission")["ok"])
+        self.assertTrue(self.r.mac(dict(op="availability", reason="permission"))["ok"])
+        self.assertFalse(self.r.mac(dict(op="availability", reason="private text"))["ok"])
+        self.assertEqual("permission", self.send(op="status")["reason"])
+        self.assertNotIn("reason", self.r.phone(dict(op="status")))
+        self.assertFalse(self.send(op="join")["ok"])
+        self.now += 43201
+        self.assertNotIn("reason", self.send(op="status"))
+
+    def test_deadline_ends_view_even_before_heartbeat_timeout(self):
+        self.pair()
+        self.r.mac(dict(self.host, remaining=4))
+        self.assertNotIn("remaining", self.r.phone(dict(op="status")))
+        self.now += 3
+        self.assertEqual(1, self.send(op="status")["remaining"])
+        self.now += 1
+        status = self.send(op="status")
+        self.assertFalse(status["online"])
+        self.assertEqual("expired", status["reason"])
+        self.assertNotIn("remaining", status)
+        self.assertNotIn("image", self.send(op="read"))
+        self.assertFalse(self.send(**self.action)["ok"])
+
+    def test_new_share_replaces_reason_and_ignores_late_failure(self):
+        self.r.mac(dict(self.host,stop=True,reason="expired"))
+        self.r.mac(dict(self.host,remaining=3600))
+        self.assertFalse(self.r.mac(dict(op="availability", reason="permission"))["ok"])
+        data = self.send(op="status")
+        self.assertNotIn("reason", data)
+        self.assertTrue(data["online"])
+        self.now += 3
+        self.assertEqual(3597,self.send(op="status")["remaining"])
+        self.now += 10
+        self.assertEqual("offline", self.send(op="status")["reason"])
+        self.assertFalse(self.send(op="status")["online"])
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,4 +4,5 @@
     <string name="peak_task_sync">正在同步任务状态</string>
     <string name="peak_task_approval">待授权</string>
     <string name="peak_task_review">点按查看请求并决定是否允许</string>
+    <string name="peak_task_question">Codex 等你回复</string>
 </resources>

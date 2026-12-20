@@ -26,6 +26,7 @@ class RemoteRecoveryTest {
     private var visible by mutableStateOf(true)
     private val joins = AtomicInteger()
     private val reads = AtomicInteger()
+    private val offlineChecks = AtomicInteger()
     private val leaves = AtomicInteger()
     private val calls = AtomicInteger()
     @Volatile private var share = "a"
@@ -33,6 +34,7 @@ class RemoteRecoveryTest {
     @Volatile private var flags = 0
 
     @Volatile private var offline = false
+    @Volatile private var cause = ""
     @Volatile private var mainThreadRead = false
     @Volatile private var uiThread: Thread? = null
 
@@ -42,8 +44,9 @@ class RemoteRecoveryTest {
             val buffer = okio.Buffer()
             req.body?.writeTo(buffer)
             val op = if (req.body != null) JSONObject(buffer.readUtf8()).getString("op") else ""
+            if (op == "status" && offline) offlineChecks.incrementAndGet()
             val reply = when (op) {
-                "status" -> """{"ok":true,"online":${!offline},"share":"$share"}"""
+                "status" -> """{"ok":true,"online":${!offline},"share":"$share","reason":"$cause","remaining":300}"""
                 "join" -> { joins.incrementAndGet(); """{"ok":true}""" }
                 "read" -> {
                     reads.incrementAndGet()
@@ -94,11 +97,34 @@ class RemoteRecoveryTest {
         render()
         offline = true
         expired = true
+        compose.waitUntil(5000) { offlineChecks.get() > 0 }
         compose.waitUntil(5000) {
+            // Advance the Compose coroutine's retry delay independently of the host CPU.
+            compose.mainClock.advanceTimeBy(250)
             compose.onAllNodesWithText("Mac 共享已停止，请重新开启").fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals(2, offlineChecks.get())
         compose.onNodeWithText("连接").assertExists()
         assertEquals(1, joins.get())
+        assertEquals(0, calls.get())
+    }
+
+    @Test fun permissionFailureExplainsRecoveryAndClearsOnReconnect() {
+        render()
+        compose.onNodeWithText("结束", substring = true).assertExists()
+        cause = "permission"
+        offline = true
+        expired = true
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("Mac 需要录屏权限").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(1, offlineChecks.get())
+        compose.onNodeWithText("屏幕与系统音频录制", substring = true).assertExists()
+        compose.onNodeWithText("结束", substring = true).assertDoesNotExist()
+        offline = false
+        compose.onNodeWithText("连接").performClick()
+        compose.waitUntil(5000) { joins.get() == 2 }
+        compose.onNodeWithText("屏幕与系统音频录制", substring = true).assertDoesNotExist()
         assertEquals(0, calls.get())
     }
 

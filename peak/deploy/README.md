@@ -99,8 +99,8 @@ mkdir -p -m 700 "$HOME/Peak-Voice"
 ### 部署
 
 1. Hub 的 peak-index 需要同一版本的 server.py、remote.py、voice_stream.py。已有部署先备份，放入 /opt/peak-hapi 后重启 peak-index，复查原会话索引。已有 /api/peak/ 反代可用。保持 HTTPS，禁用请求体与响应体日志，不要交给会缓存私有内容的代理。
-2. 在已完成 Peak 绑定的 Apple Silicon Mac 上使用 macOS 14 或以上版本和 Swift 命令行工具，运行 `bash peak/desktop/build.sh`。首次构建从 [WebRTC 预编译包](https://github.com/stasel/WebRTC/releases/tag/159.0.0) 下载 macOS 框架，按 [脚本](../desktop/webrtc.sh) 中的 SHA-256 校验并缓存，构建时带入许可证。默认安装至 `~/Applications/Peak Desktop.app`。本地临时签名仅供自用，重新构建后 macOS 可能要求再次授权。沿用当前用户的 Hub 及 worker.key，应用不会替用户开启共享。
-3. 打开 Peak Desktop。仅查看需要屏幕录制权限。要操作电脑，先勾选「允许手机操作电脑」，并按系统提示授予辅助功能权限。macOS 提示退出重开时，重开后再点「开始共享」。保持窗口打开，可以切换到其他应用。从 peak.44 起，只需在手机首次配对时扫描 Hub 二维码。Mac 开始共享后，在同一主账号手机上打开「远控」会尝试连接。旧 Mac 面板的 8 位码仅供 peak.43 使用。最多共享 4 小时，锁屏、休眠、切换用户、停止共享和关闭窗口会终止共享。
+2. 在已完成 Peak 绑定的 Apple Silicon Mac 上使用 macOS 14 或以上版本和 Swift 命令行工具，运行 `bash peak/desktop/build.sh`。首次构建从 [WebRTC 预编译包](https://github.com/stasel/WebRTC/releases/tag/159.0.0) 下载 macOS 框架，按 [脚本](../desktop/webrtc.sh) 中的 SHA-256 校验并缓存，构建时带入许可证。默认安装至 `~/Applications/Peak Desktop.app`。本地临时签名仅供自用，重新构建后 macOS 可能要求再次授权。沿用当前用户的 Hub 及 worker.key，常规打开应用时默认不共享。
+3. 打开 Peak Desktop。仅查看需要屏幕录制权限。要操作电脑，先勾选「允许手机操作电脑」，并按系统提示授予辅助功能权限。macOS 提示退出重开时，重开后再点「开始共享」。保持窗口打开，可以切换到其他应用。从 peak.44 起，只需在手机首次配对时扫描 Hub 二维码。Mac 开始共享后，在同一主账号手机上打开「远控」会尝试连接。旧 Mac 面板的 8 位码仅供 peak.43 使用。常规模式最多共享 4 小时，限时只读模式最长 12 小时。锁屏、休眠、切换用户、停止共享和关闭窗口会终止共享。
 4. 主屏幕上的窗口和通知可能出现在手机上。中转画面、声音、文件和指令走分段 HTTPS，服务器能读取中转内容。直连的视频数据在设备之间传输。请只连接可信 Hub。同一 Hub 默认命名空间主账号已登录的设备共享远控资格，同时只接入一个查看者。切后台或离开远控页会暂停接收和录音，返回会尝试恢复。手动断开后不会自动恢复，点「连接」重新查看。彻底关闭请在 Mac 点「停止共享」。
 
 ### 一次配对与断线恢复（peak.44）
@@ -130,3 +130,13 @@ mkdir -p -m 700 "$HOME/Peak-Voice"
 - **任务**。在远控页选择已同步的 Codex 会话后沿用首页任务状态和已读逻辑。「查看会话」可进入已选会话处理回复或授权，使用原有 Codex 任务通知。未另行监视第三方应用窗口中的文字。离开远控页不会停止 Codex 任务。
 - **验收边界**。按 [Sharkode Community](https://github.com/challmy/Sharkode/tree/68bb27c) 的个人远控场景独立实现。未打包其源码或官方服务。与原版在传输、语音规划和文件规格上仍有差异，适用组合为安卓手机与 Mac。
 - **复测直连**。在已装 Chrome、Node、Playwright 的 Apple Silicon Mac 上运行 `bash peak/desktop/tests/check-peer.sh`。它使用临时目录交换连接信息，用合成 NV12 画面验证直连 video/H264 及中转编解码器连续输出，不访问 Hub 或用户桌面。
+
+### peak.48 限时查看与故障定位
+
+1. 先在服务器备份现有 `remote.py`。在隔离目录运行 `python3 -B -m unittest test_remote test_desktop_media`，核对 SHA-256，确认没有正在观看的设备，再替换文件并重启 `peak-index`。检查 Hub、索引和语音服务健康。无需改动网络入口或数据库。
+2. 按上面的步骤安装 Peak Desktop 1.5.1。构建支持从环境变量 `PEAK_CODESIGN_IDENTITY` 读取本机已有的代码签名身份。不同版本应沿用同一个签名身份和应用路径。留空使用临时签名，升级后旧的录屏授权可能失效。用 `codesign --verify --deep --strict "$HOME/Applications/Peak Desktop.app"` 核对应用完整性，授权仍以实际开始共享结果为准。
+3. 在 Mac 上解锁并打开 Peak Desktop。若系统提示需要录屏权限，在「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」中允许该应用。如果旧条目已勾选却仍被拒绝，点应用内「在访达中显示当前应用」定位安装包，移除旧条目后添加当前版本。退出并重新打开，点「开始共享」。仅查看无需辅助功能。
+4. 「限时只读查看」最多 12 小时。它会保持屏幕亮起，周围的人也可能看到桌面。手机可以查看主屏幕和可见窗口，电脑操作、其他显示器、文件和音频均关闭。用户主动锁屏、切换账户、休眠、关闭窗口或到期都会停止共享，解锁后需要重新开始。请在可信环境使用。
+5. 在已解锁且应用已退出时，也可本地执行 [share-view.sh](../desktop/share-view.sh)，例如 `bash peak/desktop/share-view.sh 120` 限时两小时。接受 1 至 720 分钟，默认 240 分钟。脚本不会中断已打开的应用，也不安装启动项。启动请求只在 90 秒内有效，截止时间从发出请求起算。若命令超时，以 Mac 共享面板及手机实测为准。
+6. 已配对的主账号打开「远控」。Mac 连接成功后显示预计结束时间，看到首帧再核对视频线路。权限不足、锁屏、休眠、到期、断开或失败时，手机显示上次报告的原因。状态只在服务器内存中保留，开始下一轮共享后清空，最长 12 小时。若心跳先中断，可能只能看到连接中断。验证断开后不可再下发操作。
+7. 自托管安卓无 FCM 时，允许通知后可接收已关注 Codex 会话的待授权、待回复和完成提醒。远控页成功发出任务也会启动已有的跟踪服务。待回复需要当前 Mac 轮次和 Hub 未完成请求同时匹配。提醒不包含正文，点按打开会话。测试使用 `:app:testDebugUnitTest --tests '*feature.remote.*' --tests '*fcm.*'`，用模拟会话验证历史问题不提醒、回复后撤销提醒。

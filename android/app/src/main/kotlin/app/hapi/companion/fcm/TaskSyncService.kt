@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import app.hapi.companion.HapiApp
+import app.hapi.companion.feature.sessions.currentQuestions
+import app.hapi.protocol.wire.SessionSummary
 import app.hapi.data.push.PushPayload
 import kotlinx.coroutines.withTimeoutOrNull
 import app.hapi.companion.di.HubGraph
@@ -30,6 +32,8 @@ class TaskSyncService : Service() {
     private var owner: HubGraph? = null
     private var tasks = TaskTracker()
     private val alerts = ApprovalAlerts()
+    private val questions = QuestionAlerts()
+    private fun cancelQuestion(id: String) = PushNotifications.cancel(this, "question-$id")
     private val graph get() = (application as HapiApp).appGraph
     private fun now() = SystemClock.elapsedRealtime() / 1000
 
@@ -61,7 +65,7 @@ class TaskSyncService : Service() {
     private suspend fun monitor(hub: HubGraph) {
         var retry = 0
         while (graph.activeHubGraph.value === hub && enabled(this) && tasks.ids.isNotEmpty()) {
-            syncApprovals(hub)
+            val summaries = syncApprovals(hub)
             try {
                 for (ids in tasks.ids.chunked(16)) {
                     val response = JSONObject(hub.session.api.peakTasks(ids))
@@ -71,6 +75,12 @@ class TaskSyncService : Service() {
                     val rows = response.getJSONObject("states")
                     for (id in ids) {
                         val row = rows.optJSONObject(id)
+                        // A failed fetch is unknown. A completed / missing turn is definitive.
+                        val confirmed = currentQuestions(row)
+                        if (summaries != null || confirmed.isEmpty()) {
+                            questions.update(id, summaries?.get(id), confirmed, graph.foreground,
+                                { PushNotifications.question(this, it) }, ::cancelQuestion)
+                        }
                         if (row == null) {
                             tasks.missing(id, now())
                             continue
@@ -95,30 +105,33 @@ class TaskSyncService : Service() {
                 if (++retry >= 10) break
             }
             tasks.expire(now())
+            questions.retain(tasks.ids.toSet(), ::cancelQuestion)
             if (tasks.ids.isNotEmpty()) delay(if (retry == 0) 3500L else 10_000L)
         }
         stopSelf()
     }
 
     private fun clearAlerts() {
+        questions.retain(emptySet(), ::cancelQuestion)
         alerts.update(emptyList(), emptySet(), true, {}, { PushNotifications.cancel(this, "approval-$it") })
     }
 
     // The native turn may still be running while a command awaits approval.
     // Only the Hub knows the live permission IDs. Never infer them from thinking.
-    private suspend fun syncApprovals(hub: HubGraph) {
-        if (graph.foreground && alerts.empty) return
+    private suspend fun syncApprovals(hub: HubGraph): Map<String, SessionSummary>? {
+        if (graph.foreground && alerts.empty && questions.empty) return null
         val rows = try {
-            withTimeoutOrNull(3000) { hub.session.api.getSessions().sessions } ?: return
+            withTimeoutOrNull(3000) { hub.session.api.getSessions().sessions } ?: return null
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return // A failed summary fetch must not block completion tracking.
+            return null // A failed summary fetch must not block completion tracking.
         }
-        if (graph.activeHubGraph.value !== hub) return
+        if (graph.activeHubGraph.value !== hub) return null
         alerts.update(rows, tasks.ids.toSet(), graph.foreground,
             { PushNotifications.approval(this, it) },
             { PushNotifications.cancel(this, "approval-$it") })
+        return rows.associateBy { it.id }
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) { stopSelf() }

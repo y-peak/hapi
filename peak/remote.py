@@ -38,10 +38,19 @@ class DesktopRelay:
 
     def reset(self):
         self.share = self.pin = None
+        self.reason = None
+        self.reason_until = 0
+        self.finish = None
         self.control = False
         self.failures = []
         self.host_seen = 0
         self.drop()
+
+    def unavailable(self, reason):
+        # No identifiers, window names, OS errors, credentials or frames.
+        self.reset()
+        self.reason = reason
+        self.reason_until = self.clock() + 43200
 
     def drop(self):
         self.client = None
@@ -178,8 +187,12 @@ class DesktopRelay:
 
     def expire(self):
         now = self.clock()
-        if now - self.host_seen >= 10:
-            self.reset()
+        if self.share and self.finish is not None and now >= self.finish:
+            self.unavailable("expired")
+        elif self.share and now - self.host_seen >= 10:
+            self.unavailable("offline")
+        if self.reason and now >= self.reason_until:
+            self.reason = None
         if now - self.viewer_seen >= 12:
             self.drop()
         self.uploads = {k:v for k,v in self.uploads.items() if now-v[2] < 180}
@@ -203,6 +216,12 @@ class DesktopRelay:
     def mac(self, data):
         with self.lock:
             self.expire()
+            if data.get("op") == "availability":
+                reason = data.get("reason")
+                if self.share or reason not in ("permission", "accessibility", "locked"):
+                    return dict(ok=False)
+                self.unavailable(reason)
+                return dict(ok=True)
             share, pin = data["share"], data["pin"]
             if not identifier(share) or not re.fullmatch("[0-9]{8}", pin):
                 raise ValueError()
@@ -210,12 +229,16 @@ class DesktopRelay:
                 return self.media(data, True)
             if data.get("stop"):
                 if share == self.share:
-                    self.reset()
+                    reason = data.get("reason")
+                    self.unavailable(reason if reason in ("locked", "sleep", "expired", "capture") else "stopped")
                 return dict(watch=False)
             if share != self.share:
                 self.reset()
                 self.share, self.pin = share, pin
             self.host_seen = self.clock()
+            remaining = data.get("remaining")
+            if type(remaining) is int and 1 <= remaining <= 43200:
+                self.finish = self.host_seen + remaining
             self.control = data.get("control") is True
             if not self.client:
                 return dict(watch=False)
@@ -254,7 +277,12 @@ class DesktopRelay:
             self.expire()
             op = data.get("op")
             if op == "status":
-                return dict(ok=True, online=bool(self.share), share=self.share, control=self.control)
+                reply = dict(ok=True, online=bool(self.share), share=self.share, control=self.control)
+                if owner and self.reason:
+                    reply["reason"] = self.reason
+                if owner and self.finish is not None:
+                    reply["remaining"] = max(0, int(self.finish - self.clock()))
+                return reply
             if not self.share or self.share != data.get("share") or not identifier(data.get("client")):
                 return dict(ok=False, error="Mac 共享已关闭，请重新连接")
             if op == "join" and not owner:

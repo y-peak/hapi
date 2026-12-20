@@ -33,7 +33,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.hapi.companion.HapiApp
 import app.hapi.companion.R
+import app.hapi.companion.fcm.TaskSyncService
 import app.hapi.companion.feature.chat.composer.*
 import app.hapi.companion.feature.home.PeakHeader
 import app.hapi.companion.feature.home.TurnLabel
@@ -134,7 +136,15 @@ internal fun RemotePage(
                 color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("连接 Mac 主屏幕", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("仅给 Codex 发任务可直接用下方输入区。查看桌面时，在 Mac 打开 Peak Desktop，按需勾选操作权限，再点「开始共享」。",
+                    val hint = when (link.stopReason) {
+                        "permission", "capture" -> "Mac 打开「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」，允许 Peak Desktop。若已勾选仍无画面，移除旧条目并添加当前应用。重开应用后点「开始共享」。"
+                        "accessibility" -> "只看画面可取消「允许手机操作电脑」。要操作电脑，请先在 Mac 的「隐私与安全性 → 辅助功能」里允许 Peak Desktop。"
+                        "locked", "sleep" -> "请在 Mac 上解锁，打开 Peak Desktop，点「开始共享」。需要长时间查看时可先勾选「限时只读查看」。"
+                        "expired", "stopped" -> "请在 Mac 的 Peak Desktop 重新点「开始共享」，再点下方「连接」。"
+                        "offline" -> "请确认 Mac 联网且 Peak Desktop 仍在共享，然后点「连接」。"
+                        else -> "仅给 Codex 发任务可直接用下方输入区。查看桌面时，在 Mac 打开 Peak Desktop，按需勾选操作权限，再点「开始共享」。"
+                    }
+                    Text(hint,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("使用已配对的 Hub 账号", Modifier.weight(1f),
@@ -147,7 +157,12 @@ internal fun RemotePage(
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(link.status, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Column(Modifier.weight(1f)) {
+                    Text(link.status, style = MaterialTheme.typography.titleSmall)
+                    link.endsAt?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 TextButton(onClick = { fullscreen = true }, enabled = link.frame != null && idle) { Text("全屏") }
                 TextButton(onClick = { link.disconnect(); mic.cancel() }) { Text("断开") }
             }
@@ -255,7 +270,15 @@ internal fun RemotePage(
                                         drafts = if (next.isBlank()) drafts - slot else drafts + (slot to next)
                                     }
                                 })
-                                else if (!controlMode) target?.let { link.send(it, draft) { drafts = drafts - slot } }
+                                else if (!controlMode) target?.let { destination ->
+                                    link.send(destination, draft) {
+                                        drafts = drafts - slot
+                                        val graph = (context.applicationContext as? HapiApp)?.appGraph
+                                        graph?.activeHubGraph?.value?.takeIf { it.session.api === api }?.let {
+                                            TaskSyncService.watch(context, it, setOf(destination.sid))
+                                        }
+                                    }
+                                }
                             }) {
                             Text(if (controlMode) parsed?.let { "确认 · " + it.label } ?: "确认操作"
                                 else if (link.sending) "提交中…" else "确认发送")

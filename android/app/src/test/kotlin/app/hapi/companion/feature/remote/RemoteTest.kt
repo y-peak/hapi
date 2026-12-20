@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RemoteTest {
+    @Test fun offlineStatusUsesOnlyKnownReasonsAndBoundedTimes() {
+        assertEquals("Mac 已锁屏", offlineStatus("locked", true))
+        assertEquals("共享已到期", offlineStatus("expired", false))
+        assertEquals("请在 Mac 开启共享", offlineStatus("private-server-path", false))
+        assertEquals("Mac 共享已停止，请重新开启", offlineStatus("", true))
+        assertNull(endLabel(-1))
+        assertNull(endLabel(43201))
+        assertTrue(endLabel(43200)!!.endsWith("结束"))
+    }
+
     @Test fun explicitCommandsOnly() {
         assertEquals("down", parseControl("向下滚动。")?.kind)
         assertEquals("codex", parseControl("切换到 Codex")?.kind)

@@ -44,6 +44,29 @@ class RemotePageTest {
             .message("ok").body(json.toResponseBody()).build()
     }.build())
 
+    @Test fun lockedAndPermissionStatesExplainTheNextStep() {
+        var reason by mutableStateOf("locked")
+        var dark by mutableStateOf(false)
+        val mock = HapiApi(origin, OkHttpClient.Builder().addInterceptor { chain ->
+            val data = """{"ok":true,"online":false,"reason":"$reason"}"""
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                .message("ok").body(data.toResponseBody()).build()
+        }.build())
+        compose.setContent {
+            HapiTheme(darkTheme = dark) {
+                androidx.compose.material3.Surface { RemotePage(mock) }
+            }
+        }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Mac 已锁屏").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("限时只读查看", substring = true).assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/remote-locked.png")
+        compose.runOnIdle { reason = "permission"; dark = true }
+        compose.onNodeWithText("连接").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Mac 需要录屏权限").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("屏幕与系统音频录制", substring = true).assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/remote-permission.png")
+    }
+
     @Test fun remoteOnlyTargetsActiveCopies() {
         assertEquals(listOf(Destination("sample", "安卓开发")), destinations(JSONObject(status)))
         assertTrue(destinations(JSONObject(status).put("online", false)).isEmpty())

@@ -70,6 +70,20 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
     owner == selfPID || panel.contains(window)
 }
 
+// Only a fresh, local launch can request this mode. Never restore it from preferences,
+// a previous window, a URL or a Hub request.
+struct ViewRequest {
+    let until: Date
+    static func parse(_ args: [String], now: Date) -> ViewRequest? {
+        guard args.count == 4, args[1] == "--view-once",
+              let start = Int64(args[2]), let end = Int64(args[3]) else { return nil }
+        let age = now.timeIntervalSince1970 - Double(start)
+        let duration = Double(end) - Double(start)
+        guard age >= 0, age < 90, duration > age, duration <= 12 * 3600 else { return nil }
+        return ViewRequest(until: Date(timeIntervalSince1970: Double(end)))
+    }
+}
+
 @MainActor final class Desktop: ObservableObject {
     @Published var pin = ""
     @Published var message = "尚未共享"
@@ -81,36 +95,125 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
     private var task: Task<Void, Never>?
     private var frames: [Snapshot] = []
     private var done: Set<String> = []
+    private var checkedLaunch = false
+    private var expiry: Task<Void,Never>?
+    private var awake: NSObjectProtocol?
+    @Published private(set) var timedView = false
+    @Published var longView = false
+    @Published private(set) var needsRecording = false
 
-    func start() {
-        guard !active else { return }
-        guard CGPreflightScreenCaptureAccess() else {
-            _ = CGRequestScreenCaptureAccess()
-            message = "请在系统设置中允许录屏，然后重新打开本应用"
+    private func unavailable(_ reason: String) {
+        guard let gateway = try? Gateway() else { return }
+        Task {
+            defer { gateway.session.finishTasksAndInvalidate() }
+            _ = try? await gateway.post(["op":"availability","reason":reason])
+        }
+    }
+
+    func checkLaunch() {
+        guard !checkedLaunch else { return }
+        checkedLaunch = true
+        let args = CommandLine.arguments
+        guard args.contains("--view-once") else { return }
+        guard let request = ViewRequest.parse(args, now: Date()) else {
+            message = "限时查看请求已过期或无效"
+            report("invalid-request")
             return
         }
+        longView = true
+        start(viewUntil: request.until)
+    }
+
+    private func report(_ state: String) {
+        guard CommandLine.arguments.contains("--view-once") else { return }
+        // No tokens, window titles, file names or image data.
+        FileHandle.standardOutput.write(Data(("peak-view " + state + "\n").utf8))
+    }
+
+    func start() {
+        start(viewUntil: longView ? Date().addingTimeInterval(12 * 3600) : nil)
+    }
+
+    private func start(viewUntil: Date?) {
+        guard !active else { return }
+        guard unlocked() else {
+            message = "请先解锁 Mac"
+            report("locked")
+            unavailable("locked")
+            return
+        }
+        if viewUntil != nil {
+            control = false
+            extraScreens = false
+            files = false
+            sound = false
+        }
+        if !CGPreflightScreenCaptureAccess() {
+            message = "请在系统设置中允许录屏，然后重新打开本应用"
+            report("screen-permission-required")
+            needsRecording = true
+            guard CGRequestScreenCaptureAccess(), CGPreflightScreenCaptureAccess() else {
+                unavailable("permission")
+                return
+            }
+        }
+        needsRecording = false
         if control && !AXIsProcessTrusted() {
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
             message = "请允许辅助功能，或取消「允许操作」仅查看画面"
+            unavailable("accessibility")
             return
         }
-        guard let gateway = try? Gateway() else { message = "请先完成 Peak Remote 的 Mac 配对"; return }
+        guard let gateway = try? Gateway() else {
+            message = "请先完成 Peak Remote 的 Mac 配对"
+            report("pairing-required")
+            return
+        }
+        let deadline = viewUntil ?? Date().addingTimeInterval(4 * 3600)
+        let remaining = deadline.timeIntervalSinceNow
+        guard remaining > 0, remaining <= 43200, unlocked() else {
+            message = "共享请求已过期或 Mac 已锁定"
+            report("expired-or-locked")
+            return
+        }
         self.gateway = gateway
         pin = String(Int.random(in: 10000000...99999999))
         share = token()
-        until = Date().addingTimeInterval(4 * 3600)
+        let id = share
+        until = deadline
+        timedView = viewUntil != nil
+        if timedView {
+            awake = ProcessInfo.processInfo.beginActivity(
+                options: [.idleSystemSleepDisabled, .idleDisplaySleepDisabled],
+                reason: "Peak Remote 限时只读共享")
+        }
         active = true
         message = "正在连接 Hub…"
-        task = Task { await loop(gateway, share) }
+        report("starting")
+        // Also stop on a monotonic deadline when a network request stalls or the clock moves back.
+        expiry = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000)) }
+            catch { return }
+            guard self?.share == id else { return }
+            self?.stop(reason:"expired")
+        }
+        task = Task { await loop(gateway, id) }
     }
 
-    func stop() {
+    func stop(reason: String = "stopped") {
         guard active else { return }
         active = false
+        expiry?.cancel()
+        expiry = nil
+        if let awake { ProcessInfo.processInfo.endActivity(awake) }
+        awake = nil
+        timedView = false
+        longView = false
+        report("stopped")
         endViewer()
         task?.cancel()
         task = nil
-        let body: Object = ["share": share, "pin": pin, "stop": true]
+        let body: Object = ["share": share, "pin": pin, "stop": true, "reason":reason]
         if let gateway {
             Task {
                 _ = try? await gateway.post(body)
@@ -206,10 +309,12 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
 
     private func loop(_ gateway: Gateway, _ id: String) async {
         let virtualMic = sound && AudioIO.hasVirtualMic
+        var online = false
         while active && share == id && !Task.isCancelled {
-            guard Date() < until, unlocked() else { stop(); return }
-            let allow = control && AXIsProcessTrusted()
+            guard Date() < until, unlocked() else { stop(reason: Date() >= until ? "expired" : "locked"); return }
+            let allow = !timedView && control && AXIsProcessTrusted()
             var body: Object = ["share": id, "pin": pin, "control": allow, "files": files, "sound": sound, "virtualMic":virtualMic]
+            body["remaining"] = max(1, min(43200, Int(ceil(until.timeIntervalSinceNow))))
             if let viewer {
                 body["client"] = viewer
                 body["windows"] = windows
@@ -227,7 +332,8 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
             do {
                 let response = try await gateway.post(body)
                 guard share == id && !Task.isCancelled else { return }
-                guard Date() < until && unlocked() else { stop(); return }
+                guard Date() < until && unlocked() else { stop(reason: Date() >= until ? "expired" : "locked"); return }
+                if !online { report("online"); online = true }
                 let client = response["client"] as? String
                 if viewer != client {
                     endViewer()
@@ -281,6 +387,7 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
                 }
             } catch {
                 if share != id { return }
+                if online { report("reconnecting"); online = false }
                 message = "Hub 暂时断开，正在重新连接…"
                 ack = [:]
                 endViewer()
@@ -316,7 +423,7 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
                 let display = CGMainDisplayID(), bounds = CGDisplayBounds(display)
                 let started = Date()
                 while share == id && viewer == client && !Task.isCancelled && generation == captureGeneration {
-                    guard unlocked(), Date() < until else { stop(); return }
+                    guard unlocked(), Date() < until else { stop(reason: Date() >= until ? "expired" : "locked"); return }
                     guard CGMainDisplayID() == display, CGDisplayBounds(display) == bounds else { return }
                     if let pixel = try capture.take(), let front = NSWorkspace.shared.frontmostApplication {
                         peer?.publish(pixel)
@@ -355,7 +462,7 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
         var fastFrames = 0
         var refreshed = Date.distantPast
         while active && share == id && viewer == client && !Task.isCancelled {
-            guard unlocked(), Date() < until else { stop(); return }
+            guard unlocked(), Date() < until else { stop(reason: Date() >= until ? "expired" : "locked"); return }
             let selected = window
             if direct || Date().timeIntervalSince(lastRelay) < 1.5 {
                 if Date().timeIntervalSince(refreshed) > 2 {
@@ -369,7 +476,7 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
             do {
                 let (frame,image) = try await capture(selected, compact:compact && !direct)
                 guard share == id, viewer == client, !Task.isCancelled else { return }
-                guard unlocked(), Date() < until else { stop(); return }
+                guard unlocked(), Date() < until else { stop(reason: Date() >= until ? "expired" : "locked"); return }
                 if selected != window || direct || Date().timeIntervalSince(lastRelay) < 1.5 { continue }
                 remember(frame)
                 let payload: Object = ["op":"frame","share":id,"pin":pin,"client":client,"window":selected,
@@ -390,7 +497,7 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
                 if Task.isCancelled || share != id || viewer != client { return }
                 errors += 1
                 if selected.isEmpty && (errors >= 3 || !CGPreflightScreenCaptureAccess()) {
-                    stop()
+                    stop(reason:"capture")
                     message = "无法读取主屏幕，请检查录屏权限后重新共享"
                     return
                 }
@@ -464,7 +571,7 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
     }
 
     private func execute(_ cmd: Object) -> String {
-        guard !Task.isCancelled && active && Date() < until && window.isEmpty && control && AXIsProcessTrusted() && unlocked() else { return "denied" }
+        guard !Task.isCancelled && active && !timedView && Date() < until && window.isEmpty && control && AXIsProcessTrusted() && unlocked() else { return "denied" }
         guard let key = cmd["frame"] as? String, let f = frames.first(where: { $0.id == key }),
               let front = NSWorkspace.shared.frontmostApplication,
               f.valid(now: Date(), front: front.processIdentifier, screen: CGMainDisplayID(),

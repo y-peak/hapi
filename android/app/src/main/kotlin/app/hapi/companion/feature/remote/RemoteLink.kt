@@ -31,6 +31,24 @@ internal fun destinations(data: JSONObject): List<Destination> = buildList {
     }
 }
 
+internal fun offlineStatus(reason: String, resuming: Boolean): String = when (reason) {
+    "permission" -> "Mac 需要录屏权限"
+    "accessibility" -> "Mac 需要辅助功能权限"
+    "locked" -> "Mac 已锁屏"
+    "sleep" -> "Mac 已休眠"
+    "expired" -> "共享已到期"
+    "stopped" -> "Mac 已停止共享"
+    "offline" -> "Mac 共享连接中断"
+    "capture" -> "Mac 无法读取画面"
+    else -> if (resuming) "Mac 共享已停止，请重新开启" else "请在 Mac 开启共享"
+}
+
+internal fun endLabel(seconds: Int): String? {
+    if (seconds !in 1..43200) return null
+    val until = java.util.Date(System.currentTimeMillis() + seconds * 1000L)
+    return java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(until) + " 结束"
+}
+
 private fun decode(data: JSONObject): Frame {
     val encoded = data.getString("image")
     require(encoded.length <= 900000)
@@ -58,6 +76,10 @@ internal class RemoteLink(
     private val api: HapiApi, private val scope: CoroutineScope, private val recent: RecentShare,
 ) {
     var status by recent::status
+    var stopReason by mutableStateOf("")
+        private set
+    var endsAt by mutableStateOf<String?>(null)
+        private set
     var notice by mutableStateOf("")
     var frame by mutableStateOf<Frame?>(null)
     var control by mutableStateOf(false)
@@ -142,6 +164,7 @@ internal class RemoteLink(
     }
 
     private fun endMedia() {
+        endsAt = null
         generation++
         epoch++
         restartPeer()
@@ -322,6 +345,7 @@ internal class RemoteLink(
 
     private fun start(previous: String?) {
         joining = true
+        stopReason = ""
         notice = ""
         client = token()
         status = if (previous == null) "正在连接 Mac…" else "正在恢复画面…"
@@ -341,16 +365,17 @@ internal class RemoteLink(
                         if (mustJoin) {
                             val host = post(JSONObject().put("op", "status"))
                             if (!host.optBoolean("online")) {
-                                // The relay has already missed 10 seconds of Mac heartbeats, or received stop.
-                                // Confirm once to tolerate a relay restart, without a full network retry cycle.
+                                // A permission failure or explicit stop cannot recover via a network retry.
+                                val reason = host.optString("reason")
                                 val now = SystemClock.elapsedRealtime()
-                                if (expected != null && offlineSince == null) {
+                                if (expected != null && offlineSince == null && (reason.isEmpty() || reason == "offline")) {
                                     offlineSince = now
                                     status = "正在确认 Mac 共享…"
                                     delay(1500)
                                     continue
                                 }
-                                status = if (expected == null) "请在 Mac 开启共享" else "Mac 共享已停止，请重新开启"
+                                stopReason = reason
+                                status = offlineStatus(stopReason, expected != null)
                                 break
                             }
                             offlineSince = null
@@ -377,6 +402,7 @@ internal class RemoteLink(
                             recent.share = session
                             leave = payload("leave")
                             endMedia()
+                            endsAt = endLabel(host.optInt("remaining"))
                             connected = true
                             joining = false
                             status = "等待首帧…"

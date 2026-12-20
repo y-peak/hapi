@@ -4,4 +4,5 @@
     <string name="peak_task_sync">Syncing task status</string>
     <string name="peak_task_approval">Approval required</string>
     <string name="peak_task_review">Tap to review the request</string>
+    <string name="peak_task_question">Codex needs a reply</string>
 </resources>
