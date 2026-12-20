@@ -27,6 +27,7 @@ private class FakeDictationApi : DictationApi {
     var providersCalls = 0
 
     var transcribeResult: TranscriptionResponse = TranscriptionResponse(text = "hello world")
+    var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     var transcribeFailure: Exception? = null
     val transcribeCalls = mutableListOf<TranscribeCall>()
 
@@ -52,6 +53,7 @@ private class FakeDictationApi : DictationApi {
         language: String?,
     ): TranscriptionResponse {
         transcribeCalls += TranscribeCall(audio, filename, mimeType, provider, language)
+        gate?.await()
         transcribeFailure?.let { throw it }
         return transcribeResult
     }
@@ -315,6 +317,33 @@ class DictationControllerTest {
             ),
             harness.events,
         )
+    }
+
+    @Test fun doubleConfirmationEmitsExactlyOneConfirmedResult() = runTest {
+        val h = Harness(this)
+        h.controller.toggle()
+        h.controller.state.first { it is DictationState.Recording }
+        h.controller.confirm()
+        h.controller.confirm()
+        h.controller.state.first { it is DictationState.Idle }
+        yield()
+        assertEquals(1, h.api.transcribeCalls.size)
+        assertEquals(DictationEvent.Transcribed("hello world", confirmed = true), h.events.single())
+    }
+
+    @Test fun cancelledTranscriptionCannotSubmit() = runTest {
+        val h = Harness(this)
+        h.api.gate = kotlinx.coroutines.CompletableDeferred()
+        h.controller.toggle()
+        h.controller.state.first { it is DictationState.Recording }
+        h.controller.confirm()
+        yield()
+        assertEquals(1, h.api.transcribeCalls.size)
+        h.controller.cancel()
+        h.api.gate!!.complete(Unit)
+        yield()
+        assertEquals(DictationState.Idle, h.controller.state.value)
+        assertTrue(h.events.isEmpty())
     }
 
     @Test

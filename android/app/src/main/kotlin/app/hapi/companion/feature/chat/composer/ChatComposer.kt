@@ -161,6 +161,7 @@ fun ChatComposer(
     onDictationToggle: () -> Unit = {},
     onDictationCancel: () -> Unit = {},
     voicePreview: String = "",
+    voiceForAnswer: Boolean = false,
     voiceLevel: () -> Float? = { null },
     canCancelVoice: Boolean = dictation is DictationState.Recording,
     /** Scratchlist entry count for the mode-toggle badge; 0 hides it. */
@@ -412,7 +413,7 @@ fun ChatComposer(
                     }
                     if (voiceOpen) {
                         VoicePanel(dictation, voicePreview, voiceLevel,
-                            onDictationCancel.takeIf { canCancelVoice }, onDictationToggle)
+                            onDictationCancel.takeIf { canCancelVoice }, onDictationToggle, voiceForAnswer)
                         return@composerBody
                     }
                     Row(verticalAlignment = Alignment.Bottom) {

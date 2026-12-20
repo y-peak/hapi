@@ -74,7 +74,7 @@ sudo python3 peak/voice/connect.py check --sample /path/to/synthetic.m4a
 
 省略安装目录参数时在线下载。安装会重启语音服务，保留已有 token。bind 只在 Hub 的兼容转写配置为空时写入，遇到其他配置会停止。check 只测试，不修改设置。默认合成静音 WAV 检查协议，额外的中文合成录音用于确认实际识别。仅输出字数。
 
-安卓录音结束后上传 M4A。Hub 使用 OpenAI 兼容接口请求本机 SenseVoice Small INT8，sherpa-onnx 在 CPU 上执行，PyAV 解码并重采样为 16 kHz 单声道。单次上限 5 分钟，Hub 文件上限 25 MB。识别服务在内存中处理，结果回填草稿。当前为整段转写，声波显示由安卓 VoicePanel.kt 控制。
+安卓录音结束后上传 M4A。Hub 使用 OpenAI 兼容接口请求本机 SenseVoice Small INT8，sherpa-onnx 在 CPU 上执行，PyAV 解码并重采样为 16 kHz 单声道。单次上限 5 分钟，Hub 文件上限 25 MB。识别服务在内存中处理，peak.34 起主聊天点对号后转写并按当前发送方式提交，问题卡片仅填入对应备注，未确认的系统听写只回填。当前为整段转写，声波显示由安卓 VoicePanel.kt 控制。
 
 模型来源见 [固定版本](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) 和 [SenseVoice](https://github.com/QwenAudio/SenseVoice)。外部分发前核对模型许可。
 

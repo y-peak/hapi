@@ -449,7 +449,11 @@
     <string name="chat_composer_placeholder">输入消息…</string>
     <string name="chat_attachment_uploading">上传中…</string>
     <string name="chat_attachment_failed_retry">失败 — 点按重试</string>
-    <string name="voice_listening">正在听</string>
+    <string name="question_voice">语音填写回答</string>
+    <string name="question_voice_closed">问题已关闭或已切换，录音未发送</string>
+    <string name="question_voice_listening">正在听 · 点 ✓ 填入</string>
+    <string name="question_voice_fill">结束录音并填入回答</string>
+    <string name="voice_listening">正在听 · 点 ✓ 发送</string>
     <string name="voice_starting">正在开启麦克风</string>
     <string name="voice_transcribing">正在转文字</string>
     <string name="chat_recording">● 录音中…  %1$s</string>
@@ -457,7 +461,7 @@
     <string name="chat_park_draft">暂存草稿</string>
     <string name="chat_composer_add_attachment">添加附件</string>
     <string name="chat_composer_mic">开始语音输入</string>
-    <string name="chat_composer_stop_recording">停止录音</string>
+    <string name="chat_composer_stop_recording">结束录音并发送</string>
     <string name="chat_composer_send">发送</string>
     <string name="chat_composer_send_to_scratchlist">存入草稿夹</string>
     <string name="chat_composer_scratchlist_toggle">草稿夹 — 暂存笔记与草稿</string>

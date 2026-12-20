@@ -1,6 +1,9 @@
 package app.hapi.companion.feature.chat.blocks
 
 import androidx.compose.ui.draw.rotate
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.focus.onFocusChanged
+import app.hapi.companion.feature.chat.composer.appendTranscript
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
@@ -192,6 +195,19 @@ internal fun QuestionAnswerFormView(
     val context = LocalContext.current
     val interactive = enabled && !submitting
     val index = draft.currentPage(form)
+    val mic = LocalQuestionMic.current
+    val fields = mic?.fields
+    val voiceKey = "$requestId:$index"
+    if (fields != null && interactive && !form.cursorQuestion && index in form.fields.indices) {
+        DisposableEffect(fields, voiceKey, form) {
+            fields.register(voiceKey) { transcript ->
+                error = null
+                if (!draft.showsText(index, form)) draft = draft.toggleText(index, form)
+                draft = draft.withText(appendTranscript(draft.text(index, form), transcript), index, form)
+            }
+            onDispose { fields.unregister(voiceKey) }
+        }
+    }
 
     LaunchedEffect(focusRequests) { if (focusRequests > 0) runCatching { textFocus.requestFocus() } }
     LaunchedEffect(draft.page) { focusManager.clearFocus() }
@@ -242,6 +258,9 @@ internal fun QuestionAnswerFormView(
 
         val textLabel = textTitle(field)
         if (draft.showsText(index, form)) {
+            DisposableEffect(fields, voiceKey) {
+                onDispose { fields?.focus(voiceKey, false) }
+            }
             OutlinedTextField(
                 value = draft.text(index, form),
                 onValueChange = {
@@ -254,7 +273,9 @@ internal fun QuestionAnswerFormView(
                 shape = RoundedCornerShape(10.dp),
                 minLines = 2,
                 maxLines = 6,
-                modifier = Modifier.fillMaxWidth().focusRequester(textFocus).testTag("question-$index-text"),
+                modifier = Modifier.fillMaxWidth().focusRequester(textFocus)
+                    .onFocusChanged { fields?.focus(voiceKey, it.isFocused) }
+                    .testTag("question-$index-text"),
             )
         }
 
@@ -306,6 +327,19 @@ internal fun QuestionAnswerFormView(
                         if (expanded && !field.allowsCustomAnswer) stringResource(R.string.chat_question_hide_note) else textLabel,
                         style = MaterialTheme.typography.labelLarge,
                     )
+                }
+            }
+            if (mic != null && !form.cursorQuestion) {
+                IconButton(
+                    enabled = interactive && mic.available,
+                    onClick = {
+                        if (!draft.showsText(index, form)) draft = draft.toggleText(index, form)
+                        mic.start(voiceKey)
+                    },
+                    modifier = Modifier.testTag("question-$index-mic"),
+                ) {
+                    Icon(painterResource(R.drawable.ic_sym_mic), stringResource(R.string.question_voice),
+                        modifier = Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
                 }
             }
             Spacer(Modifier.weight(1f))

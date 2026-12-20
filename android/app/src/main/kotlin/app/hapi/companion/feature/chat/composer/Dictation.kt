@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 
 /**
  * Append a finished transcript to the composer text with a single space
@@ -99,7 +100,7 @@ sealed interface DictationState {
 /** One-shot dictation outcomes for the screen. */
 sealed interface DictationEvent {
     /** Final transcript — append to the composer via [appendTranscript]. */
-    data class Transcribed(val text: String) : DictationEvent
+    data class Transcribed(val text: String, val confirmed: Boolean = false) : DictationEvent
 
     /** The hub has no transcription provider configured. */
     data object NoProvider : DictationEvent
@@ -220,8 +221,17 @@ class DictationController(
         }
     }
 
-    /** Recording chip ✕: discard the take (no upload). */
+    fun confirm() {
+        if (_state.value is DictationState.Recording) stopAndTranscribe(confirmed = true)
+    }
+
+    /** Discard a recording or stop waiting for its transcript. */
     fun cancel() {
+        if (_state.value == DictationState.Transcribing) {
+            job?.cancel()
+            _state.value = DictationState.Idle
+            return
+        }
         if (_state.value !is DictationState.Recording) return
         runCatching { recorder.cancel() }
         _state.value = DictationState.Idle
@@ -271,7 +281,7 @@ class DictationController(
         return chosen?.id
     }
 
-    private fun stopAndTranscribe() {
+    private fun stopAndTranscribe(confirmed: Boolean = false) {
         val provider = cachedProviderId ?: return // unreachable: set before Recording
         _state.value = DictationState.Transcribing
         job = scope.launch {
@@ -297,7 +307,12 @@ class DictationController(
                     provider = provider,
                     language = languageCode(),
                 )
-                _events.tryEmit(DictationEvent.Transcribed(result.text))
+                if (!isActive) return@launch
+                if (result.text.isBlank()) {
+                    _events.tryEmit(DictationEvent.Error(DictationErrorKind.NoAudio))
+                } else {
+                    _events.tryEmit(DictationEvent.Transcribed(result.text, confirmed))
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {

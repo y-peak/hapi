@@ -28,6 +28,7 @@ internal fun VoicePanel(
     level: () -> Float?,
     onCancel: (() -> Unit)?,
     onFinish: () -> Unit,
+    forAnswer: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val dark = colors.surface.luminance() < .45f
@@ -36,7 +37,7 @@ internal fun VoicePanel(
     val ink = accents.map { if (dark) it.glow else it.ink }
     val recording = state as? DictationState.Recording
     val label = when (state) {
-        is DictationState.Recording -> stringResource(R.string.voice_listening)
+        is DictationState.Recording -> stringResource(if (forAnswer) R.string.question_voice_listening else R.string.voice_listening)
         DictationState.Transcribing -> stringResource(R.string.voice_transcribing)
         else -> stringResource(R.string.voice_starting)
     }
@@ -73,7 +74,7 @@ internal fun VoicePanel(
             if (recording != null) {
                 FilledIconButton(onClick = onFinish) {
                     Icon(painterResource(R.drawable.ic_sym_check),
-                        stringResource(R.string.chat_composer_stop_recording), Modifier.size(20.dp))
+                        stringResource(if (forAnswer) R.string.question_voice_fill else R.string.chat_composer_stop_recording), Modifier.size(20.dp))
                 }
             } else Spacer(Modifier.width(48.dp))
         }

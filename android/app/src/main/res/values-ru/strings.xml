@@ -447,7 +447,7 @@
     <string name="chat_park_draft">Отложить черновик в заметки</string>
     <string name="chat_composer_add_attachment">Добавить вложение</string>
     <string name="chat_composer_mic">Начать диктовку</string>
-    <string name="chat_composer_stop_recording">Остановить запись</string>
+    <string name="chat_composer_stop_recording">Завершить запись и отправить</string>
     <string name="chat_composer_send">Отправить</string>
     <string name="chat_composer_send_to_scratchlist">Отправить в заметки</string>
     <string name="chat_composer_scratchlist_toggle">Заметки — откладывать записи и черновики</string>

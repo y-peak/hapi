@@ -54,6 +54,20 @@ class DeviceDictationTest {
         assertTrue(errors.isEmpty())
     }
 
+    @Test fun onlyExplicitFinishSubmitsOnce() {
+        val sent = mutableListOf<String>()
+        val auto = begin()
+        auto.onEndOfSpeech()
+        auto.onResults(result("pause"))
+        val confirmed = begin()
+        confirmed.finish { sent.add(it) }
+        confirmed.onEndOfSpeech()
+        confirmed.onResults(result("done"))
+        confirmed.onResults(result("duplicate"))
+        assertEquals(listOf("draft", "pause"), draft)
+        assertEquals(listOf("done"), sent)
+    }
+
     @Test fun silenceDoesNotReplaceTheDraft() {
         val take = begin()
         take.onEndOfSpeech()

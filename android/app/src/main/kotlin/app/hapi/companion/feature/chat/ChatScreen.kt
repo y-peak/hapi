@@ -30,6 +30,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import app.hapi.companion.feature.chat.blocks.LocalQuestionMic
+import app.hapi.companion.feature.chat.blocks.QuestionMic
+import app.hapi.companion.feature.chat.blocks.QuestionVoice
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -215,6 +218,18 @@ internal fun ChatScreen(
 
     val context = LocalContext.current
     // ------------------------------------------------------------ dictation --
+    val questionVoice = remember(viewModel) { QuestionVoice() }
+    var voiceTarget by rememberSaveable(viewModel.sessionId) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun receiveVoice(text: String, confirmed: Boolean) {
+        val target = voiceTarget
+        if (target != null) {
+            if (!questionVoice.insert(target, text)) {
+                scope.launch { snackbarHostState.showSnackbar(context.getString(R.string.question_voice_closed)) }
+            }
+        } else if (confirmed) viewModel.sendDictatedText(text)
+        else viewModel.appendDictatedText(text)
+    }
     val dictationState = dictation?.state?.collectAsState()?.value ?: DictationState.Idle
     val dictationAvailable = dictation?.isAvailable?.collectAsState()?.value ?: false
     LaunchedEffect(dictation) {
@@ -223,7 +238,7 @@ internal fun ChatScreen(
     LaunchedEffect(dictation, context) {
         dictation?.events?.collect { event ->
             when (event) {
-                is DictationEvent.Transcribed -> viewModel.appendDictatedText(event.text)
+                is DictationEvent.Transcribed -> receiveVoice(event.text, event.confirmed)
                 DictationEvent.NoProvider -> snackbarHostState.showSnackbar(
                     context.getString(R.string.chat_notice_no_transcription),
                 )
@@ -241,7 +256,6 @@ internal fun ChatScreen(
             }
         }
     }
-    val scope = rememberCoroutineScope()
     var take by remember(viewModel) { mutableStateOf<DeviceDictation?>(null) }
     val voice = take
     val voiceState = voice?.state?.takeUnless { it == DictationState.Idle } ?: dictationState
@@ -259,7 +273,7 @@ internal fun ChatScreen(
         if (dictationAvailable) {
             if (dictationState == DictationState.Idle) dictation?.toggle()
         } else {
-            val next = DeviceDictation(viewModel::appendDictatedText) { message ->
+            val next = DeviceDictation({ receiveVoice(it, false) }) { message ->
                 scope.launch { snackbarHostState.showSnackbar(context.getString(message)) }
             }
             take = next
@@ -276,17 +290,18 @@ internal fun ChatScreen(
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { viewModel.appendDictatedText(it) }
+                ?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { receiveVoice(it, false) }
         }
     }
-    val onDictationToggle: () -> Unit = toggle@{
+    val onDictationToggle: (String?) -> Unit = toggle@{ target ->
         if (voiceState != DictationState.Idle) {
             if (voiceState is DictationState.Recording) {
-                if (voice?.state is DictationState.Recording) voice.finish()
-                else if (dictation?.state?.value is DictationState.Recording) dictation.toggle()
+                if (voice?.state is DictationState.Recording) voice.finish { receiveVoice(it, true) }
+                else if (dictation?.state?.value is DictationState.Recording) dictation.confirm()
             }
             return@toggle
         }
+        voiceTarget = target
         if (!dictationAvailable && !android.speech.SpeechRecognizer.isRecognitionAvailable(context)) {
             try {
                 speech.launch(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -304,7 +319,8 @@ internal fun ChatScreen(
     val cancelVoice: () -> Unit = {
         if (voice != null && voice.state != DictationState.Idle) voice.cancel() else dictation?.cancel()
     }
-    val canCancelVoice = voiceState is DictationState.Recording || (voice != null && voice.state != DictationState.Idle)
+    val canCancelVoice = voiceState is DictationState.Recording ||
+        voiceState == DictationState.Transcribing || voice?.state == DictationState.Starting
     androidx.activity.compose.BackHandler(enabled = canCancelVoice, onBack = cancelVoice)
     val slashSuggestions by viewModel.slashSuggestions.collectAsState()
     val skillSuggestions by viewModel.skillSuggestions.collectAsState()
@@ -603,7 +619,8 @@ internal fun ChatScreen(
                             else voice?.level
                         },
                         canCancelVoice = canCancelVoice,
-                        onDictationToggle = onDictationToggle,
+                        onDictationToggle = { onDictationToggle(questionVoice.focused) },
+                        voiceForAnswer = voiceTarget != null,
                         onDictationCancel = cancelVoice,
                         scratchlistCount = scratchlistCount,
                         onToggleScratchlist = if (viewModel.scratchlistEnabled) {
@@ -626,6 +643,11 @@ internal fun ChatScreen(
         val basePath = state.basePath
         val scopedMedia = remember(media, basePath) { media.copy(workspacePath = { basePath }) }
         CompositionLocalProvider(
+            LocalQuestionMic provides remember(questionVoice, voiceState, dictationAvailable, configState.flavor) {
+                if (dictationAvailable || configState.flavor == "codex") {
+                    QuestionMic(questionVoice, voiceState == DictationState.Idle) { key -> onDictationToggle(key) }
+                } else null
+            },
             LocalMarkdownRenderCache provides viewModel.markdownCache,
             LocalChatMedia provides scopedMedia,
             app.hapi.companion.feature.chat.attachments.LocalAttachmentTray provides viewModel.attachments,

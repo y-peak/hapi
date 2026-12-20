@@ -3663,6 +3663,34 @@ class ChatViewModelInteractionTest {
         )
     }
 
+    @Test fun confirmedVoiceUsesNormalSendAndReadyAttachments() = runTest {
+        val h = InteractionHarness(this)
+        h.viewModel.start()
+        h.viewModel.setComposerText("existing")
+        h.viewModel.attachments.add(preparedShot())
+        h.awaitAttachmentsReady()
+        h.viewModel.sendDictatedText("  ")
+        assertTrue(h.api.sendCalls.value.isEmpty())
+        h.viewModel.sendDictatedText(" voice ")
+        val request = h.api.sendCalls.first { it.isNotEmpty() }.single().second
+        assertEquals("existing voice", request.text)
+        assertEquals("queue", request.deliveryMode)
+        assertEquals("shot.jpg", request.attachments!!.single().filename)
+    }
+
+    @Test fun confirmedVoiceWaitsInDraftWhenUploadIsPending() = runTest {
+        val h = InteractionHarness(this)
+        h.api.uploadGate = CompletableDeferred()
+        h.viewModel.start()
+        h.viewModel.attachments.add(preparedShot())
+        h.api.uploadCalls.first { it.isNotEmpty() }
+        h.viewModel.sendDictatedText("hold")
+        h.viewModel.composer.first { it.text == "hold" }
+        h.api.uploadGate!!.complete(Unit)
+        h.awaitAttachmentsReady()
+        assertTrue(h.api.sendCalls.value.isEmpty())
+    }
+
     // ------------------------------------------------------------ dictation --
 
     @Test

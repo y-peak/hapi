@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 class VoicePanelTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun voiceActionsNeverSendAndCancelRestoresDraft() {
+    @Test fun confirmationWaitsForTranscriptAndCancelRestoresDraft() {
         val stage = mutableStateOf<DictationState>(DictationState.Recording(System.currentTimeMillis()))
         var sends = 0
         compose.setContent {
@@ -33,7 +33,7 @@ class VoicePanelTest {
             }
         }
         compose.onNodeWithText("试一下").assertIsDisplayed()
-        compose.onNodeWithContentDescription("停止录音").performClick()
+        compose.onNodeWithContentDescription("结束录音并发送").performClick()
         compose.onNodeWithText("正在转文字").assertIsDisplayed()
         compose.onNodeWithContentDescription("取消").performClick()
         compose.onNodeWithText("草稿").assertIsDisplayed()

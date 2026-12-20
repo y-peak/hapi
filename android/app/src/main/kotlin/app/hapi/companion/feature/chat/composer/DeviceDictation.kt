@@ -39,8 +39,11 @@ internal class DeviceDictation(
         }
     }
 
-    fun finish() {
+    private var confirmedAction: ((String) -> Unit)? = null
+
+    fun finish(onConfirmed: (String) -> Unit = onText) {
         if (state !is DictationState.Recording) return
+        confirmedAction = onConfirmed
         state = DictationState.Transcribing
         try {
             engine?.stopListening()
@@ -52,6 +55,7 @@ internal class DeviceDictation(
     fun cancel() {
         val old = engine
         engine = null
+        confirmedAction = null
         state = DictationState.Idle
         partial = ""
         level = null
@@ -84,8 +88,9 @@ internal class DeviceDictation(
     override fun onResults(results: Bundle?) {
         if (engine == null) return
         val final = text(results)
+        val action = confirmedAction ?: onText
         cancel()
-        if (final.isNotBlank()) onText(final) else reportError(R.string.chat_dictation_no_audio)
+        if (final.isNotBlank()) action(final) else reportError(R.string.chat_dictation_no_audio)
     }
 
     override fun onError(error: Int) {

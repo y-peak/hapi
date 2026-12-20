@@ -1903,6 +1903,13 @@ class ChatViewModel(
         }
     }
 
+    /** Only a deliberate checkmark may submit the draft and its ready attachments. */
+    fun sendDictatedText(transcript: String) {
+        if (transcript.isBlank()) return
+        appendDictatedText(transcript)
+        sendMessage()
+    }
+
     /** Dictation transcript arrived: append with a space separator (web `appendTranscript`). */
     fun appendDictatedText(transcript: String) {
         setComposerText(appendTranscript(composerDraft.value.text, transcript))
