@@ -25,3 +25,11 @@
 - `ui/components/PeakAtmosphere.kt`、`PeakLandscape.kt` 保留本地 24 小时渐变和按日期估算的月相。星空、月光、湖面独立绘制，标题及在线标识固定。`feature/home/UpdateProgress.kt` 在首页底部呈现下载、校验与通过，使用实际传输状态，未改动更新校验规则。
 - Debug 构建通过。工作区相关 1,364 项测试通过，含 `PeakInteractionTest.kt` 的 6 项回归。用虚构数据在 Robolectric 检查明暗与 1.45 倍字号，组件预览在本机 `localdocs/peak-ui-preview/`，未纳入 Git。
 - 隔离目录仅用待提交代码构建也通过。完整应用测试中仅 `SocketIoClientTest.kt:378` 的重连事件顺序断言失败，实际多收到一次 engine-open。该项在原提交和本次代码上分别单跑均通过，未修改终端逻辑。保留工作区原有首页紧凑布局、测试和版本号改动。未推送或发版。小米真机仍需确认动效流畅度、手势和实际更新体验。
+
+## 2026-12-20 已发布 0.37.3-peak.32（2244）
+
+- 界面提交 30729e6d，Mac 提示转发 e5fd2042，安卓发布 b436f30a。包含上一轮预览的紧凑首页和大字号适配。GitHub 私仓 master 与 peak-android 已同步。线上从 peak.31（2242）升级，跳过本机预构建使用的 2243。
+- `cli/src/codex/shared/projection.ts` 仅在当前主线程转发实时重连、模型变化及已确认的 MCP 界面发布提示。按 [Mac 桥接步骤](peak/README.md) 打包并原子替换，未打断已连接的进程。正在用旧版桥接的会话需下次重新附加才有新增的原生提示。安卓 `feature/chat/CodexNotices.kt` 可在旧连接中根据 Hub 会话摘要提示模型变化。
+- 当前分支 CLI 类型检查通过，相关测试 453 项通过。部署基线 v0.37.3 加补丁后类型检查通过，451 项通过。两次均有 22 项可选集成测试跳过。安卓最终相关测试 1,141 项通过，Release 构建及签名检查通过。此前全量测试的终端时序问题见上节。
+- 已从手机同一登录入口读取更新清单并下载 `/api/peak/apk/2244`，HTTP 200，7,661,435 字节，与本地包逐字节一致。包名 io.github.ypeak.remote，证书与线上旧包相同，SHA-256 为 `ac63b853d2701f7355618a536123f3ceaf56b49bcaa6b28d102fbdbb3bab7eee`。构建归档在外接盘 AndroidTools/peak32，混淆映射在 AndroidTools/peak-mappings/peak32.txt.gz。
+- 小米真机安装、动画观感和真实 Codex 提示仍待验证。此次只更新 Mac 桥接可执行文件、安卓安装包和更新清单，未重启 Hub 或桌面会话。
