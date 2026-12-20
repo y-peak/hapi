@@ -90,6 +90,47 @@ class RemotePageTest {
         compose.onNodeWithText("会话").performClick()
         compose.onNodeWithText("连接 Mac 主屏幕").assertDoesNotExist()
     }
+    @Test fun directFramesNeedDecodeAndResumeRelayOnStall() {
+        val bitmap = android.graphics.Bitmap.createBitmap(24, 24, android.graphics.Bitmap.Config.ARGB_8888)
+        val buffer = java.io.ByteArrayOutputStream()
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, buffer)
+        val encoded = android.util.Base64.encodeToString(buffer.toByteArray(), android.util.Base64.NO_WRAP)
+        val reads = CopyOnWriteArrayList<Boolean>()
+        val mock = HapiApi(origin, OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            val out = okio.Buffer()
+            req.body?.writeTo(out)
+            val obj = JSONObject(out.readUtf8())
+            val response = JSONObject().put("ok",true).put("online",true).put("share","demo")
+            if (obj.optString("op") == "read") {
+                val direct = obj.optBoolean("direct")
+                reads.add(direct)
+                if (!direct) response.put("image",encoded).put("frame","relay")
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("ok")
+                .body(response.toString().toResponseBody()).build()
+        }.build())
+        lateinit var link: RemoteLink
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            link = remember { RemoteLink(mock, scope, RecentShare()) }
+            LaunchedEffect(Unit) { link.resume() }
+        }
+        compose.waitUntil(5000) { link.frame?.id == "relay" }
+        compose.runOnIdle { link.directImage("{}") }
+        compose.waitUntil(3000) { reads.size >= 2 }
+        assertFalse(reads.contains(true))
+        compose.runOnIdle {
+            link.directImage(JSONObject().put("frame","peer").put("image",encoded).toString())
+        }
+        compose.waitUntil(5000) { reads.contains(true) }
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(1600))
+        compose.waitUntil(5000) { reads.last() == false && link.frame?.id == "relay" }
+        compose.runOnIdle { link.disconnect() }
+        assertNull(link.frame)
+        assertFalse(link.direct)
+    }
+
     @Test fun screenAndExplicitTap() {
         val image = android.graphics.Bitmap.createBitmap(480, 270, android.graphics.Bitmap.Config.ARGB_8888)
         image.eraseColor(0xff29345a.toInt())
@@ -119,6 +160,10 @@ class RemotePageTest {
         compose.onNodeWithText("8 位连接码").assertDoesNotExist()
         compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Mac 主屏幕").fetchSemanticsNodes().isNotEmpty() }
         val screen = compose.onNodeWithContentDescription("Mac 主屏幕")
+        compose.onNodeWithText("电脑声音").assertIsNotEnabled()
+        compose.onNodeWithText("无线麦").assertIsNotEnabled()
+        compose.onNodeWithText("文件").assertIsNotEnabled()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/remote-media.png")
         screen.performTouchInput { click(center) }
         assertTrue(commands.isEmpty())
         compose.onNode(isToggleable()).performClick()

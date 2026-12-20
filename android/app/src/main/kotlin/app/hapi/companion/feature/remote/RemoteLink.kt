@@ -63,11 +63,121 @@ internal class RemoteLink(
     var busy by mutableStateOf(false)
     var sending by mutableStateOf(false)
     var targets by mutableStateOf<List<Destination>>(emptyList())
+    var generation by mutableIntStateOf(0)
+    var offer: String? = null
+    var answer by mutableStateOf<String?>(null)
+    var windows by mutableStateOf<List<Pair<String,String>>>(emptyList())
+    var window by mutableStateOf("")
+    var fileAccess by mutableStateOf(false)
+    var audioAccess by mutableStateOf(false)
+    var canMic by mutableStateOf(false)
+    var incoming by mutableStateOf<JSONObject?>(null)
+    var speaking by mutableStateOf(false)
+    var listening by mutableStateOf(false)
+    var direct by mutableStateOf(false)
+    private var directAt = -10000L
+    private var epoch = 0
+    private var decoding = false
+    private var switching = false
+    private var lastFrame = 0L
+    private var peerCurrent = false
+
+    private fun endMedia() {
+        generation++
+        epoch++
+        offer = null
+        answer = null
+        windows = emptyList()
+        window = ""
+        fileAccess = false
+        audioAccess = false
+        canMic = false
+        incoming = null
+        speaking = false
+        listening = false
+        direct = false
+        directAt = -10000L
+        switching = false
+        peerCurrent = false
+    }
+
+    fun directImage(text: String) {
+        if (decoding || switching || !peerCurrent) return
+        val expected = epoch
+        val target = window
+        decoding = true
+        scope.launch {
+            try {
+                val image = withContext(Dispatchers.Default) {
+                    val data = JSONObject(text)
+                    if (data.optString("window") == target) decode(data) else null
+                }
+                if (expected == epoch && image != null && connected && peerCurrent) {
+                    frame = image
+                    lastFrame = SystemClock.elapsedRealtime()
+                    directAt = lastFrame
+                    direct = true
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* Hub remains the fallback until a frame decodes. */ }
+            finally { decoding = false }
+        }
+    }
+
+    fun chooseWindow(id: String) {
+        if (busy || !connected || switching || window == id) return
+        val previous = generation
+        switching = true
+        invalidateFrame()
+        lastFrame = SystemClock.elapsedRealtime()
+        scope.launch {
+            try {
+                val reply = post(payload("view").put("window", id))
+                if (generation != previous) return@launch
+                if (reply.optBoolean("ok")) window = id else notice = "窗口已关闭，请重新选择"
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { if (generation == previous) notice = "窗口切换未确认" }
+            finally { if (previous == generation) switching = false }
+        }
+    }
+
+    private fun syncMedia(update: JSONObject) {
+        answer = update.optString("answer").ifBlank { null }
+        windows = buildList {
+            update.optJSONArray("windows")?.let { rows ->
+                for (i in 0 until rows.length()) {
+                    val w = rows.getJSONObject(i)
+                    add(w.getString("id") to w.getString("name"))
+                }
+            }
+        }
+        fileAccess = update.optBoolean("files")
+        audioAccess = update.optBoolean("sound")
+        incoming = update.optJSONObject("incoming")
+        canMic = audioAccess && update.optBoolean("control") && update.optBoolean("virtualMic")
+        if (!canMic) speaking = false
+        if (!audioAccess) listening = false
+    }
+
+    suspend fun auxiliary(body: JSONObject, current: Int): JSONObject {
+        check(connected && current == generation)
+        val reply = post(body.put("share", session).put("client", client))
+        check(connected && current == generation && reply.optBoolean("ok"))
+        return reply
+    }
+
+    suspend fun taskStatus(sid: String): String = withContext(Dispatchers.IO) {
+        val state = JSONObject(api.peakTasks(listOf(sid))).optJSONObject("states")?.optJSONObject(sid)
+        state?.optString("status").orEmpty()
+    }
+
     private var stream: Job? = null
     private var action: Job? = null
     private var session = ""
     private var client = ""
     private var completed: (() -> Unit)? = null
+    var suggestion: String? = null
+    private var pendingKind = ""
     private var pending = ""
     private var sentAt = 0L
     private var retry: Triple<String, String, String>? = null
@@ -109,6 +219,7 @@ internal class RemoteLink(
     }
 
     private fun reset() {
+        endMedia()
         action?.cancel()
         completed = null
         connected = false
@@ -119,6 +230,12 @@ internal class RemoteLink(
     }
 
     private fun invalidateFrame() {
+        epoch++
+        peerCurrent = false
+        directAt = -10000L
+        direct = false
+        speaking = false
+        listening = false
         frame = null
         control = false
         if (busy) notice = "操作结果未确认，请先查看电脑"
@@ -152,7 +269,6 @@ internal class RemoteLink(
             var expected = previous
             var mustJoin = true
             var failureStart: Long? = null
-            var lastFrame = 0L
             var offlineSince: Long? = null
             try {
                 // Let an old leave finish before establishing a new viewer.
@@ -197,13 +313,18 @@ internal class RemoteLink(
                             expected = current
                             recent.share = session
                             leave = payload("leave")
+                            endMedia()
                             connected = true
                             joining = false
                             status = "等待首帧…"
                             lastFrame = SystemClock.elapsedRealtime()
                             mustJoin = false
                         }
-                        val update = post(payload("read").put("after", frame?.id.orEmpty()))
+                        val expectedEpoch = epoch
+                        direct = SystemClock.elapsedRealtime() - directAt < 1300
+                        val update = post(payload("read").put("after", frame?.id.orEmpty())
+                            .put("offer", offer).put("direct", direct))
+                        if (expectedEpoch != epoch || switching) { delay(80); continue }
                         ensureActive()
                         if (!update.optBoolean("ok")) {
                             mustJoin = true
@@ -215,18 +336,30 @@ internal class RemoteLink(
                             }
                             throw java.io.IOException("Renew viewer")
                         }
-                        if (update.has("image")) {
-                            frame = withContext(Dispatchers.Default) { decode(update) }
+                        syncMedia(update)
+                        if (window != update.optString("window")) {
+                            invalidateFrame()
+                            window = update.optString("window")
+                            lastFrame = SystemClock.elapsedRealtime()
+                            continue
+                        }
+                        peerCurrent = true
+                        if (update.has("image") && !direct) {
+                            val image = withContext(Dispatchers.Default) { decode(update) }
+                            if (epoch != expectedEpoch || direct) continue
+                            frame = image
                             lastFrame = SystemClock.elapsedRealtime()
                         }
                         val age = SystemClock.elapsedRealtime() - lastFrame
-                        if (age > 12000) {
+                        if (age > 12000 && window.isEmpty()) {
                             status = "Mac 未传回画面，请检查录屏权限"
                             break
                         }
-                        if (age > 6000) invalidateFrame()
+                        if (age > 6000 && frame != null) invalidateFrame()
                         control = frame != null && update.optBoolean("control")
                         status = when {
+                            window.isNotEmpty() && age > 3000 -> "窗口不可见，请切回主屏幕"
+                            window.isNotEmpty() -> "单窗口 · 仅查看"
                             age > 6000 -> "等待画面恢复…"
                             frame == null -> "等待首帧…"
                             control -> "主屏幕 · 可操作"
@@ -234,7 +367,7 @@ internal class RemoteLink(
                         }
                         failureStart = null
                         resolveCommand(update)
-                        delay(if (busy) 180 else 400)
+                        delay(if (busy) 140 else if (direct) 450 else 250)
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) {
                         ensureActive()
@@ -283,11 +416,12 @@ internal class RemoteLink(
         if (!matched && SystemClock.elapsedRealtime() - sentAt <= 8000) return
         notice = when (if (matched) update.optString("result") else "") {
             "done" -> {
+                suggestion = if (pendingKind == "suggest") update.optString("suggestion").takeIf { it.isNotBlank() } else null
                 completed?.invoke()
-                "已向 Mac 发出操作"
+                if (suggestion != null) "已找到「$suggestion」，核对画面后确认点击" else "已向 Mac 发出操作"
             }
             "denied" -> "Mac 未允许操作，或输入框不可写"
-            "missing" -> "请先打开目标应用或选中输入框"
+            "missing" -> if (pendingKind in setOf("pressLabel", "suggest")) "没有找到唯一匹配的文字，请放大查看或手动点按" else "请先打开目标应用或选中输入框"
             "stale" -> "画面已变化，请重新确认"
             "failed" -> "Mac 操作失败"
             else -> "结果未确认，请查看画面，勿重复操作"
@@ -303,6 +437,8 @@ internal class RemoteLink(
             return
         }
         completed = onSuccess
+        pendingKind = command.kind
+        suggestion = null
         pending = token()
         busy = true
         sentAt = SystemClock.elapsedRealtime()

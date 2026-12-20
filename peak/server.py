@@ -366,7 +366,7 @@ class Handler(BaseHTTPRequestHandler):
     def desktop_request(self, mac=False, owner=False):
         try:
             size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= (1000000 if mac else 16384):
+            if not 0 < size <= (1000000 if mac else 145000):
                 raise ValueError()
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):

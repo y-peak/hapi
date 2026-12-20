@@ -1,0 +1,76 @@
+<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'">
+<script>
+'use strict';
+// Local WebKit / Android System WebView. No Hub credentials enter this document.
+let pc, pipe, epoch = 0, sequence = 0, active = null, ackAt = 0, sentAt = 0;
+function notify(kind, value) {
+    if (window.webkit?.messageHandlers?.peak) window.webkit.messageHandlers.peak.postMessage({kind,value});
+    else if (window.Peak) window.Peak.emit(kind,value);
+}
+function reset() {
+    epoch++;
+    if (pc) pc.close();
+    pc = pipe = active = null;
+    ackAt = sentAt = sequence = 0;
+}
+function install(dc, receiver) {
+    pipe = dc;
+    dc.onopen = () => { if (dc === pipe) notify('open',''); };
+    dc.onmessage = ({data}) => {
+        if (dc !== pipe || typeof data !== 'string' || data.length > 13000) return;
+        if (!receiver) {
+            if (data === 'ok'+sequence) ackAt = sequence;
+            return;
+        }
+        const [id,n,total,chunk] = JSON.parse(data);
+        if (!Number.isSafeInteger(id) || !Number.isInteger(n) || !Number.isInteger(total) ||
+            id < 1 || total < 1 || total > 76 || n < 0 || n >= total || typeof chunk !== 'string') return;
+        if (!active || id > active.id) active = {id,pieces:new Array(total),count:0};
+        if (active.id !== id || total !== active.pieces.length || active.pieces[n] !== undefined) return;
+        active.pieces[n] = chunk;
+        if (++active.count === total) {
+            notify('image', active.pieces.join(''));
+            dc.send('ok'+id);
+            active = null;
+        }
+    };
+}
+async function start(offer) {
+    reset();
+    const current = epoch;
+    const p = pc = new RTCPeerConnection({iceServers:[]});
+    if (!offer) {
+        p.ondatachannel = e => { if (p === pc && e.channel.label === 'preview') install(e.channel,true); };
+    } else {
+        await p.setRemoteDescription({type:'offer',sdp:offer});
+        if (current !== epoch) return;
+    }
+    if (!offer) {
+        // Initiator receives frames. Transport acknowledgements only, never desktop input.
+        install(p.createDataChannel('preview',{ordered:false,maxRetransmits:1}),true);
+    } else {
+        p.ondatachannel = e => { if (p === pc && e.channel.label === 'preview') install(e.channel,false); };
+    }
+    await p.setLocalDescription(offer ? await p.createAnswer() : await p.createOffer());
+    if (p.iceGatheringState !== 'complete') await new Promise(resolve => {
+        p.onicegatheringstatechange = () => { if (p.iceGatheringState === 'complete') resolve(); };
+        setTimeout(resolve,2300);
+    });
+    if (current === epoch) notify(offer?'answer':'offer',p.localDescription.sdp);
+}
+function answer(sdp) {
+    if (pc?.signalingState === 'have-local-offer') pc.setRemoteDescription({type:'answer',sdp}).catch(reset);
+}
+function publish(frame) {
+    const now = performance.now();
+    if (pipe?.readyState !== 'open' || pipe.bufferedAmount > 48000 ||
+        (ackAt !== sequence && now-sentAt < 500)) return;
+    ++sequence;
+    sentAt = now;
+    const text = JSON.stringify(frame), total = Math.ceil(text.length/12000);
+    for (let n = 0; n < total; n++) {
+        pipe.send(JSON.stringify([sequence,n,total,text.slice(n*12000,(n+1)*12000)]));
+    }
+}
+</script>

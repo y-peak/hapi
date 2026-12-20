@@ -17,6 +17,18 @@ import CoreGraphics
         precondition(excludeWindow(71, owner: 8, selfPID: 8, panel: panel))
         precondition(!excludeWindow(72, owner: 9, selfPID: 8, panel: panel))
         precondition(!excludeWindow(72, owner: nil, selfPID: 8, panel: []))
+        precondition(Gateway.validReply(["ok":true], for:["op":"frame"]))
+        precondition(Gateway.validReply(["ok":true], for:["op":"audio"]))
+        precondition(Gateway.validReply(["ok":false], for:["op":"file"]))
+        precondition(!Gateway.validReply(["ok":true], for:[:]))
+        precondition(Gateway.validReply(["watch":false], for:[:]))
+        let labels: [(String,CGRect)] = [("Save",CGRect(x:0.2,y:0.1,width:0.1,height:0.2))]
+        precondition(DesktopLabel.unique("save",labels) == CGPoint(x:0.25,y:0.8))
+        precondition(DesktopLabel.unique("save",labels+labels) == nil)
+        precondition(DesktopLabel.unique("Sa",labels) == nil)
+        let candidate = "a=candidate:1 1 udp 2122260223 name.local 5555 typ host\r\n"
+        precondition(LocalRoute.withLAN(candidate, hosts:["192.168.1.2"]).contains("192.168.1.2 5555"))
+        precondition(LocalRoute.withLAN(candidate, hosts:[]) == candidate)
         print("Frame and shared window checks passed")
     }
 }

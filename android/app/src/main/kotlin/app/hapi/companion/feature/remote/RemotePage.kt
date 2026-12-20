@@ -32,6 +32,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.hapi.companion.R
 import app.hapi.companion.feature.chat.composer.*
 import app.hapi.companion.feature.home.PeakHeader
+import app.hapi.companion.feature.home.TurnLabel
+import app.hapi.companion.feature.home.turnBadge
+import app.hapi.companion.feature.sessions.SessionRowUi
 import app.hapi.data.api.HapiApi
 
 internal class RemoteDrafts {
@@ -41,7 +44,7 @@ internal class RemoteDrafts {
 }
 
 @Composable
-internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { RemoteDrafts() }) {
+internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { RemoteDrafts() }, rows: List<SessionRowUi> = emptyList()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val link = remember(api, storage) { RemoteLink(api, scope, storage.recent) }
@@ -95,6 +98,7 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
             }
         }
     }
+    if (link.connected) PreviewPeer(link)
     if (fullscreen && link.connected) {
         Dialog(onDismissRequest = { fullscreen = false },
             properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -137,7 +141,7 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
             }
             Screen(link, touch, Modifier.padding(horizontal = 12.dp).fillMaxWidth().aspectRatio(1.48f).clip(RoundedCornerShape(18.dp)))
             Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("双指缩放 · 拖动查看", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                Text(if (link.direct) "WebRTC 直连 · 双指缩放" else "Hub 中转 · 双指缩放", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (link.control) {
                     Text("远程点按", style = MaterialTheme.typography.labelMedium)
@@ -146,6 +150,7 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                 }
             }
         }
+        MediaTools(link, idle)
         Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -155,7 +160,7 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                     FilterChip(controlMode, { controlMode = true; link.notice = "" }, { Text("控制 Mac") }, enabled = editable)
                 }
                 if (controlMode) {
-                    Text(if (link.control) "直接操作当前桌面。可说「切换到浏览器」「向下滚动」「输入…」。输入后需单独按回车。"
+                    Text(if (link.control) "可说「帮我找保存」「点击保存」「切换到浏览器然后向下滚动」。逐步确认，输入后需单独回车。"
                         else "直接操作桌面。请先连接 Mac 并开启操作权限。", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -167,6 +172,16 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                 } else {
                     Text("把需求发给所选会话，忙时排队。无需连接桌面。", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val selected = rows.firstOrNull { it.id == target?.sid }
+                    var outcome by remember(selected?.id, selected?.summary?.contentRevision) { mutableStateOf<String?>(null) }
+                    LaunchedEffect(selected?.id, selected?.summary?.contentRevision, selected?.summary?.thinking) {
+                        if (selected != null && selected.summary.active && !selected.summary.thinking) {
+                            try { outcome = link.taskStatus(selected.id) }
+                            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (_: Exception) { outcome = null }
+                        }
+                    }
+                    selected?.turnBadge(outcome)?.let { TurnLabel(it) }
                     var menu by remember { mutableStateOf(false) }
                     LaunchedEffect(menu) { if (menu) link.refreshTargets() }
                     Box {
@@ -184,7 +199,8 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                     }
                 }
                 val ready = if (controlMode) link.control else target != null
-                val parsed = if (controlMode) parseControl(draft) else null
+                val step = if (controlMode) nextAction(draft) else null
+                val parsed = step?.first
                 if (idle) {
                     OutlinedTextField(draft, { drafts = drafts + (slot to it) }, Modifier.fillMaxWidth(),
                         enabled = editable && (ready || draft.isNotEmpty()), minLines = 2, maxLines = 5,
@@ -194,7 +210,7 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                             focus.clearFocus()
                             voiceSlot = slot
                             permission.launch(Manifest.permission.RECORD_AUDIO)
-                        }, enabled = ready && editable) {
+                        }, enabled = ready && editable && !link.speaking) {
                             Icon(painterResource(R.drawable.ic_sym_mic), "语音输入")
                         }
                         if (draft.isNotEmpty()) TextButton(onClick = { drafts = drafts - slot }, enabled = editable) { Text("清空") }
@@ -202,7 +218,12 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                         Button(enabled = editable && ready && draft.isNotBlank() && (!controlMode || parsed != null),
                             onClick = {
                                 focus.clearFocus()
-                                if (parsed != null) link.command(parsed, onSuccess = { if (drafts[slot] == draft) drafts = drafts - slot })
+                                if (parsed != null) link.command(parsed, onSuccess = {
+                                    if (drafts[slot] == draft) {
+                                        val next = link.suggestion?.let { "点击「$it」" } ?: step.second
+                                        drafts = if (next.isBlank()) drafts - slot else drafts + (slot to next)
+                                    }
+                                })
                                 else if (!controlMode) target?.let { link.send(it, draft) { drafts = drafts - slot } }
                             }) {
                             Text(if (controlMode) parsed?.let { "确认 · " + it.label } ?: "确认操作"

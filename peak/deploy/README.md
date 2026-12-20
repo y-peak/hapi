@@ -94,7 +94,7 @@ mkdir -p -m 700 "$HOME/Peak-Voice"
 
 ## Mac 主屏幕共享与安卓远控
 
-安卓 0.37.3-peak.43 起，首页的「远控」与「会话」并列。开发指令通过现有同步会话发送，可单独使用。画面和桌面操作需要另外开启 Peak Desktop。交互参考 Sharkode 的手机接管场景，使用本项目的原生实现。无需注册第三方账号。当前仅支持 Mac 主显示器，使用 HTTPS 中转的定时 JPEG 画面，未接入 WebRTC、Windows 主机或通用视觉模型。
+安卓 0.37.3-peak.43 起，首页的「远控」与「会话」并列。开发指令通过现有同步会话发送，可单独使用。画面和桌面操作需要另外开启 Peak Desktop。交互参考 Sharkode 的手机接管场景，使用本项目的原生实现。无需注册第三方账号。从 peak.46 和 Peak Desktop 1.2 开始支持 Mac 主屏幕及可见单窗口、WebRTC 局域网画面和 HTTPS 中转。当前主机是 Mac。
 
 ### 部署
 
@@ -115,4 +115,16 @@ mkdir -p -m 700 "$HOME/Peak-Voice"
 - 在「发给 Codex」选择已连接会话。语音点对号转为草稿，确认后才提交，忙时排队。目标由所选会话决定，不依赖当前显示的窗口。若原副本已失效，需重新选择。会话切换不改变正在显示的 Mac 桌面。
 - 「控制 Mac」支持切换到已打开的 Codex 或浏览器、切换应用、向上或向下滚动、输入指定文字、回车、Esc、刷新和保存。先查看动作预览，再确认。文字输入需要支持辅助功能写入的焦点字段，不自动回车。任意自然语言开发任务请发给指定 Codex 会话。
 - 双指缩放，拖动查看。默认只看画面，开启「远程点按」后轻触会在 Mac 上发送一次点击。桌面回执只确认输入事件，操作效果以画面为准。超时不自动重试。切换窗口、刷新或界面延迟时先确认画面再操作。
-- 主机地址和共享码都不写入仓库。服务端仅在内存保留当前连接、短时画面和操作状态。检查 `python3.12 -B -m unittest discover -s peak`，安卓运行 `:app:testDebugUnitTest --tests '*feature.remote.*'`，Mac 运行 `swiftc -swift-version 5 -target arm64-apple-macos14.0 peak/desktop/PeakDesktop.swift peak/desktop/Check.swift -o /tmp/peak-frame-check && /tmp/peak-frame-check`。使用合成画面和测试会话，勿在日常会话回放指令。
+- 主机地址和共享码都不写入仓库。服务端仅在内存保留当前连接、短时画面和操作状态。检查 `python3.12 -B -m unittest discover -s peak`，安卓运行 `:app:testDebugUnitTest --tests '*feature.remote.*'`，Mac 运行 `swiftc -swift-version 5 -target arm64-apple-macos14.0 peak/desktop/{PeakDesktop,Check,Peer,Media,Labels}.swift -o /tmp/peak-frame-check && /tmp/peak-frame-check`。使用合成画面和测试会话，勿在日常会话回放指令。
+
+### peak.46 远控架构与使用
+
+- **鉴权与状态**。保留 Hub 主账号、设备配对和现有会话协议。Mac 和安卓均通过原来的 HTTPS 入口交换连接信息。远控只允许一个查看者，共享关闭或查看者过期后清空窗口、连接信息、待接收文件和音频。不更改代理配置或开放新端口。先部署 peak/server.py 与 peak/remote.py，再构建 Mac 和手机。
+- **画面**。控制心跳与视频帧分别请求。Mac 的共享开关默认允许尝试局域网直连，向已授权手机提供本机局域网候选地址。两端内置同一份 [WebRTC 页面](../../android/app/src/main/assets/peak-peer.html)。收到可解码帧后暂停经 Hub 上传图像，仍向 Hub 登记可操作的帧编号。约 1.3 秒未收到直连帧后下一轮轮询请求恢复中转。采用分块 JPEG 和有界发送队列，非 H.264 视频轨道。未配置公网 STUN/TURN，蜂窝网络通常走 HTTPS。未测小米真机帧率。
+- **操作**。只有主屏幕允许输入。可切换到可见的应用窗口只读查看，窗口消失时不会自动展示整个桌面。语音支持「先切换到浏览器，然后向下滚动」，逐步核对。「点击保存」用 Apple Vision 离线检查前后画面的唯一文字和位置。不确定时不点击。「帮我找…」只填入建议，需另行确认。
+- **可选模型**。首次默认不启用。可在 Mac 面板填入已在本机 Ollama 运行的视觉模型名。文字查找不能唯一命中时，才向 127.0.0.1:11434/api/chat 发送当前画面和任务，只接受画面中唯一的文字建议。请选用本地运行的模型，勿使用转发到云端的服务。未内置或自动下载模型。
+- **音频**。共享前在 Mac 单独勾选允许传音。手机「电脑声音」可播放系统音频。「无线麦」另需允许操作、手机麦克风许可和 Mac 的 [BlackHole 2ch](https://existential.audio/blackhole/) 虚拟声卡。按安装器要求重启后，在目标应用把输入选为 BlackHole 2ch，不需要改系统默认设备。音频用 16 kHz 单声道 PCM 单独传输，旧包过期即丢，离开远控页会关闭麦克风。
+- **文件**。双方确认，单个文件 1 字节至 12 MiB，单向一次一份，手机接收需 Android 10 以上。Mac 主动选择发送或接收，不提供远程任意路径读写。分块经可信 Hub 内存转发，首块起 180 秒过期，断开即清除。文件保存到各设备下载目录的 Peak Remote 文件夹，同名文件不在 Mac 上覆盖。
+- **任务**。在远控页选择已同步的 Codex 会话后沿用首页任务状态和已读逻辑。查看、文件、声音与 Codex 的任务发送分开。离开远控页不会停止 Codex 任务。
+- **验收边界**。按 [Sharkode Community](https://github.com/challmy/Sharkode/tree/68bb27c) 的个人远控场景独立实现。未打包其源码或官方服务。与原版在传输、语音规划和文件规格上仍有差异，适用组合为安卓手机与 Mac。
+- **复测直连**。在已装 Chrome、Node、Playwright 的 Apple Silicon Mac 上运行 `bash peak/desktop/tests/check-peer.sh`。它使用临时目录交换连接信息，只在本机传送 12 份合成数据，不访问 Hub 或用户桌面。

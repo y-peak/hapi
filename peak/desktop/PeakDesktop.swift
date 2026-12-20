@@ -34,6 +34,10 @@ struct Gateway {
                         completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
     }
 
+    static func validReply(_ reply: Object, for body: Object) -> Bool {
+        reply[body["op"] == nil ? "watch" : "ok"] is Bool
+    }
+
     func post(_ body: Object) async throws -> Object {
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
@@ -43,7 +47,7 @@ struct Gateway {
         let (data, response) = try await session.data(for: req)
         guard (response as? HTTPURLResponse)?.statusCode == 200,
               let reply = try JSONSerialization.jsonObject(with: data) as? Object,
-              reply["watch"] is Bool else { throw URLError(.badServerResponse) }
+              Self.validReply(reply, for: body) else { throw URLError(.badServerResponse) }
         return reply
     }
 }
@@ -54,6 +58,7 @@ struct Snapshot {
     let pid: pid_t
     let display: CGDirectDisplayID
     let bounds: CGRect
+    var preview: Data? = nil
 
     func valid(now: Date, front: pid_t, screen: CGDirectDisplayID, rect: CGRect) -> Bool {
         (0..<6).contains(now.timeIntervalSince(time)) && pid == front && display == screen && bounds == rect
@@ -103,6 +108,7 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
     func stop() {
         guard active else { return }
         active = false
+        endViewer()
         task?.cancel()
         task = nil
         let body: Object = ["share": share, "pin": pin, "stop": true]
@@ -126,66 +132,205 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
                session["kCGSSessionOnConsoleKey"] as? Bool != false
     }
 
+    private var viewer: String?
+    private var window = ""
+    private var peer: PreviewPeer?
+    private var direct = false
+    private var commandJob: Task<Void, Never>?
+    private var ack: Object = [:]
+    private var video: Task<Void, Never>?
+    private var windows: [Object] = []
+    private var media: DesktopMedia?
+    @Published var files = false
+    @Published var sound = false
+    @Published var lan = true
+    @Published var model = ""
+    @Published var incoming: Object?
+    @Published var activity = ""
+    @Published var watching = false
+
+    private func endViewer() {
+        commandJob?.cancel()
+        commandJob = nil
+        ack = [:]
+        video?.cancel()
+        video = nil
+        media?.close()
+        media = nil
+        peer?.close()
+        peer = nil
+        incoming = nil
+        viewer = nil
+        window = ""
+        windows.removeAll()
+        direct = false
+        watching = false
+        frames.removeAll()
+        activity = ""
+    }
+
+    func sendFile() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        guard let media else { return }
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url, self?.media === media else { return }
+            media.send(url)
+        }
+    }
+    func receiveFile(_ save: Bool) {
+        guard let info = incoming else { return }
+        media?.receive(info, save: save)
+        incoming = nil
+    }
+
     private func loop(_ gateway: Gateway, _ id: String) async {
-        var client: String?
-        var ack: Object = [:]
+        if control { DesktopLabel.warmUp() }
+        let virtualMic = sound && AudioIO.hasVirtualMic
         while active && share == id && !Task.isCancelled {
             guard Date() < until, unlocked() else { stop(); return }
             let allow = control && AXIsProcessTrusted()
-            var body: Object = ["share": id, "pin": pin, "control": allow]
-            if let client {
-                do {
-                    let (frame, image) = try await capture()
-                    guard share == id, !Task.isCancelled, unlocked(), Date() < until else {
-                        if share == id { stop() }
-                        return
-                    }
-                    frames = frames.filter { Date().timeIntervalSince($0.time) < 6 }
-                    frames.append(frame)
-                    body["client"] = client
-                    body["frame"] = frame.id
-                    body["image"] = image
-                } catch {
-                    if share == id {
-                        stop()
-                        message = "无法读取主屏幕，请检查录屏权限后重新共享"
-                    }
-                    return
-                }
+            var body: Object = ["share": id, "pin": pin, "control": allow, "files": files, "sound": sound, "virtualMic":virtualMic]
+            if let viewer {
+                body["client"] = viewer
+                body["windows"] = windows
+                body["answer"] = peer?.answer
             }
             body.merge(ack) { _, new in new }
+            ack = [:]
             do {
                 let response = try await gateway.post(body)
                 guard share == id && !Task.isCancelled else { return }
                 guard Date() < until && unlocked() else { stop(); return }
-                ack = [:]
-                let viewer = response["client"] as? String
-                if viewer != client { frames.removeAll() }
-                client = viewer
-                message = viewer == nil ? "等待手机连接" : (allow ? "手机正在查看 · 可操作" : "手机正在查看 · 只读")
+                let client = response["client"] as? String
+                if viewer != client {
+                    endViewer()
+                    if let client {
+                        viewer = client
+                        watching = true
+                        if lan { peer = PreviewPeer() }
+                        let aux = DesktopMedia(gateway, ["share": id, "pin": pin, "client": client])
+                        media = aux
+                        aux.report = { [weak self,weak aux] value in
+                            if let self, self.media === aux { self.activity = value }
+                        }
+                        video = Task { await stream(gateway, id, client) }
+                    }
+                }
+                if let offer = response["offer"] as? String { peer?.accept(offer) }
+                direct = response["direct"] as? Bool == true && peer?.ready == true
+                incoming = response["incoming"] as? Object
+                let target = response["window"] as? String ?? ""
+                if window != target {
+                    commandJob?.cancel()
+                    ack = [:]
+                    window = target
+                    frames.removeAll()
+                }
+                let listen = sound && response["listen"] as? Bool == true
+                let mic = sound && allow && response["mic"] as? Bool == true
+                media?.audio(listen: listen, mic: mic)
+                message = viewer == nil ? "等待手机连接" : (direct ? "WebRTC 直连" : "Hub 中转") + (allow && window.isEmpty ? " · 可操作" : " · 只读") + (listen ? " · 传音中" : "") + (mic ? " · 无线麦" : "")
                 if let cmd = response["command"] as? Object, let request = cmd["id"] as? String,
                    done.insert(request).inserted {
-                    let result = execute(cmd)
-                    ack = ["ack": request, "result": result]
+                    // Recognition may take seconds on a cold system. Keep heartbeats running
+                    // and discard its result if the viewer, target or command has changed.
+                    commandJob?.cancel()
+                    commandJob = Task {
+                        guard !Task.isCancelled, viewer == client, share == id, unlocked() else { return }
+                        var reply: Object
+                        if cmd["kind"] as? String == "suggest", window.isEmpty, allow,
+                           let name = cmd["text"] as? String, let frameID = cmd["frame"] as? String,
+                           let frame = frames.first(where: { $0.id == frameID }) {
+                            if let label = await DesktopLabel.suggest(name, in:frame, model:model) {
+                                reply = ["ack":request, "result":"done", "suggestion":label]
+                            } else { reply = ["ack":request, "result":"missing"] }
+                        } else {
+                            let result = window.isEmpty ? await executeChecked(cmd) : "denied"
+                            reply = ["ack": request, "result": result]
+                        }
+                        if !Task.isCancelled, viewer == client, share == id { ack = reply }
+                    }
                 }
             } catch {
                 if share != id { return }
                 message = "Hub 暂时断开，正在重新连接…"
-                client = nil
-                frames.removeAll()
+                ack = [:]
+                endViewer()
             }
-            try? await Task.sleep(nanoseconds: client == nil ? 1_500_000_000 : 360_000_000)
+            try? await Task.sleep(nanoseconds: viewer == nil ? 800_000_000 : 200_000_000)
         }
     }
 
-    private func capture() async throws -> (Snapshot, String) {
+    private func stream(_ gateway: Gateway, _ id: String, _ client: String) async {
+        var errors = 0
+        var compact = false
+        var fastFrames = 0
+        while active && share == id && viewer == client && !Task.isCancelled {
+            guard unlocked(), Date() < until else { stop(); return }
+            let selected = window
+            do {
+                let (frame,image) = try await capture(selected, compact:compact && !direct)
+                guard share == id, viewer == client, !Task.isCancelled else { return }
+                guard unlocked(), Date() < until else { stop(); return }
+                if selected != window { continue }
+                frames = frames.filter { Date().timeIntervalSince($0.time) < 6 }
+                frames.append(frame)
+                var payload: Object = ["op":"frame","share":id,"pin":pin,"client":client,"window":selected,"frame":frame.id]
+                if !direct { payload["image"] = image }
+                errors = 0
+                do {
+                    // Only registered frames can generate a command, even on a direct connection.
+                    let start = ProcessInfo.processInfo.systemUptime
+                    let r = try await gateway.post(payload)
+                    let elapsed = ProcessInfo.processInfo.systemUptime - start
+                    if !direct {
+                        fastFrames = elapsed < 0.22 ? fastFrames + 1 : 0
+                        if elapsed > 0.55 { compact = true }
+                        if fastFrames >= 8 { compact = false }
+                    }
+                    if r["ok"] as? Bool == true, share == id, viewer == client, selected == window,
+                       !Task.isCancelled, unlocked(), Date() < until {
+                        peer?.publish(["image":image,"frame":frame.id,"window":selected])
+                    }
+                } catch { direct = false }
+            } catch {
+                if Task.isCancelled || share != id || viewer != client { return }
+                errors += 1
+                if selected.isEmpty && (errors >= 3 || !CGPreflightScreenCaptureAccess()) {
+                    stop()
+                    message = "无法读取主屏幕，请检查录屏权限后重新共享"
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            }
+            try? await Task.sleep(nanoseconds: direct ? 75_000_000 : 230_000_000)
+        }
+    }
+
+    private func capture(_ selected: String, compact: Bool) async throws -> (Snapshot, String) {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         let displayID = CGMainDisplayID()
         guard let screen = content.displays.first(where: { $0.displayID == displayID }),
               let front = NSWorkspace.shared.frontmostApplication else { throw URLError(.cannotDecodeContentData) }
         let pid = ProcessInfo.processInfo.processIdentifier
         let filter: SCContentFilter
-        if let own = content.applications.first(where: { $0.processID == pid }) {
+        let available = content.windows.filter {
+            $0.isOnScreen && $0.windowLayer == 0 && $0.frame.width >= 100 && $0.frame.height >= 60 &&
+                $0.owningApplication != nil && $0.owningApplication?.processID != pid
+        }.prefix(50)
+        windows = available.map { w in
+            ["id":String(w.windowID), "name":String(((w.owningApplication?.applicationName ?? "") + " · " + (w.title ?? "")).prefix(86))]
+        }
+        var width = screen.width, height = screen.height
+        if !selected.isEmpty {
+            guard let target = available.first(where: { String($0.windowID) == selected }) else {
+                throw URLError(.resourceUnavailable)
+            }
+            filter = SCContentFilter(desktopIndependentWindow: target)
+            width = Int(target.frame.width)
+            height = Int(target.frame.height)
+        } else if let own = content.applications.first(where: { $0.processID == pid }) {
             filter = SCContentFilter(display: screen, excludingApplications: [own], exceptingWindows: [])
         } else {
             // ScreenCaptureKit can omit our process when its panel is hidden or on another Space.
@@ -197,24 +342,42 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
             filter = SCContentFilter(display: screen, excludingWindows: windows)
         }
         let config = SCStreamConfiguration()
-        let scale = min(1.0, 1600.0 / Double(max(screen.width, screen.height)))
-        config.width = Int(Double(screen.width) * scale)
-        config.height = Int(Double(screen.height) * scale)
+        let scale = min(1.0, (compact ? 1024.0 : 1600.0) / Double(max(width, height)))
+        config.width = Int(Double(width) * scale)
+        config.height = Int(Double(height) * scale)
         config.showsCursor = true
-        let frame = Snapshot(id: token(), time: Date(), pid: front.processIdentifier,
+        var frame = Snapshot(id: token(), time: Date(), pid: front.processIdentifier,
                              display: displayID, bounds: CGDisplayBounds(displayID))
         let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
         let rep = NSBitmapImageRep(cgImage: image)
-        for quality in [0.68, 0.45, 0.25] {
+        for quality in [compact ? 0.5 : 0.68, 0.45, 0.25] {
             if let jpg = rep.representation(using: .jpeg, properties: [.compressionFactor: quality]), jpg.count < 670000 {
+                frame.preview = jpg
                 return (frame, jpg.base64EncodedString())
             }
         }
         throw URLError(.dataLengthExceedsMaximum)
     }
 
+    private func executeChecked(_ cmd: Object) async -> String {
+        guard cmd["kind"] as? String == "pressLabel" else { return execute(cmd) }
+        guard let name = cmd["text"] as? String, name.count <= 80,
+              let id = cmd["frame"] as? String, let f = frames.first(where: { $0.id == id }),
+              control, unlocked(), AXIsProcessTrusted(), window.isEmpty else { return "denied" }
+        guard let point = await DesktopLabel.find(name, in: f) else { return "missing" }
+        guard let current = frames.last, window.isEmpty, current.pid == f.pid,
+              let verified = await DesktopLabel.find(name, in: current),
+              abs(point.x - verified.x) < 0.006, abs(point.y - verified.y) < 0.006,
+              Date() < until, !Task.isCancelled else { return "stale" }
+        var click = cmd
+        click["kind"] = "click"
+        click["x"] = Double(point.x)
+        click["y"] = Double(point.y)
+        return execute(click)
+    }
+
     private func execute(_ cmd: Object) -> String {
-        guard active && control && AXIsProcessTrusted() && unlocked() else { return "denied" }
+        guard !Task.isCancelled && active && Date() < until && window.isEmpty && control && AXIsProcessTrusted() && unlocked() else { return "denied" }
         guard let key = cmd["frame"] as? String, let f = frames.first(where: { $0.id == key }),
               let front = NSWorkspace.shared.frontmostApplication,
               f.valid(now: Date(), front: front.processIdentifier, screen: CGMainDisplayID(),

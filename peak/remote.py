@@ -19,7 +19,7 @@ def clean_command(data):
             if type(n) not in (float, int) or not 0 <= n <= 1:
                 return None
             cmd[name] = n
-    elif kind == "type":
+    elif kind in ("type", "pressLabel", "suggest"):
         text = data.get("text")
         if not isinstance(text, str) or not 0 < len(text) <= 2000 or not text.isprintable():
             return None
@@ -49,6 +49,106 @@ class DesktopRelay:
         self.frames = {}
         self.recent = {}
         self.pending = None
+        self.offer = self.answer = None
+        self.direct = False
+        self.window = ""
+        self.windows = []
+        self.uploads = {}
+        self.audio = {True: [], False: []}
+        self.listen_until = self.mic_until = 0
+        self.files = self.sound = self.virtual_mic = False
+
+    def media(self, data, mac):
+        # Secondary requests never keep a viewer alive or consume control commands.
+        if not self.client or data.get("client") != self.client or data.get("share") != self.share:
+            return dict(ok=False)
+        op = data["op"]
+        if mac and op == "frame":
+            if data.get("window", "") != self.window:
+                return dict(ok=False)
+            self.publish(data)
+            return dict(ok=True)
+        if op == "audio" and self.sound:
+            key = "speaker" if mac else "mic"
+            chunk = data.get(key)
+            if chunk is not None:
+                if (not mac and (not self.control or not self.virtual_mic or self.window)) or not isinstance(chunk, str) or len(chunk) > 44000:
+                    return dict(ok=False)
+                if not re.fullmatch(r"[A-Za-z0-9+/]+={0,2}", chunk):
+                    return dict(ok=False)
+                if not mac:
+                    self.mic_until = self.clock() + 1
+                if not mac or self.listen_until > self.clock():
+                    self.audio[mac].append((self.clock(), chunk))
+                    self.audio[mac] = self.audio[mac][-4:]
+            if not mac:
+                self.listen_until = self.clock() + 1 if data.get("listen") is True else 0
+            packets = [x for t,x in self.audio[not mac] if self.clock()-t < 0.65]
+            self.audio[not mac] = []
+            return dict(ok=True, **{"mic" if mac else "speaker": packets})
+        if op != "file" or not self.files:
+            return dict(ok=False)
+        if "put" in data:
+            if not mac and (not self.control or self.window):
+                return dict(ok=False)
+            i, count, name, uid, block = (data.get(k) for k in ("index","count","name","id","put"))
+            if not (identifier(uid) and type(i) is int and type(count) is int and 0 <= i < count <= 128
+                    and isinstance(name,str) and 0 < len(name) <= 200 and name.isprintable()
+                    and not any(c in name for c in r"/\:") and not name.startswith(".")
+                    and isinstance(block,str) and 0 < len(block) <= 131072):
+                return dict(ok=False)
+            try:
+                base64.b64decode(block,validate=True)
+            except ValueError:
+                return dict(ok=False)
+            current = self.uploads.get(mac)
+            info = dict(name=name,id=uid,count=count)
+            if i == 0:
+                if current and len(current[1]) == current[0]["count"]:
+                    return dict(ok=False)
+                current = self.uploads[mac] = (info, [], self.clock())
+            if not current or current[0] != info or len(current[1]) != i:
+                return dict(ok=False)
+            current[1].append(block)
+            return dict(ok=True)
+        current = self.uploads.get(not mac)
+        if not current or len(current[1]) != current[0]["count"] or current[0]["id"] != data.get("get"):
+            return dict(ok=False)
+        if data.get("done") is True:
+            del self.uploads[not mac]
+            return dict(ok=True)
+        i = data.get("index")
+        if type(i) is not int or not 0 <= i < len(current[1]):
+            return dict(ok=False)
+        return dict(ok=True,data=current[1][i])
+
+    def decorate(self, reply, mac):
+        current = self.uploads.get(not mac)
+        if self.files and current and len(current[1]) == current[0]["count"]:
+            reply["incoming"] = current[0]
+        reply.update(window=self.window)
+        if mac:
+            reply.update(direct=self.direct, listen=self.listen_until > self.clock(), mic=self.mic_until > self.clock())
+            if self.offer:
+                reply["offer"] = self.offer
+        else:
+            reply.update(files=self.files, sound=self.sound, windows=self.windows,virtualMic=self.virtual_mic)
+            if self.answer:
+                reply["answer"] = self.answer
+        return reply
+
+    def publish(self, data):
+        frame = data["frame"]
+        if not identifier(frame):
+            raise ValueError()
+        if "image" in data:
+            image = data["image"]
+            if not isinstance(image,str) or len(image)>900000 or not base64.b64decode(image,validate=True).startswith(b"\xff\xd8"):
+                raise ValueError()
+            self.frame = dict(frame=frame,image=image)
+        else:
+            self.frame = None
+        self.frames[frame] = self.clock()
 
     def expire(self):
         now = self.clock()
@@ -56,6 +156,7 @@ class DesktopRelay:
             self.reset()
         if now - self.viewer_seen >= 12:
             self.drop()
+        self.uploads = {k:v for k,v in self.uploads.items() if now-v[2] < 180}
         self.frames = {k: v for k, v in self.frames.items() if now - v < 6}
         if self.frame and self.frame["frame"] not in self.frames:
             self.frame = None
@@ -77,6 +178,8 @@ class DesktopRelay:
             share, pin = data["share"], data["pin"]
             if not identifier(share) or not re.fullmatch("[0-9]{8}", pin):
                 raise ValueError()
+            if data.get("op") in ("frame", "file", "audio"):
+                return self.media(data, True)
             if data.get("stop"):
                 if share == self.share:
                     self.reset()
@@ -90,24 +193,33 @@ class DesktopRelay:
                 return dict(watch=False)
             if data.get("client") not in (None, self.client):
                 return dict(watch=True, client=self.client)
-            if "image" in data:
-                image, frame = data["image"], data["frame"]
-                if not identifier(frame) or not isinstance(image, str) or len(image) > 900000:
-                    raise ValueError()
-                if not base64.b64decode(image, validate=True).startswith(b"\xff\xd8"):
-                    raise ValueError()
-                self.frames[frame] = self.clock()
-                self.frame = dict(frame=frame, image=image)
+            self.files = data.get("files") is True
+            self.sound = data.get("sound") is True
+            self.virtual_mic = data.get("virtualMic") is True
+            if not self.files:
+                self.uploads.clear()
+            if not self.control:
+                self.uploads.pop(False,None)
+                self.audio[False].clear()
+            if "windows" in data:
+                self.windows = [dict(id=w["id"],name=w["name"][:100]) for w in data["windows"][:50]
+                                if isinstance(w,dict) and str(w.get("id","")).isdigit() and isinstance(w.get("name"),str)]
+            if "answer" in data and isinstance(data["answer"],str) and len(data["answer"]) <= 32768:
+                self.answer = data["answer"]
+            if "frame" in data and data.get("window","") == self.window:
+                self.publish(data)
             if self.pending and data.get("ack") == self.pending:
                 result = data.get("result")
                 self.ack = dict(ack=self.pending, result=result if result in
                                 ("done", "stale", "denied", "missing", "failed") else "unknown")
+                if result == "done" and isinstance(data.get("suggestion"),str):
+                    self.ack["suggestion"] = data["suggestion"][:80]
                 self.pending = None
             reply = dict(watch=True, client=self.client)
             if self.command and self.control and self.command["frame"] in self.frames:
                 reply["command"] = self.command
             self.command = None  # Never replay a lost response.
-            return reply
+            return self.decorate(reply, True)
 
     def phone(self, data, *, owner=False):
         with self.lock:
@@ -135,8 +247,18 @@ class DesktopRelay:
             if op == "leave":
                 self.drop()
                 return dict(ok=True)
+            if op in ("audio", "file"):
+                return self.media(data, False)
+            if op == "view":
+                window = data.get("window")
+                if window != "" and not any(w["id"] == window for w in self.windows):
+                    return dict(ok=False)
+                self.window = window
+                self.frame = self.command = self.pending = self.ack = None
+                self.frames.clear()
+                return dict(ok=True)
             if op == "command":
-                if not self.control or data.get("frame") not in self.frames or not identifier(data.get("id")):
+                if self.window or not self.control or data.get("frame") not in self.frames or not identifier(data.get("id")):
                     return dict(ok=False, error="无法控制，请检查权限并等待新画面")
                 if data["id"] in self.recent:
                     return dict(ok=True)
@@ -152,9 +274,13 @@ class DesktopRelay:
             if op not in ("join", "read"):
                 raise ValueError()
             self.viewer_seen = self.clock()
-            reply = dict(ok=True, control=self.control)
-            if self.frame and self.frame["frame"] != data.get("after"):
+            if "offer" in data and isinstance(data["offer"],str) and len(data["offer"]) <= 32768:
+                if data["offer"] != self.offer:
+                    self.offer, self.answer = data["offer"], None
+            self.direct = data.get("direct") is True
+            reply = dict(ok=True, control=self.control and not self.window)
+            if not self.direct and self.frame and self.frame["frame"] != data.get("after"):
                 reply.update(self.frame)
             if self.ack:
                 reply.update(self.ack)
-            return reply
+            return self.decorate(reply, False)

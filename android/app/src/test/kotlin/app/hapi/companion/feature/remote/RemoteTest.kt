@@ -12,6 +12,11 @@ class RemoteTest {
         assertNull(parseControl("帮我删掉这个仓库"))
         assertNull(parseControl("输入 hello\n按回车"))
         assertNull(parseControl("输入"))
+        assertEquals(Control("pressLabel", "点击「保存」", "保存"), parseControl("帮我点击保存。"))
+        assertNull(parseControl("点击"))
+        assertEquals("suggest", parseControl("帮我找导出按钮")?.kind)
+        assertEquals("向下滚动", nextAction("先切换到浏览器，然后向下滚动")?.second)
+        assertEquals("保存然后刷新", nextAction("输入保存然后刷新")?.first?.text)
     }
     @Test fun ignoresLetterboxAndMapsZoomedScreen() {
         assertNull(screenPoint(10f, 20f, 400f, 400f, 2f, 1f, 0f, 0f))
