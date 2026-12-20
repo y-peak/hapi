@@ -927,7 +927,11 @@ class ChatViewModelInteractionTest {
         assertTrue(oldRows.isEmpty())
     }
 
-    @Test fun editingQueuedDictationRestoresAttachmentBytesAndResends() = runTest {
+    @Test fun editingQueuedDictationRestoresAttachmentBytesAndResends() = checkQueuedAttachments(true)
+
+    @Test fun editingQueuedTypedTextRestoresAttachmentBytesAndResends() = checkQueuedAttachments(false)
+
+    private fun checkQueuedAttachments(dictated: Boolean) = runTest {
         val root = kotlin.io.path.createTempDirectory().toFile()
         val vault = app.hapi.companion.feature.chat.attachments.AttachmentVault(root, "hub", IX_SESSION, backgroundScope)
         try {
@@ -937,7 +941,7 @@ class ChatViewModelInteractionTest {
             vm.attachments.add(preparedShot())
             vm.attachments.add(PreparedAttachment("file-id", "notes.txt", "text/plain", byteArrayOf(4, 5)))
             h.awaitAttachmentsReady()
-            vm.appendDictatedText("first take")
+            if (dictated) vm.appendDictatedText("first take") else vm.setComposerText("first take")
             vm.sendMessage()
             val sent = h.api.sendCalls.first { it.isNotEmpty() }.single().second
             assertEquals(listOf("shot.jpg", "notes.txt"), sent.attachments!!.map { it.filename })

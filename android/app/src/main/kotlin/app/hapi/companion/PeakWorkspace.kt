@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -247,8 +248,8 @@ internal fun PeakWorkspace(
                                 Picker.Project -> {
                                     val filtered = projects.filter { matches(it.getString("name")) || matches(it.getString("label")) }
                                     if (filtered.isEmpty()) item { Text("未找到项目", Modifier.padding(vertical = 16.dp), color = colors.onSurfaceVariant) }
-                                    items(filtered) { row ->
-                                        PickRow(row.getString("name"), row.getString("label"), row.getString("id") == chosen.root) {
+                                    items(filtered, key = { it.getString("id") }) { row ->
+                                        ProjectRow(row.getString("name"), row.getString("label"), row.getString("id") == chosen.root) {
                                             chosen = row.place()
                                             close()
                                         }
@@ -336,5 +337,33 @@ private fun PickRow(title: String, subtitle: String = "", checked: Boolean = fal
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (checked) Glyph(R.drawable.ic_sym_check) else if (icon == null) Glyph(R.drawable.ic_sym_chevron_right)
+    }
+}
+
+@Composable
+internal fun ProjectRow(title: String, path: String, checked: Boolean, onSelect: () -> Unit) {
+    var expanded by rememberSaveable(path) { mutableStateOf(false) }
+    val angle by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f, label = "projectPath",
+    )
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Row(Modifier.weight(1f).clickable(onClick = onSelect).padding(vertical = 9.dp),
+            verticalAlignment = Alignment.Top) {
+            TintTile(if (checked) Wash.Mint else Wash.Sky) { FolderIcon() }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Box(Modifier.heightIn(min = 36.dp), contentAlignment = Alignment.CenterStart) {
+                    Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                if (expanded) Text(path, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (checked) Box(Modifier.height(36.dp), contentAlignment = Alignment.Center) {
+                Glyph(R.drawable.ic_sym_check)
+            }
+        }
+        IconButton(onClick = { expanded = !expanded }, modifier = Modifier.padding(top = 3.dp)) {
+            Icon(painterResource(R.drawable.ic_sym_chevron_right),
+                if (expanded) "收起项目路径" else "展开项目路径", Modifier.size(21.dp).rotate(angle))
+        }
     }
 }
