@@ -20,6 +20,20 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 P = pathlib.Path
 root = P.cwd()
 desktop = DesktopRelay()
+owner_file = P("/var/lib/peak-hapi/owner-id.json")
+
+
+def desktop_owner(claims):
+    """Only evaluate a token already checked by the local Hub auth middleware."""
+    try:
+        owner = json.loads(owner_file.read_text())["ownerId"]
+        return (claims.get("ns") == "default" and type(owner) is int and owner > 0
+                and type(claims.get("uid")) is int and claims["uid"] == owner)
+    except (ValueError, KeyError, OSError, TypeError):
+        return False
+
+
+
 stream = VoiceStream(root / "voice")
 index = root / "titles.json"
 secret = (root / "worker.key").read_text().strip()
@@ -349,7 +363,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def desktop_request(self, mac=False):
+    def desktop_request(self, mac=False, owner=False):
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= (1000000 if mac else 16384):
@@ -357,7 +371,7 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
                 raise ValueError()
-            return self.send(desktop.mac(data) if mac else desktop.phone(data))
+            return self.send(desktop.mac(data) if mac else desktop.phone(data, owner=owner))
         except (ValueError, TypeError, KeyError):
             return self.send({}, 400)
 
@@ -395,15 +409,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(agent(json.loads(self.rfile.read(n))))
         try:
             call(auth, "machines")
-            if (
-                json.loads(base64.urlsafe_b64decode(auth.split(".")[1] + "==="))["ns"]
-                != "default"
-            ):
+            claims = json.loads(base64.urlsafe_b64decode(auth.split(".")[1] + "==="))
+            if claims["ns"] != "default":
                 raise ValueError()
         except Exception:
             return self.send({}, 401)
         if path == "/api/peak/desktop" and self.command == "POST":
-            return self.desktop_request()
+            if not desktop_owner(claims):
+                return self.send({}, 403)
+            return self.desktop_request(owner=True)
         if path == "/api/peak/voice" and self.command == "POST":
             return self.voice_request(auth)
         if self.command == "GET":

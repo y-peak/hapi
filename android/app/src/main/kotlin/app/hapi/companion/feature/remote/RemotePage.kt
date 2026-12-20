@@ -1,10 +1,6 @@
 package app.hapi.companion.feature.remote
 
 import android.Manifest
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -12,7 +8,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,13 +22,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -42,14 +34,8 @@ import app.hapi.companion.feature.chat.composer.*
 import app.hapi.companion.feature.home.PeakHeader
 import app.hapi.data.api.HapiApi
 
-private tailrec fun Context.activity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.activity()
-    else -> null
-}
-
-// Kept in memory for this Hub while changing tabs. Frames, microphone and pairing secrets never leave the page.
 internal class RemoteDrafts {
+    val recent = RecentShare()
     var target by mutableStateOf<Destination?>(null)
     var drafts by mutableStateOf(mapOf<String, String>())
 }
@@ -58,12 +44,11 @@ internal class RemoteDrafts {
 internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { RemoteDrafts() }) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val link = remember(api) { RemoteLink(api, scope) }
+    val link = remember(api, storage) { RemoteLink(api, scope, storage.recent) }
     val mic = remember(api) { DictationController(HapiDictationApi(api), MediaRecorderDictation(context), scope) }
     val voice by mic.state.collectAsState()
     val idle = voice is DictationState.Idle
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var pin by remember { mutableStateOf("") }
     var fullscreen by remember { mutableStateOf(false) }
     var touch by remember { mutableStateOf(false) }
     var target by storage::target
@@ -77,16 +62,12 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
         if (it && voiceSlot == slot && idle && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mic.toggle() else link.notice = "请允许麦克风权限后再试"
     }
     DisposableEffect(lifecycle, link) {
-        val window = context.activity()?.window
-        val secure = WindowManager.LayoutParams.FLAG_SECURE
-        val restore = window != null && window.attributes.flags and secure == 0
-        window?.addFlags(secure)
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) link.resume()
             if (event == Lifecycle.Event.ON_STOP) {
                 voiceSlot = ""
                 mic.cancel()
-                link.disconnect()
-                pin = ""
+                link.pause()
                 fullscreen = false
                 touch = false
             }
@@ -95,13 +76,12 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
         onDispose {
             lifecycle.removeObserver(observer)
             mic.cancel()
-            link.disconnect()
-            if (restore) window?.clearFlags(secure)
+            link.pause()
         }
     }
     LaunchedEffect(link) { link.refreshTargets() }
     LaunchedEffect(link.control) { if (!link.control) touch = false }
-    LaunchedEffect(link.connected) { if (link.connected) pin = "" else fullscreen = false }
+    LaunchedEffect(link.connected) { if (!link.connected) fullscreen = false }
     LaunchedEffect(mic) {
         mic.events.collect { event ->
             when (event) {
@@ -117,7 +97,7 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
     }
     if (fullscreen && link.connected) {
         Dialog(onDismissRequest = { fullscreen = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)) {
+            properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
                 Screen(link, touch, Modifier.fillMaxWidth().weight(1f))
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
@@ -138,15 +118,13 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                 color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("连接 Mac 主屏幕", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("在 Mac 打开 Peak Desktop，点击「开始共享」。如需点按和语音控制电脑，先勾选「允许手机操作电脑」。",
+                    Text("仅给 Codex 发任务可直接用下方输入区。查看桌面时，在 Mac 打开 Peak Desktop，按需勾选操作权限，再点「开始共享」。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(pin, { pin = it.filter { c -> c in '0'..'9' }.take(8) },
-                            Modifier.weight(1f), label = { Text("8 位连接码") }, singleLine = true, enabled = !link.joining,
-                            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            shape = RoundedCornerShape(16.dp))
-                        Button(onClick = { focus.clearFocus(); link.connect(pin) }, enabled = pin.length == 8 && !link.joining) {
-                            Text(if (link.joining) "连接中" else "连接")
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("使用已配对的 Hub 账号", Modifier.weight(1f),
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Button(onClick = { focus.clearFocus(); if (link.joining) link.disconnect() else link.connect() }) {
+                            Text(if (link.joining) "取消" else "连接")
                         }
                     }
                 }
@@ -155,7 +133,7 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(link.status, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 TextButton(onClick = { fullscreen = true }, enabled = link.frame != null && idle) { Text("全屏") }
-                TextButton(onClick = { link.disconnect(); mic.cancel(); pin = "" }) { Text("断开") }
+                TextButton(onClick = { link.disconnect(); mic.cancel() }) { Text("断开") }
             }
             Screen(link, touch, Modifier.padding(horizontal = 12.dp).fillMaxWidth().aspectRatio(1.48f).clip(RoundedCornerShape(18.dp)))
             Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

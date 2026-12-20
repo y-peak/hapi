@@ -83,6 +83,7 @@ internal fun HomeTopBar(
     onOpenSettings: (() -> Unit)?,
     remote: Boolean = false,
     onTab: ((Boolean) -> Unit)? = null,
+    onGuide: (() -> Unit)? = null,
     onSignOut: () -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -162,6 +163,9 @@ internal fun HomeTopBar(
                 }
             },
             actions = {
+                if (!searching && remote && onGuide != null) {
+                    androidx.compose.material3.TextButton(onClick = onGuide) { Text("教程") }
+                }
                 if (!searching && !remote) {
                     IconButton(onClick = onOpenSearch, modifier = Modifier.size(48.dp)) {
                         Icon(painterResource(R.drawable.ic_sym_search), stringResource(R.string.sessions_search_open))

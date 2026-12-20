@@ -1,0 +1,128 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Peak Remote · 远控上手练习</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;--bg:#eff3fa;--paper:#fff;--ink:#192337;--muted:#596982;--line:#d9e1ef;--blue:#3958bc;--chip:#e5edff;--soft:#f3f6fc;--good:#007963;--shadow:#25437d14}
+button,input,textarea,select{font:inherit;color:inherit}button,select{cursor:pointer;touch-action:manipulation}button{border:0;background:transparent;padding:9px 12px;border-radius:14px;transition:background .2s;font-weight:550}button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid #7193ee}button:disabled{opacity:.48;cursor:default}button:active{transform:scale(.98)}button.primary{background:var(--blue);color:#fff;border-radius:23px}button.pop{box-shadow:0 0 0 3px #7193ee66;animation:ring 2s ease-in-out infinite}@keyframes ring{50%{box-shadow:0 0 0 6px #7193ee30}}
+main{max-width:1060px;padding:28px 30px 60px;margin:auto}header,.row,.top,.nav,.deck,.foot{display:flex;align-items:center;gap:10px}header{justify-content:space-between;margin-bottom:30px}header strong{font-size:18px;letter-spacing:-.5px}.logo{background:#435fc6;width:34px;height:34px;border-radius:11px;display:grid;place-items:center}small,.sub{font-size:13px;color:var(--muted)}.muted{color:var(--muted)}.pill{font-size:12px;color:var(--good);font-weight:600;border:1px solid var(--line);padding:4px 10px;border-radius:20px}.deck{align-items:flex-start;gap:clamp(28px,6vw,86px)}article{flex:1;min-width:0;padding-top:14px}h1{font-size:clamp(26px,3.1vw,40px);line-height:1.28;margin:13px 0 14px;letter-spacing:-1px}p{margin:0 0 16px}.lead{font-size:16px;line-height:1.85;color:var(--muted)}
+.nav{gap:6px;flex-wrap:wrap}.nav button{padding:7px 12px;background:var(--paper);border:1px solid var(--line);font-size:13px;white-space:nowrap}.nav button.active{background:var(--blue);color:white;border-color:var(--blue)}
+.steps{margin:22px 0}.step{display:flex;align-items:flex-start;gap:12px;padding:10px 0}.num{flex:none;width:26px;height:26px;background:var(--chip);color:var(--blue);font-size:13px;font-weight:700;text-align:center;line-height:26px;border-radius:50%}.step strong{display:block}.step span{color:var(--muted);font-size:14px}.note{background:var(--paper);padding:15px 18px;border-radius:16px;border:1px solid var(--line);font-size:14px}.note b{color:var(--blue)}.foot{margin-top:20px;justify-content:space-between}.foot button{font-size:14px}
+.demo{width:408px;flex-shrink:0}.phone{background:var(--soft);padding:14px;border:5px solid var(--paper);border-radius:34px;box-shadow:0 25px 62px var(--shadow),0 0 0 1px var(--line);font-size:14px}.top{justify-content:space-between;padding:0 3px 12px}.seg{display:flex;background:var(--line);padding:3px;border-radius:26px}.seg>*{padding:6px 17px;border-radius:21px;font-weight:600}.chosen{background:var(--paper);color:var(--blue)}.top small{font-size:11px}.land{position:relative;background:linear-gradient(115deg,#deecff,#9ccaff);color:#1c3255;padding:14px;border-radius:20px;isolation:isolate;overflow:hidden}.land svg{position:absolute;right:0;top:0;height:100%;z-index:-1}.land strong{font-size:18px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#e88939;margin-right:6px}.land div{font-size:12px}.card{background:var(--paper);border:1px solid var(--line);padding:14px;border-radius:20px;margin-top:12px}.card h3{margin:0 0 5px;font-size:16px}.card p{font-size:13px;color:var(--muted);margin-bottom:10px}.row input,select,textarea{border:1px solid var(--line);background:var(--paper);padding:10px;border-radius:12px;min-width:0;width:100%}select{height:44px}textarea{resize:vertical;display:block;margin:10px 0;min-height:80px;line-height:1.5}.row input{flex:1}.row button{white-space:nowrap}.spread{justify-content:space-between}.chip,.mode button{border:1px solid var(--line);font-size:13px;padding:7px 12px;border-radius:13px}.mode{margin-bottom:12px}.mode button.on,.chip.on{background:var(--chip);color:var(--blue);border-color:transparent}.mic{padding:0;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--chip);color:var(--blue)}
+#hint{margin-top:10px;line-height:1.6;color:var(--blue);font-weight:550;font-size:13px;min-height:24px}#hint.done{color:var(--good)}.info{padding:9px 4px;text-align:center;font-size:12px;color:var(--muted)}.voice{display:flex;gap:3px;align-items:center;justify-content:center;height:47px}.voice i{height:6px;width:3px;background:var(--blue);border-radius:5px;animation:wave .75s ease-in-out infinite alternate}@keyframes wave{to{height:28px}}[hidden]{display:none!important}
+#scene{position:relative;aspect-ratio:16/10;border-radius:16px;background:linear-gradient(150deg,#374588,#859cea 45%,#e5be99);padding:6% 6% 8%;color:#222d49;overflow:hidden;display:flex;align-items:stretch;justify-content:center}#scene.big{position:fixed;inset:0;z-index:9;border-radius:0;aspect-ratio:auto;align-items:center;padding:16px}.desk{background:#fafbfd;width:100%;border-radius:9px;overflow:hidden;box-shadow:0 6px 20px #1b2c6250;font-size:12px;transition:.2s;position:relative}.big .desk{max-width:790px;min-height:290px;font-size:16px}.wm{background:#edf0f7;padding:5px 9px;display:flex;align-items:center;gap:6px;font-size:11px}.wm i{display:block;width:7px;height:7px;border-radius:50%;background:#f08d77}.wm i+i{background:#eebc67}.wm i+i+i{background:#63c39a}.wm b{padding-left:8px}.editor{display:flex;min-height:100%}.side{width:24%;background:#edf0f7;padding:12px 5px;font-size:.85em;color:#65708b}.work{padding:10px;flex:1;min-width:0;overflow-wrap:anywhere}.work b{display:block;margin-bottom:6px}.work button{font-size:12px;min-height:34px;background:#425fc8;color:white;margin-top:6px;padding:6px 11px;border-radius:9px}.big .work{padding:24px}.big #exit{position:absolute;top:28px;right:20px;background:#10204e;color:white}.finish{color:#007966}.dim{opacity:.6}#mini{font-size:12px;margin:7px 0}.switch{font-size:12px;padding:5px 9px;background:var(--line);border-radius:14px}.switch.on{background:#077b64;color:white}#example{font-size:12px;color:var(--blue);padding:5px 0;text-align:left}.short{gap:5px;flex-wrap:wrap}.short button{font-size:12px;padding:5px 9px}.kicker{font-size:12px;letter-spacing:1px;font-weight:650;color:var(--blue);margin-top:22px}
+@media(prefers-color-scheme:dark){body{--bg:#101520;--paper:#1d2636;--ink:#e4ebf8;--muted:#acbad3;--line:#344259;--blue:#5471d0;--soft:#151d2c;--chip:#283f67;--good:#78e2bd}.kicker,.note b,.mic,#hint,#example,.chosen,.num,.mode button.on{color:#a5c5ff}.land{filter:brightness(.86)}}
+@media(max-width:820px){main{padding:14px 14px 35px;max-width:550px}header{margin:0 0 10px}header strong{font-size:16px}.deck{display:flex;flex-direction:column;gap:12px}.demo,article{width:100%;padding:0}.nav{overflow-x:auto;flex-wrap:nowrap;padding:4px 0}.nav button{font-size:12px;padding:7px 9px}.kicker{margin-top:10px}h1{font-size:25px;margin:5px 0 7px}.lead{font-size:14px;margin-bottom:6px;line-height:1.6}.steps{display:none}.note{font-size:13px;padding:10px 12px}.foot{margin:4px 0 0}.phone{border-width:2px;padding:10px;border-radius:24px}.card{margin-top:9px;padding:12px}.land{padding:9px 12px}.top{padding-bottom:7px}.row{gap:6px}#sideSteps{margin:0 5px}#sideSteps .step{padding:6px 0}.steps .step span{font-size:13px}.demo{display:flex;flex-direction:column}.foot button{padding:6px 12px}}
+@media(min-width:821px){#sideSteps{display:none}}@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head>
+<body><main>
+<header><div class="row"><span class="logo"><svg width="25" height="20" viewBox="0 0 25 20"><path d="M1 17 10 3 15 11 18 7 24 17Z" fill="white"/><path d="M6 17 13 11 17 17Z" fill="#93c7ff"/></svg></span><strong>Peak Remote</strong><small>远控指南</small></div><span class="pill">离线练习</span></header>
+<div class="deck"><article>
+<nav class="nav" id="nav" aria-label="切换教程章节"></nav>
+<div class="kicker" id="index"></div><h1 id="title"></h1><p class="lead" id="lead"></p>
+<div class="steps" id="steps"></div><div class="note" id="note"></div>
+<div class="foot"><button id="reset">↺ 重练本节</button><button class="primary" id="next">下一节 →</button></div>
+</article>
+<div class="demo"><div class="phone">
+<div class="top"><small>演示手机</small><div class="seg"><span>会话</span><span class="chosen">远控</span></div><small>模拟界面</small></div>
+<div id="offline"><div class="land"><svg viewBox="0 0 230 90"><circle cx="152" cy="24" r="19" fill="#fff8c7" opacity=".42"/><circle cx="152" cy="24" r="12" fill="#fffbe0"/><path fill="#84a9e3" d="M0 70 84 34 109 46 179 28 230 60V90H0"/><path fill="#527fd1" d="M0 90 111 46 154 65 230 44V90"/><path fill="#3770c2" d="M25 90 230 65V90"/><path fill="#e0f3ff" d="m69 40 15-6 15 8-15-3-6 3zM160 33l19-5 18 12-18-8-6 4Z"/></svg><strong>Peak Remote</strong><div><i class="dot"></i><span id="offlineState">未连接 Mac 画面</span></div></div>
+<div class="card" id="pair"><h3>连接 Mac 主屏幕</h3><p id="pairText">只有看画面或操作电脑时，才需要这一步。</p>
+<div class="row spread"><span class="sub">使用已配对的 Hub 账号</span><button id="connect" class="primary">连接</button></div></div></div>
+<div id="online" hidden><div class="row spread"><b id="state">主屏幕 · 可操作</b><div><button id="full">全屏</button><button id="quit">断开</button></div></div>
+<div id="scene"><div class="desk"><div class="wm"><i></i><i></i><i></i><b id="app">Codex</b></div><div class="editor"><div class="side">工作区<br>远控练习<br>界面优化</div><div class="work"><b id="windowTitle">开发预览</b><div id="result">首页已更新，可以查看效果。</div><button id="preview">查看预览</button></div></div></div><button id="exit" hidden>退出全屏</button></div>
+<div class="row spread" id="mini"><span class="muted">实机支持双指缩放 · 拖动查看</span><button id="touch" class="switch">远程点按 关</button></div></div>
+<div class="card"><div class="mode row"><button id="codex">发给 Codex</button><button id="control">控制 Mac</button></div>
+<select id="dest" aria-label="选择已连接的会话"><option value="">选择已连接的会话</option><option>安卓开发 · 示例</option><option>个人情报台 · 示例</option></select>
+<div class="row short" id="short" hidden><button class="chip">浏览器</button><button class="chip">向下滚动</button><button class="chip">保存</button><button class="chip">按 Esc</button></div>
+<div id="writing"><textarea id="draft" rows="2" placeholder="描述要开发的功能…" aria-label="模拟指令"></textarea>
+<div class="row spread"><button class="mic" id="mic" aria-label="模拟语音输入"><svg width="24" height="24" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></svg></button><button id="clear" class="muted">清空</button><button id="send" class="primary">确认发送</button></div></div>
+<div id="recording" hidden><div class="voice" id="wave"></div><div class="row spread"><button id="cancel">取消</button><small>模拟录音</small><button class="primary" id="ok">✓ 完成</button></div></div>
+<div id="hint" role="status" aria-live="polite"></div>
+</div></div><div class="info">这是一份交互示范。不会录音、上传内容或操作电脑。</div><div id="sideSteps"></div></div></div>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+const lessons=[
+["发任务","先试着给 Codex 发一条任务","即使顶部是「未连接 Mac 画面」，只要 Hub 在线、有已连接的 Codex 会话，就可以用下面的输入区。","先点模拟手机里的「选择已连接的会话」，然后点蓝色麦克风。",[
+["选择目标会话","找不到会话时，去首页「会话」恢复目标记录。"],
+["点麦克风，说完点 ✓","说话时不滚动显示文字。练习会填入一条示例需求。"],
+["核对后点「确认发送」","可以改字。任务忙时会排队，回原会话看进度和审批。"]]],
+["连电脑","把 Mac 画面带到手机","Mac 打开 Peak Desktop，想操作就先勾选「允许手机操作电脑」，再点「开始共享」。首次按系统提示允许录屏和辅助功能。","首次安装时扫描 Hub 配对码即可。打开远控页会自动连接。现在点模拟手机里的「连接」，看看画面。",[
+["保持共享窗口打开","Mac 可切去浏览器或编辑器。锁屏、休眠或关闭共享窗口都会停止共享。"],
+["登录一次即可","不需要再扫第二个码。旧版 Mac 窗口里显示的数字可以忽略。手动断开后，点「连接」恢复。单次共享最长 4 小时。"],
+["等待首帧","看到桌面才表示画面已到达。若显示「仅查看」，需要在 Mac 停止共享、勾选操作权限再重新共享。"]]],
+["语音控制","用一句话切到浏览器","在「控制 Mac」里点麦克风，点 ✓ 查看识别结果，再确认操作。看上面的模拟桌面怎样变化。","「发给 Codex」接收开发需求。「控制 Mac」只执行支持的具体动作，例如切换应用、向下滚动、输入文字和回车。",[
+["先看「主屏幕 · 可操作」","Mac 上先打开浏览器。切换指令只能激活已运行的应用。"],
+["说「切换到浏览器」","点 ✓ 只是生成草稿。核对动作后再点确认。"],
+["输入和发送分两步","先选中可写输入框，说「输入你好」。要提交再说「按回车」，确认前看清焦点。"]]],
+["点屏幕","查看、放大，再点按","手机默认只能看。先点画面里的「查看预览」，再打开「远程点按」重新试一次。","真实 App 中，开启点按后轻触会立即点击电脑，不会弹二次确认。演示只改变模拟窗口。",[
+["放大看细节","实机可以双指缩放、拖动平移。教程可以用「全屏」预览。"],
+["开启点按，点「查看预览」","先等画面稳定。刚切换窗口时不要连点。"],
+["用完关闭点按","手机「断开」结束查看。截图前留意敏感内容。要结束整个共享，请在电脑上点「停止共享」。"]]],
+["排查","连接后又回到等待页？","先确认 Peak Desktop 正在共享。在练习中点「连接」，再试试「断开」和重新连接。","「Mac 在线」说明会话服务可用。远程画面另有一条连接，所以这里断开时仍可切回会话工作。",[
+["等待连接","确认电脑没有锁屏、休眠或停止共享。新版切后台会暂停画面，回来时尝试恢复。如果电脑已重新共享，点「连接」。"],
+["仅查看或按不动","先检查 Mac「允许手机操作电脑」和系统辅助功能权限，再看手机「远程点按」开关。"],
+["等待首帧或重新连接","暂时不要重复发指令，先看桌面是否已有动作。如果持续重复，记下提示和出现时间，截图时遮住私密内容。"]]]
+]
+let page=0,online=false,mac=false,tap=false,record=false,job=null,drafts={},slot='choose'
+const say=(s,ok=false)=>{$('hint').textContent=s;$('hint').className=ok?'done':''}
+function focusStep(id){document.querySelectorAll('.pop').forEach(x=>x.classList.remove('pop'));if(id)$(id).classList.add('pop')}
+function live(ok){online=ok;$('offline').hidden=ok;$('online').hidden=!ok;$('connect').disabled=false;$('offlineState').textContent='未连接 Mac 画面';toggle(false);large(false)}
+function toggle(ok){tap=ok;$('touch').classList.toggle('on',ok);$('touch').textContent='远程点按 '+(ok?'开':'关')}
+function large(ok){$('scene').classList.toggle('big',ok);$('exit').hidden=!ok}
+function rec(ok){record=ok;$('recording').hidden=!ok;$('writing').hidden=ok}
+function label(){
+ const v=$('draft').value.trim(),ready=mac?online:!!$('dest').value
+ $('mic').disabled=!ready;$('send').disabled=!ready||!v;$('draft').disabled=!ready;$('send').textContent=mac?'确认操作':'确认发送';$('clear').disabled=!v
+}
+function mode(m){
+ drafts[slot]=$('draft').value;mac=m;slot=m?'mac':$('dest').value||'choose';$('draft').value=drafts[slot]||'';rec(false)
+ $('dest').hidden=m;$('short').hidden=!m;$('codex').classList.toggle('on',!m);$('control').classList.toggle('on',m)
+ $('draft').placeholder=m?'说出操作指令':'描述要开发的功能…';label()
+ const ready=mac?online:!!$('dest').value
+ say(ready?'点麦克风试试，练习会模拟语音。':m?'请先连接模拟桌面。':'请先选一条示例会话。');focusStep(ready?'mic':m?'connect':'dest')
+}
+function screen(app,title,result){$('app').textContent=app;$('windowTitle').textContent=title;$('result').textContent=result}
+function show(i){
+ clearTimeout(job);page=i;const a=lessons[i];$('index').textContent='练习 0'+(i+1)+' / 05';$('title').textContent=a[1];$('lead').textContent=a[2];$('note').innerHTML='<b>试一试　</b>'+a[3]
+ $('steps').innerHTML=$('sideSteps').innerHTML=a[4].map((s,n)=>'<div class="step"><div class="num">'+(n+1)+'</div><div><strong>'+s[0]+'</strong><span>'+s[1]+'</span></div></div>').join('')
+ Array.from($('nav').children).forEach((b,n)=>{b.classList.toggle('active',i===n);b.setAttribute('aria-pressed',i===n);if(n===i)$('nav').scrollLeft=Math.max(0,b.offsetLeft-$('nav').offsetLeft-80)})
+ $('next').textContent=i===4?'回第一节 ↻':'下一节 →';$('dest').value='';$('draft').value='';drafts={};slot='choose'
+ live(i===2||i===3);screen('Codex','开发预览','首页已更新，可以查看效果。');mode(i===2||i===3)
+ if(i===1||i===4){focusStep('connect');say('模拟手机已配对 Hub，点击连接即可。')}
+ if(i===3){focusStep('touch');say('试试开启远程点按，再点桌面里的「查看预览」。')}
+ window.scrollTo(0,0)
+}
+lessons.forEach((a,i)=>{const b=document.createElement('button');b.textContent=a[0];b.onclick=()=>show(i);$('nav').append(b)})
+$('wave').innerHTML=Array.from({length:35},(_,n)=>'<i style="animation-delay:-'+(n*37%90)/100+'s"></i>').join('')
+$('next').onclick=()=>show((page+1)%lessons.length);$('reset').onclick=()=>show(page)
+$('dest').onchange=()=>mode(false);$('codex').onclick=()=>mode(false);$('control').onclick=()=>mode(true)
+$('draft').oninput=()=>{label();focusStep('send')};$('clear').onclick=()=>{$('draft').value='';label();focusStep('mic')}
+$('mic').onclick=()=>{rec(true);say('请点 ✓，看看语音变成草稿的效果。');focusStep('ok')}
+$('ok').onclick=()=>{rec(false);$('draft').value+=mac?'切换到浏览器':'把首页搜索框做得更紧凑，改好后跑一下测试。';label();say('现在还没有发送。可改字，确认后才执行。');focusStep('send')}
+$('cancel').onclick=()=>{rec(false);say('已取消本次练习录音。');focusStep('mic')}
+$('short').onclick=e=>{if(e.target.tagName==='BUTTON'){rec(false);$('draft').value=e.target.textContent;label();focusStep('send');say('按下确认后，看看模拟画面的变化。')}}
+$('send').onclick=()=>{
+ const cmd=$('draft').value.trim()
+ if(!mac){say('练习成功！已模拟提交给「'+$('dest').value+'」。在真实 App 里回到这条会话查看进度。',true)}
+ else{
+  if(/^(切换到|打开)?浏览器[。！]?$/.test(cmd))screen('浏览器','首页预览','这里是网页的实际显示区域。')
+  else if(cmd==='向下滚动')screen('浏览器','页面下半部分','已经向下滚动。')
+  else if(cmd==='保存')screen('编辑器','更改已保存','模拟 ⌘S 操作。')
+  else if(cmd==='按 Esc')screen('编辑器','弹窗已收起','已模拟按下 Esc。')
+  else if(cmd.startsWith('输入')&&cmd.length>2)screen('编辑器','输入框里的文字',cmd.slice(2))
+  else if(cmd==='按回车')screen('编辑器','已模拟回车','实际效果取决于输入焦点。')
+  else {say('本练习可以试试「切换到浏览器」「向下滚动」「输入你好」或「按回车」。');return}
+  say('操作演示已完成，请看上方模拟桌面。',true)
+ }
+ $('draft').value='';label();focusStep('next')
+}
+$('connect').onclick=()=>{
+ $('connect').disabled=true;$('offlineState').textContent='等待首帧…';focusStep()
+ job=setTimeout(()=>{live(true);label();say('模拟连接成功，可以切换到「控制 Mac」。',true);focusStep('control')},650)
+}
+$('touch').onclick=()=>{toggle(!tap);focusStep(tap?'preview':'touch');say(tap?'现在点一下模拟窗口里的「查看预览」。':'已关闭点按。')}
+$('preview').onclick=()=>{if(!tap){say('当前只查看，先打开「远程点按」。');large(false);focusStep('touch');return}screen('浏览器','预览已打开 ✓','这次点击在模拟电脑上生效了。');say('点按练习完成！用完记得关闭开关。',true);focusStep('touch')}
+$('full').onclick=()=>large(true);$('exit').onclick=()=>large(false);document.onkeydown=e=>{if(e.key==='Escape')large(false)}
+$('quit').onclick=()=>{live(false);rec(false);label();say('本次查看已断开，可以重新连接。');focusStep('connect')}
+show(0)
+</script></body></html>

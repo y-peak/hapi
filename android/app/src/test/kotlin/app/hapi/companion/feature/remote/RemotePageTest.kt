@@ -67,7 +67,7 @@ class RemotePageTest {
         }
         compose.onNodeWithText("远控").performClick()
         compose.onNodeWithText("连接 Mac 主屏幕").assertIsDisplayed()
-        compose.onNodeWithText("连接").assertIsNotEnabled()
+        compose.onNodeWithText("8 位连接码").assertDoesNotExist()
         compose.onNodeWithText("确认发送").assertIsNotEnabled()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/remote-light.png")
         compose.runOnIdle { dark = true }
@@ -116,8 +116,7 @@ class RemotePageTest {
                 .body(reply.toResponseBody()).build()
         }.build())
         compose.setContent { HapiTheme(darkTheme = false) { RemotePage(mock) } }
-        compose.onNodeWithText("8 位连接码").performTextInput("12345678")
-        compose.onNodeWithText("连接").performClick()
+        compose.onNodeWithText("8 位连接码").assertDoesNotExist()
         compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("Mac 主屏幕").fetchSemanticsNodes().isNotEmpty() }
         val screen = compose.onNodeWithContentDescription("Mac 主屏幕")
         screen.performTouchInput { click(center) }

@@ -23,6 +23,17 @@ class IndexTest(unittest.TestCase):
         self.tid = "00000000-1111-2222-3333-444444444444"
         self.s.agent(dict(titles={self.tid: "Novel"}))
 
+    def test_desktop_matches_hub_owner_and_namespace(self):
+        owner = self.s.index.parent / "fixture-owner.json"
+        owner.write_text('{"ownerId":123}')
+        with patch.object(self.s, "owner_file", owner):
+            self.assertTrue(self.s.desktop_owner(dict(ns="default", uid=123)))
+            self.assertFalse(self.s.desktop_owner(dict(ns="other", uid=123)))
+            self.assertFalse(self.s.desktop_owner(dict(ns="default", uid=124)))
+            self.assertFalse(self.s.desktop_owner(dict(ns="default", uid="123")))
+            owner.unlink()
+            self.assertFalse(self.s.desktop_owner(dict(ns="default", uid=123)))
+
     def test_restore_only_selected_title(self):
         s = self.s
         self.assertFalse(s.action("fixture", "restore", "unknown")["ok"])

@@ -18,4 +18,13 @@ class RemoteTest {
         assertEquals(.5f to .5f, screenPoint(200f, 200f, 400f, 400f, 2f, 1f, 0f, 0f))
         assertEquals(.75f to .5f, screenPoint(300f, 200f, 400f, 400f, 2f, 2f, -100f, 0f))
     }
+
+    @Test fun explicitDisconnectDisablesAutoConnect() {
+        val share = RecentShare()
+        assertTrue(share.autoConnect)
+        share.share = "sample"
+        share.forget()
+        assertNull(share.share)
+        assertFalse(share.autoConnect)
+    }
 }

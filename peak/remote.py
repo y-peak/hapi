@@ -109,7 +109,7 @@ class DesktopRelay:
             self.command = None  # Never replay a lost response.
             return reply
 
-    def phone(self, data):
+    def phone(self, data, *, owner=False):
         with self.lock:
             self.expire()
             op = data.get("op")
@@ -117,12 +117,16 @@ class DesktopRelay:
                 return dict(ok=True, online=bool(self.share), share=self.share, control=self.control)
             if not self.share or self.share != data.get("share") or not identifier(data.get("client")):
                 return dict(ok=False, error="Mac 共享已关闭，请重新连接")
-            if op == "join":
+            if op == "join" and not owner:
+                return dict(ok=False, error="需要 Hub 主账号")
+            if op == "join" and "pin" in data:
+                # Existing .43 clients still send a code. New clients use the verified owner.
                 if len(self.failures) >= 5:
                     return dict(ok=False, error="尝试次数过多，请 90 秒后重试")
                 if not hmac.compare_digest(self.pin, str(data.get("pin", ""))):
                     self.failures.append(self.clock())
                     return dict(ok=False, error="请核对 Mac 上的连接码")
+            if op == "join":
                 if self.client and self.client != data["client"]:
                     return dict(ok=False, error="另一台手机正在查看，断开后再试")
                 self.client = data["client"]

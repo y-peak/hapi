@@ -11,10 +11,17 @@ class TestDesktopRelay(unittest.TestCase):
         self.action = dict(op="command", frame="c"*32, id="d"*32, kind="click", x=.1, y=.5)
         self.assertFalse(self.r.mac(self.host)["watch"])
     def pair(self):
-        self.assertTrue(self.r.phone(dict(self.phone, op="join",pin="12345678"))["ok"])
+        self.assertTrue(self.r.phone(dict(self.phone, op="join",pin="12345678"), owner=True)["ok"])
         self.assertTrue(self.r.mac({**self.host,**self.frame})["watch"])
     def send(self, **values):
-        return self.r.phone({**self.phone,**values})
+        return self.r.phone({**self.phone,**values}, owner=True)
+    def test_owner_can_reuse_hub_login(self):
+        self.assertFalse(self.r.phone(dict(self.phone,op="join",owner=True))["ok"])
+        self.assertTrue(self.r.phone(dict(self.phone,op="join"), owner=True)["ok"])
+        self.assertFalse(self.r.phone(dict(self.phone,op="join",share="9"*32), owner=True)["ok"])
+        self.assertFalse(self.r.phone(dict(self.phone,op="join",client="e"*32), owner=True)["ok"])
+        self.assertFalse(self.send(**self.action)["ok"])
+
     def test_no_leaks(self):
         self.assertFalse(self.send(op="join",pin="00000000")["ok"])
         self.pair()

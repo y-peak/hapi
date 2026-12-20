@@ -16,6 +16,8 @@ import org.json.JSONObject
 
 /** Shared by home screens for this active Hub only. Never restore after process death. */
 class HomeTabSelection {
+    internal val remoteDrafts = app.hapi.companion.feature.remote.RemoteDrafts()
+    internal var remote by mutableStateOf(false)
     internal var current by mutableStateOf(FeedTab.All)
 }
 

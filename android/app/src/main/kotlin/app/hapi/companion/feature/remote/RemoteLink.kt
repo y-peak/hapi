@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import app.hapi.data.api.HapiApi
+import app.hapi.data.api.ApiError
 import app.hapi.protocol.wire.SendMessageRequest
 import java.util.UUID
 import kotlinx.coroutines.*
@@ -37,8 +38,23 @@ private fun decode(data: JSONObject): Frame {
     return Frame(data.getString("frame"), requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)).asImageBitmap())
 }
 
-internal class RemoteLink(private val api: HapiApi, private val scope: CoroutineScope) {
-    var status by mutableStateOf("等待连接")
+// Scoped to the current signed-in Hub. Never retain a pairing code, frame or queued input.
+internal class RecentShare {
+    var share: String? = null
+    var autoConnect = true
+    var status by mutableStateOf("未连接 Mac 画面")
+    var previousStream: Job? = null
+
+    fun forget() {
+        share = null
+        autoConnect = false
+    }
+}
+
+internal class RemoteLink(
+    private val api: HapiApi, private val scope: CoroutineScope, private val recent: RecentShare,
+) {
+    var status by recent::status
     var notice by mutableStateOf("")
     var frame by mutableStateOf<Frame?>(null)
     var control by mutableStateOf(false)
@@ -55,7 +71,12 @@ internal class RemoteLink(private val api: HapiApi, private val scope: Coroutine
     private var pending = ""
     private var sentAt = 0L
     private var retry: Triple<String, String, String>? = null
-    private suspend fun post(obj: JSONObject) = JSONObject(api.peakDesktop(obj.toString()))
+    // A default 30s HTTP timeout outlives the relay's 12s viewer lease.
+    private suspend fun post(obj: JSONObject): JSONObject {
+        val body = withTimeoutOrNull(4500) { api.peakDesktop(obj.toString()) }
+            ?: throw java.io.IOException("Desktop timeout")
+        return withContext(Dispatchers.Default) { JSONObject(body) }
+    }
 
     private fun payload(op: String) =
         JSONObject().put("op", op).put("client", client).put("share", session)
@@ -68,61 +89,120 @@ internal class RemoteLink(private val api: HapiApi, private val scope: Coroutine
     }
 
     fun disconnect() {
-        stream?.cancel()
+        recent.forget()
+        pause()
+        status = "已断开"
+    }
+
+    fun pause() {
+        if (!connected && !joining && stream == null) return
+        val old = stream
+        if (old != null) {
+            old.cancel()
+            recent.previousStream = old
+        }
+        stream = null
+        reset()
+        status = "画面已暂停"
+    }
+
+    private fun reset() {
         action?.cancel()
         completed = null
         connected = false
         joining = false
-        frame = null
-        control = false
-        if (busy) notice = "未确认操作结果，请查看电脑"
-        busy = false
-        pending = ""
+        invalidateFrame()
         session = ""
         client = ""
-        status = "已断开"
     }
 
-    fun connect(pin: String) {
-        if (joining || connected || pin.length != 8) return
+    private fun invalidateFrame() {
+        frame = null
+        control = false
+        if (busy) notice = "操作结果未确认，请先查看电脑"
+        busy = false
+        pending = ""
+        completed = null
+        action?.cancel()
+    }
+
+    fun resume() {
+        if (stream != null || joining || connected) return
+        if (recent.autoConnect) start(recent.share)
+    }
+
+    fun connect() {
+        if (stream != null || joining || connected) return
+        recent.share = null
+        recent.autoConnect = true
+        start(null)
+    }
+
+    private fun start(previous: String?) {
         joining = true
         notice = ""
         client = token()
-        status = "正在连接 Mac…"
-        stream = scope.launch {
+        status = if (previous == null) "正在连接 Mac…" else "正在恢复画面…"
+        val prior = recent.previousStream
+        recent.previousStream = null
+        stream = scope.launch(start = CoroutineStart.LAZY) {
             var leave: JSONObject? = null
+            var expected = previous
+            var mustJoin = true
+            var failureStart: Long? = null
+            var lastFrame = 0L
             try {
-                val data = post(JSONObject().put("op", "status"))
-                if (!data.optBoolean("online")) {
-                    status = "请在 Mac 开启共享"
-                    return@launch
-                }
-                session = data.getString("share")
-                val joined = post(payload("join").put("pin", pin))
-                if (!joined.optBoolean("ok")) {
-                    status = joined.optString("error", "连接失败")
-                    return@launch
-                }
-                leave = payload("leave")
-                connected = true
-                joining = false
-                status = "等待首帧…"
-                var errors = 0
-                var last = SystemClock.elapsedRealtime()
+                // Let an old leave finish before establishing a new viewer.
+                prior?.join()
                 while (isActive) {
                     try {
+                        if (mustJoin) {
+                            val host = post(JSONObject().put("op", "status"))
+                            if (!host.optBoolean("online")) {
+                                if (expected != null) throw java.io.IOException("Mac temporarily offline")
+                                status = "请在 Mac 开启共享"
+                                break
+                            }
+                            val current = host.getString("share")
+                            if (current.isBlank() || (expected != null && expected != current)) {
+                                recent.forget()
+                                status = "Mac 已重新共享，请点连接"
+                                break
+                            }
+                            session = current
+                            val joined = post(payload("join"))
+                            ensureActive()
+                            if (!joined.optBoolean("ok")) {
+                                val reason = joined.optString("error", "连接失败")
+                                if (reason.contains("另一台手机") &&
+                                    (failureStart == null || SystemClock.elapsedRealtime() - failureStart < 13_000)) {
+                                    throw java.io.IOException("Previous viewer closing")
+                                }
+                                recent.forget()
+                                status = reason
+                                break
+                            }
+                            expected = current
+                            recent.share = session
+                            leave = payload("leave")
+                            connected = true
+                            joining = false
+                            status = "等待首帧…"
+                            lastFrame = SystemClock.elapsedRealtime()
+                            mustJoin = false
+                        }
                         val update = post(payload("read").put("after", frame?.id.orEmpty()))
                         ensureActive()
                         if (!update.optBoolean("ok")) {
-                            status = update.optString("error", "共享已结束")
-                            break
+                            mustJoin = true
+                            throw java.io.IOException("Renew viewer")
                         }
                         if (update.has("image")) {
                             frame = withContext(Dispatchers.Default) { decode(update) }
-                            last = SystemClock.elapsedRealtime()
+                            lastFrame = SystemClock.elapsedRealtime()
                         }
-                        val age = SystemClock.elapsedRealtime() - last
-                        if (age > 6000) frame = null
+                        val age = SystemClock.elapsedRealtime() - lastFrame
+                        if (age > 6000) invalidateFrame()
                         control = frame != null && update.optBoolean("control")
                         status = when {
                             age > 6000 -> "等待画面恢复…"
@@ -130,45 +210,60 @@ internal class RemoteLink(private val api: HapiApi, private val scope: Coroutine
                             control -> "主屏幕 · 可操作"
                             else -> "主屏幕 · 仅查看"
                         }
-                        if (busy && (update.optString("ack") == pending || SystemClock.elapsedRealtime() - sentAt > 8000)) {
-                            notice = when (if (update.optString("ack") == pending) update.optString("result") else "") {
-                                "done" -> {
-                                    completed?.invoke()
-                                    "已向 Mac 发出操作"
-                                }
-                                "denied" -> "Mac 未允许操作，或输入框不可写"
-                                "missing" -> "请先打开目标应用或选中输入框"
-                                "stale" -> "画面已变化，请重新确认"
-                                "failed" -> "Mac 操作失败"
-                                else -> "结果未确认，请查看画面，勿重复操作"
-                            }
-                            completed = null
-                            busy = false
-                        }
-                        errors = 0
+                        failureStart = null
+                        resolveCommand(update)
                         delay(if (busy) 180 else 400)
                     } catch (e: CancellationException) { throw e }
-                    catch (_: Exception) {
-                        frame = null
-                        control = false
-                        status = "正在重新连接…"
-                        if (++errors >= 4) { status = "已断开，请重新连接"; break }
-                        delay(800)
+                    catch (e: Exception) {
+                        ensureActive()
+                        invalidateFrame()
+                        if (e is ApiError && e.status in listOf(401, 403)) {
+                            recent.forget()
+                            status = if (e.status == 403) "请使用 Hub 主账号" else "Hub 登录已失效，请重新登录"
+                            break
+                        }
+                        val now = SystemClock.elapsedRealtime()
+                        if (failureStart == null) failureStart = now
+                        val seconds = (now - failureStart) / 1000
+                        if (seconds >= if (expected != null) 45 else 15) {
+                            recent.forget()
+                            status = "Mac 或网络无响应，请检查共享后重连"
+                            break
+                        }
+                        status = "正在恢复画面 · ${seconds}秒"
+                        delay(if (seconds < 4) 500 else 1500)
                     }
                 }
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { status = "连接失败，请检查 Hub 和 Mac" }
-            finally {
+            } finally {
                 if (isActive) {
-                    val reason = status
-                    disconnect()
-                    status = reason
+                    reset()
+                    stream = null
                 }
                 leave?.let { body ->
                     withContext(NonCancellable) { withTimeoutOrNull(2500) { runCatching { post(body) } } }
                 }
             }
         }
+        stream?.start()
+    }
+
+    private fun resolveCommand(update: JSONObject) {
+        if (!busy) return
+        val matched = update.optString("ack") == pending
+        if (!matched && SystemClock.elapsedRealtime() - sentAt <= 8000) return
+        notice = when (if (matched) update.optString("result") else "") {
+            "done" -> {
+                completed?.invoke()
+                "已向 Mac 发出操作"
+            }
+            "denied" -> "Mac 未允许操作，或输入框不可写"
+            "missing" -> "请先打开目标应用或选中输入框"
+            "stale" -> "画面已变化，请重新确认"
+            "failed" -> "Mac 操作失败"
+            else -> "结果未确认，请查看画面，勿重复操作"
+        }
+        completed = null
+        busy = false
     }
 
     fun command(command: Control, snapshot: Frame? = frame, onSuccess: (() -> Unit)? = null) {

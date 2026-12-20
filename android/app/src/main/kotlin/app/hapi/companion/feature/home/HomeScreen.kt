@@ -17,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import app.hapi.companion.R
-import app.hapi.companion.feature.remote.RemoteDrafts
 import app.hapi.companion.feature.remote.RemotePage
 import app.hapi.companion.feature.sessions.SessionDateRangePickerDialog
 import app.hapi.companion.feature.sessions.SessionExportSupport
@@ -55,8 +54,10 @@ fun HomeScreen(
     var filterDestination by rememberSaveable(activeHubUrl) { mutableStateOf(FilterDestination.Closed) }
     var showSignOutConfirm by rememberSaveable(activeHubUrl) { mutableStateOf(false) }
 
-    val remoteDrafts = androidx.compose.runtime.remember(peakApi) { RemoteDrafts() }
-    var remote by androidx.compose.runtime.remember(activeHubUrl) { mutableStateOf(false) }
+    var guide by androidx.compose.runtime.remember(peakApi) { mutableStateOf(false) }
+    if (guide) app.hapi.companion.feature.remote.RemoteGuide { guide = false }
+    val remoteDrafts = viewModel.homeTab.remoteDrafts
+    var remote by viewModel.homeTab::remote
     val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     androidx.activity.compose.BackHandler(enabled = remote) { remote = false }
 
@@ -64,6 +65,7 @@ fun HomeScreen(
         topBar = {
             HomeTopBar(
                 remote = remote,
+                onGuide = { guide = true },
                 onTab = if (peakApi == null) null else { value -> remote = value },
                 activeHubUrl = activeHubUrl,
                 pairedHubs = pairedHubs,
