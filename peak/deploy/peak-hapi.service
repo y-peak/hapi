@@ -1,0 +1,23 @@
+[Unit]
+Description=Peak HAPI Hub
+After=network.target
+[Service]
+User=peak-hapi
+Group=peak-hapi
+WorkingDirectory=/var/lib/peak-hapi
+Environment=HOME=/var/lib/peak-hapi HAPI_HOME=/var/lib/peak-hapi
+Environment=HAPI_LISTEN_HOST=127.0.0.1 HAPI_LISTEN_PORT=3006
+EnvironmentFile=/etc/peak-hapi.env
+ExecStart=/opt/peak-hapi/hapi hub --no-relay
+Restart=always
+RestartSec=5
+UMask=0077
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/peak-hapi
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=null
+StandardError=null
+[Install]
+WantedBy=multi-user.target

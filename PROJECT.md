@@ -9,3 +9,5 @@
 - peak/worker.py 负责 Mac 本机操作，peak/thread_actions.py 读取侧栏，peak/server.py 负责手机请求。部署凭据在仓库外。
 
 [进展](PROGRESS.md) · [下一步](ROADMAP.md) · [决策记录](DECISIONS.md)
+
+- [私有改造清单和部署入口](peak/deploy/README.md) 覆盖 Mac、Hub、索引、安卓更新与语音服务。

@@ -1,0 +1,79 @@
+# Peak Remote 部署与迁移
+
+使用私仓完整克隆。换开发工具时，先读根目录 PROJECT.md、PROGRESS.md 和本页。开发工具只负责执行脚本，已运行的服务不依赖开发工具。仅更换编辑器或智能助手时，无需重装服务。
+
+| 组件 | 私有改造和恢复入口 |
+| --- | --- |
+| 安卓 | android/，签名及升级流程见 [发布更新](../README.md#发布更新) |
+| Mac 会话共享 | peak/ 下的 Python 脚本、start.sh、install_agent.py、deploy/mac.py |
+| Mac 私有 CLI | deploy/bridge.sh 固定 0.37.3 基线，叠加 bridge-timeouts.patch 和 e5fd2042 的 Codex 进度补丁 |
+| Hub | 官方 Linux 0.37.3 二进制，配套 peak/server.py、两个 systemd 单元和 Nginx 路由 |
+| 语音 | [服务源码](../voice/voice.py)、模型锁定文件、安装和 Hub 绑定脚本 |
+
+## 准备服务器安装包
+
+当前支持与线上一致的 Ubuntu 24.04 x86_64、Python 3.12、systemd。需预装 python3-venv、python3-pip、curl、iproute2、nginx。用普通用户在相同平台准备资源，安装时再用 root。请使用绝对路径。
+
+```sh
+bash peak/deploy/bundle.sh /path/to/offline
+bash peak/deploy/verify.sh /path/to/offline
+```
+
+已有包时跳过下载。包内只有 hapi、model.int8.onnx、tokens.txt 和 wheels/。在新主机复制仓库和此目录即可离线安装这三个服务。可从可信的 HF_ENDPOINT 和 PIP_INDEX_URL 下载，模型固定到特定提交，二进制、模型、词表和 Python 包都校验 SHA-256。升级版本需同时更新锁定值。其他架构需重新选择二进制和 wheel。
+
+## 全新服务器
+
+仅用于空主机，脚本检测到既有服务目录、单元或端口占用会停止。将示例地址换成配有可信证书的实际公网地址。
+
+```sh
+sudo bash peak/deploy/server.sh https://hub.example.com /path/to/offline
+sudo systemctl is-active peak-hapi peak-index peak-voice
+sudo python3 peak/voice/connect.py check
+```
+
+首次启动会创建新的 Hub 身份、索引配对密钥和语音凭据。三项服务分别只监听本机 3006、3016、18752。脚本不会接管已有网站、签发证书或修改防火墙。将 peak-map.conf 安装至 Nginx 的 http 上下文，将 peak-routes.conf 放入对应 HTTPS server 块。使用专用域名，未匹配的路径返回 404。当前配置只放行 App 需要的接口，Web 管理通过 SSH 隧道访问。已有共享站点应沿用其私有请求头清理规则，避免透传其他站点凭据。
+
+```sh
+sudo install -m 644 peak/deploy/peak-map.conf /etc/nginx/conf.d/peak-map.conf
+sudo install -m 644 peak/deploy/peak-routes.conf /etc/nginx/snippets/peak-routes.conf
+# 在目标 HTTPS server 内加入 include /etc/nginx/snippets/peak-routes.conf;
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+新 Hub 需要重新配对。通过 SSH 隧道连接本机 3006 登录，按 [配对说明](../../PEAK.md) 添加手机。Mac 的 ~/.hapi/settings.json 需有 apiUrl 和 cliApiToken。通过受信任的 SSH 通道将 /var/lib/peak-index/worker.key 安装至 Mac 的 ~/.hapi/peak/worker.key，权限 0600。不要把密钥写进命令行、仓库、聊天或安装包。
+
+## 保留历史的换机
+
+1. 先在新机校验安装包。安排空闲窗口，暂停写入，停止旧机 peak-index、peak-hapi 和 peak-voice。保留旧机作为回退，不让两个 Hub 同时写入。
+2. 通过加密通道完整备份 /var/lib/peak-hapi、/var/lib/peak-index、/opt/peak-voice/token 和 /opt/peak-hapi/releases。包含数据库及 WAL、附件、Hub 身份、凭据、索引配对、更新包和清单。不要把这些数据混入通用离线包。保留 Mac 的 ~/.codex、~/.hapi、源码目录和原安卓签名材料。
+3. 在空白新机按上节安装，暂不开放公网。停止三项服务，分别将刚生成的目录和 token 移到受限的临时备份位置，再把旧数据恢复到原路径。两个 /var/lib 目录归新机 peak-hapi 用户与组，语音 token 归 root 且权限 0600，发布目录保持服务可读。确认 /etc/peak-hapi.env 的地址。旧 Hub 凭据和旧语音 token 必须配套。
+4. 启动三项服务，执行下方自检。恢复 TLS 和域名。如果地址变化，更新 Mac 和手机连接地址。手机验证登录、Mac 在线、项目索引、合成语音和更新下载，确认 APK 的版本、摘要和原签名。失败时停止新机服务，恢复旧地址和旧服务。切换期间避免产生两套新记录。
+
+## Mac 部署
+
+Apple Silicon，安装 ChatGPT、Python 3.12 和 Bun 1.4.4。首次构建需要完整 Git 历史及依赖下载。Python 使用独立环境，避免依赖某个开发工具自带的解释器。
+
+```sh
+python3.12 -m venv "$HOME/.hapi/peak-runtime"
+source "$HOME/.hapi/peak-runtime/bin/activate"
+bash peak/deploy/bridge.sh "$HOME/.hapi/peak-build"
+python peak/deploy/mac.py "$HOME/.hapi/peak-build" --stage "$(mktemp -d)"
+# 已配对后，在维护窗口安装并重新加载用户启动项
+python peak/deploy/mac.py "$HOME/.hapi/peak-build" --activate
+```
+
+可追加 --tunnel SSH别名，生成本机 43061 到远端回环 3006 的隧道，主机、用户和密钥由 ~/.ssh/config 指定。先确认别名可免交互连接且主机指纹已验证。未指定时不变更隧道。安装会更新桌面和索引启动项，不强停已有 Codex 会话。Mac 本地项目和原生会话仍位于 Mac。
+
+## 单独部署语音与自检
+
+```sh
+sudo bash peak/voice/install.sh /path/to/offline
+sudo python3 peak/voice/connect.py check
+sudo python3 peak/voice/connect.py check --sample /path/to/synthetic.m4a
+```
+
+省略安装目录参数时在线下载。安装会重启语音服务，保留已有 token。bind 只在 Hub 的兼容转写配置为空时写入，遇到其他配置会停止。check 只测试，不修改设置。默认合成静音 WAV 检查协议，额外的中文合成录音用于确认实际识别。仅输出字数。
+
+安卓录音结束后上传 M4A。Hub 使用 OpenAI 兼容接口请求本机 SenseVoice Small INT8，sherpa-onnx 在 CPU 上执行，PyAV 解码并重采样为 16 kHz 单声道。单次上限 5 分钟，Hub 文件上限 25 MB。识别服务在内存中处理，结果回填草稿。当前为整段转写，声波显示由安卓 VoicePanel.kt 控制。
+
+模型来源见 [固定版本](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) 和 [SenseVoice](https://github.com/QwenAudio/SenseVoice)。外部分发前核对模型许可。

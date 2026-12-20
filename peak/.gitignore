@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+worker.key
+settings.json
+voice/token
+*.onnx
+*.whl
+offline/

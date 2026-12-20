@@ -1,0 +1,26 @@
+[Unit]
+Description=Peak Remote local speech transcription
+After=local-fs.target
+[Service]
+WorkingDirectory=/opt/peak-voice
+ExecStart=/opt/peak-voice/env/bin/python -B /opt/peak-voice/voice.py
+DynamicUser=yes
+LoadCredential=token:/opt/peak-voice/token
+Environment=OPENBLAS_NUM_THREADS=1
+Environment=OMP_NUM_THREADS=2
+Restart=on-failure
+RestartSec=5
+Nice=5
+MemoryMax=1400M
+CPUQuota=165%
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+[Install]
+WantedBy=multi-user.target

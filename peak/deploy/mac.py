@@ -1,0 +1,76 @@
+"""Stage Mac runtime files. Only --activate changes LaunchAgents."""
+import argparse
+import json
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FILES = ("api.py", "mac_workspace.py", "project_sidebar.py", "quota.py",
+         "select_session.py", "start.sh", "thread_actions.py", "turn_questions.py", "worker.py")
+
+
+def agent(name, args, **options):
+    label = "com.ypeak.peak-" + name
+    return dict(Label=label, ProgramArguments=args, **options)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("bridge", type=Path, help="bridge.sh output directory")
+    parser.add_argument("--tunnel", help="optional SSH config alias for local web UI")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--activate", action="store_true")
+    mode.add_argument("--stage", type=Path)
+    args = parser.parse_args()
+    live = (Path.home() / ".hapi/peak").resolve()
+    dest = live if args.activate else args.stage.expanduser().resolve()
+    if not args.activate and (dest == live or (dest.exists() and any(dest.iterdir()))):
+        parser.error("Choose an empty staging directory")
+    if args.tunnel and (args.tunnel.startswith("-") or any(c.isspace() for c in args.tunnel)):
+        parser.error("Use an SSH host alias")
+    if args.activate:
+        if len((dest / "worker.key").read_text().strip()) != 64:
+            parser.error("Invalid worker.key")
+        cfg = json.loads((dest.parent / "settings.json").read_text())
+        if not cfg.get("cliApiToken") or not cfg.get("apiUrl", "").startswith("https://"):
+            parser.error("Pair this Mac with the HTTPS Hub first")
+    os.umask(0o077)
+    binary = Path("bun-darwin-arm64/hapi")
+    if not (args.bridge / binary).is_file():
+        parser.error("Build bridge.sh first")
+    dest.mkdir(parents=True, exist_ok=True)
+    subprocess.run([sys.executable, "-m", "pip", "install", "--target", str(dest / "libs"),
+                    "--upgrade", "websockets==17.4"], check=True)
+    for source in FILES:
+        shutil.copy2(ROOT / source, dest / source)
+    target = dest / "cli" / binary
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(args.bridge / binary, target.with_suffix(".new"))
+    target.with_suffix(".new").replace(target)
+    agents = [agent("desktop", ["/bin/sh", str(dest / "start.sh")], RunAtLoad=True)]
+    if args.tunnel:
+        agents.append(agent("web", ["/usr/bin/ssh", "-NT", "-M", "-S", str(dest / "tunnel.sock"),
+                                    "-o", "ServerAliveInterval=35", "-o", "ServerAliveCountMax=3",
+                                    "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+                                    "-o", "ExitOnForwardFailure=yes", "-o", "IdentitiesOnly=yes",
+                                    "-L", "127.0.0.1:43061:127.0.0.1:3006", args.tunnel],
+                            KeepAlive=True, ThrottleInterval=12, Umask=0o077))
+    folder = Path.home() / "Library/LaunchAgents" if args.activate else dest
+    folder.mkdir(parents=True, exist_ok=True)
+    service = f"gui/{os.getuid()}"
+    for spec in agents:
+        path = folder / (spec["Label"] + ".plist")
+        path.write_bytes(plistlib.dumps(spec))
+        if args.activate:
+            subprocess.run(["launchctl", "bootout", service + "/" + spec["Label"]], check=False)
+            subprocess.run(["launchctl", "bootstrap", service, str(path)], check=True)
+    if args.activate:
+        subprocess.run([sys.executable, str(ROOT / "install_agent.py")], check=True)
+
+
+if __name__ == "__main__":
+    main()
