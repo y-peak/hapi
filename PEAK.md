@@ -20,4 +20,8 @@
     ./gradlew :app:testDebugUnitTest --tests '*ConnectionChromeTest*'
     ./gradlew :core:data:testDebugUnitTest --tests '*ReconnectPolicyTest*'
 
-未配置签名时 Release 输出为未签名 APK。自行签名后安装，并保留原签名密钥以便升级。无需 Firebase 即可编译，原生后台推送需要自行配置。不要使用上游商店发布流程。个性化改动见 peak-android 分支，main 留给上游同步。
+未配置签名时 Release 输出为未签名 APK。自行签名后安装，并保留原签名密钥以便升级。无需 Firebase 即可编译，原生后台推送需要自行配置。不要使用上游商店发布流程。
+
+上述命令用于本地构建和测试。私有发布请按 [发布更新](peak/README.md#发布更新) 显式传入版本码和版本名。未传版本码时 Gradle 取源码下限与 Git 提交数的较大值，同一版本名可能生成不同版本码。安装过较高版本码的设备无法按正常更新流程降到较低版本码。
+
+私有功能在 `hapi` 的 `peak-android` 分支开发，发布时同步到私有 `master`，`main` 留给上游同步。`hapi-bridge` 是单独的桥接构建工作树。跨机部署见 [私有改造与部署](peak/deploy/README.md)。
