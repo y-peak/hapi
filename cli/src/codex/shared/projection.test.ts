@@ -567,9 +567,35 @@ describe('shared history projection', () => {
         ]);
     });
 
+    it('projects native changes once, without mistaking effort changes or retries for model switches', async () => {
+        const notices = vi.fn();
+        const session = { getMetadata: () => ({}), sendSessionEvent: notices, sendAgentMessage: vi.fn() } as unknown as ApiSessionClient;
+        const projection = new SharedCodexProjection(session, 'thread', async () => {});
+        const ids = { threadId: 'thread', turnId: 'turn' };
+        const settings = { ...ids, threadSettings: { model: 'b', effort: 'high' } };
+        await projection.notification('thread/settings/updated', settings);
+        await projection.notification('thread/settings/updated', settings, 'a');
+        await projection.notification('thread/settings/updated', settings, 'b');
+        for (let i = 0; i < 2; i++) {
+            await projection.notification('model/rerouted', { ...ids, fromModel: 'b', toModel: 'c', reason: 'test' });
+            await projection.notification('error', { ...ids, willRetry: true, error: { message: 'private' } });
+        }
+        await projection.notification('item/agentMessage/delta', { ...ids, itemId: 'x', delta: 'a' });
+        await projection.notification('item/mcpToolCall/progress', { ...ids, itemId: 'ui', message: '已发布界面更新' });
+        const ui = { type: 'mcpToolCall', status: 'completed', result: {}, mcpAppUi: { resourceUri: 'ui://demo' } };
+        await projection.notification('item/completed', { ...ids, item: { ...ui, id: 'ui' } });
+        await projection.notification('item/completed', { ...ids, item: { ...ui, id: 'other' } });
+        await projection.notification('item/completed', { ...ids, item: { ...ui, id: 'failed', status: 'failed' } });
+        await projection.notification('error', { ...ids, threadId: 'foreign', willRetry: true });
+        expect(notices.mock.calls.map(([event]) => event.message)).toEqual([
+            '模型已切换 · a → b', '本轮自动切换 · b → c', 'Codex 正在重新连接…', 'Codex 已恢复连接',
+            '已发布界面更新', '已发布界面更新'
+        ]);
+    });
+
     it('keeps each turn model through settings changes, reconnect replay and rerouting', async () => {
         const send = vi.fn();
-        const session = { getMetadata: () => ({}), sendAgentMessage: send } as unknown as ApiSessionClient;
+        const session = { getMetadata: () => ({}), sendAgentMessage: send, sendSessionEvent: vi.fn() } as unknown as ApiSessionClient;
         const projection = new SharedCodexProjection(session, 'thread', async () => {});
         await projection.notification('turn/started', { threadId: 'thread', turn: { id: 'old' } }, 'model-a');
         await projection.notification('turn/started', { threadId: 'thread', turn: { id: 'new' } }, 'model-b');

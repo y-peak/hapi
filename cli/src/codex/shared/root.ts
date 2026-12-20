@@ -98,6 +98,9 @@ export class SharedCodexRoot {
             if (method === 'serverRequest/resolved') {
                 this.permissions?.resolved(string(record(params).threadId) ?? '', record(params).requestId); return;
             }
+            // Snapshot before acceptSettings replaces the previous model. The
+            // projection queue can drain after several more changes.
+            const modelAtReceipt = record(params).threadId === this.threadId ? this.settings.model ?? undefined : undefined;
             if (method === 'thread/settings/updated' && record(params).threadId === this.threadId) this.acceptSettings(record(record(params).threadSettings));
             if (record(params).threadId === this.threadId) {
                 if (method === 'turn/started') {
@@ -128,7 +131,6 @@ export class SharedCodexRoot {
                 this.publishPlan();
             }
             const receivedAt = Date.now();
-            const modelAtReceipt = record(params).threadId === this.threadId ? this.settings.model ?? undefined : undefined;
             this.notifications = this.notifications.then(() => this.notification(method, params, modelAtReceipt, receivedAt)).catch(error => {
                 logger.debug('[Codex shared] projection', error);
                 this.failAttached();

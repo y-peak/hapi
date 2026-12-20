@@ -56,6 +56,7 @@ export class SharedCodexProjection {
     private readonly generation = new CodexGenerationLedger();
     private readonly emitted = new Set<string>();
     private readonly turns = new Map<string, string>();
+    private retryingTurn?: string;
     private readonly turnModels = new Map<string, string>();
     // Unlike transcript emission, title side effects survive reset/replay.
     private readonly pendingTitles = new Map<string, string>();
@@ -134,6 +135,58 @@ export class SharedCodexProjection {
         });
     }
 
+    // Project only native, live status signals. History replays go directly
+    // through project(), so opening a thread never announces old work again.
+    private projectNotice(method: string, p: Record<string, unknown>, previousModel?: string): void {
+        if (this.parentThreadId || p.threadId !== this.threadId) return;
+        const turn = record(p.turn);
+        const turnId = string(p.turnId) ?? string(turn.id);
+        const item = record(p.item);
+        const announce = (kind: string, message: string, key?: string) => {
+            const event = { type: 'message' as const, customType: 'peak-codex-' + kind, message };
+            if (!key) return this.session.sendSessionEvent(event);
+            const id = 'codex:' + this.threadId + ':notice:' + key;
+            if (this.emitted.has(id)) return;
+            this.emitted.add(id);
+            this.session.sendSessionEvent(event, id, { localId: id });
+        };
+        if (method === 'thread/settings/updated') {
+            const next = string(record(p.threadSettings).model);
+            if (previousModel && next && previousModel !== next) {
+                announce('model', `模型已切换 · ${previousModel} → ${next}`);
+            }
+            return;
+        }
+        if (!turnId) return;
+        if (method === 'turn/started' && turnId !== this.retryingTurn) this.retryingTurn = undefined;
+        if (method === 'error' && p.willRetry === true) {
+            // A retry is not a failed answer. Do not forward raw backend errors.
+            if (this.retryingTurn !== turnId) announce('retry', 'Codex 正在重新连接…');
+            this.retryingTurn = turnId;
+        } else if (turnId === this.retryingTurn) {
+            const resumed = method === 'item/agentMessage/delta' || method === 'item/started'
+                || (method === 'turn/completed' && turn.status === 'completed');
+            if (resumed) announce('resumed', 'Codex 已恢复连接');
+            if (resumed || method === 'turn/completed' || method === 'error') this.retryingTurn = undefined;
+        }
+        if (method === 'model/rerouted') {
+            const from = string(p.fromModel);
+            const to = string(p.toModel);
+            if (from && to && from !== to) {
+                announce('model', `本轮自动切换 · ${from} → ${to}`, `${turnId}:reroute:${from}:${to}`);
+            }
+        }
+        const itemId = string(item.id) ?? string(p.itemId);
+        if (!itemId) return;
+        const progress = method === 'item/mcpToolCall/progress' && string(p.message)?.trim();
+        const published = method === 'item/completed' && item.type === 'mcpToolCall'
+            && item.status === 'completed' && item.result != null && item.error == null
+            && (string(record(item.mcpAppUi).resourceUri) ?? string(item.mcpAppResourceUri))?.startsWith('ui://');
+        if (published || (progress && /^(已发布界面更新|published (ui|interface) update)[。.]?$/i.test(progress))) {
+            announce('ui', '已发布界面更新', `${turnId}:ui:${itemId}`);
+        }
+    }
+
     async notification(method: string, params: unknown, modelAtReceipt?: string, receivedAt = Date.now()): Promise<void> {
         const p = record(params);
         const item = record(p.item);
@@ -153,6 +206,7 @@ export class SharedCodexProjection {
                 }
             }
         }
+        this.projectNotice(method, p, modelAtReceipt);
         await this.project(method, params, modelAtReceipt, false, receivedAt);
         if (p.threadId === this.threadId && !this.parentThreadId) {
             const turn = record(p.turn);
