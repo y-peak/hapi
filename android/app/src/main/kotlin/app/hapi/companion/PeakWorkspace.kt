@@ -315,7 +315,7 @@ private fun Glyph(id: Int, label: String? = null) {
 }
 
 @Composable
-private fun FolderIcon(computer: Boolean = false) {
+internal fun FolderIcon(computer: Boolean = false) {
     val ink = LocalContentColor.current
     Canvas(Modifier.size(20.dp)) {
         val u = size.width / 20

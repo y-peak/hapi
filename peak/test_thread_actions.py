@@ -1,10 +1,11 @@
 """Only synthetic sidebar data. No access to the user's Codex or Hub."""
 import json
+import sqlite3
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
-from thread_actions import fork_parents, organize, PINNED
+from thread_actions import fork_parents, organize, PINNED, snapshot
 
 
 class SidebarTest(unittest.TestCase):
@@ -65,3 +66,25 @@ class SidebarTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_op("fork")
         self.attach.assert_not_called()
+
+class ProjectSnapshotTest(unittest.TestCase):
+    def test_empty_and_populated_projects_and_pinned_thread(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with sqlite3.connect(root / "state_5.sqlite") as db:
+                db.executescript("""
+                    CREATE TABLE projects(id, name, position);
+                    INSERT INTO projects VALUES ('p', '小说', 1), ('empty', '应用', 0);
+                    CREATE TABLE thread_sections(id, name);
+                    CREATE TABLE threads(id, name, title, thread_section_id, section_position,
+                        project_id, archived, agent_path, attached_thread_parent_id, source, updated_at, rollout_path);
+                """)
+                tid = "00000000-1111-2222-3333-444444444444"
+                db.execute("INSERT INTO thread_sections VALUES (?,?)", (PINNED, "Pinned"))
+                db.execute("INSERT INTO threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                           (tid, "草稿", "", PINNED, 0, "p", 0, None, None, "vscode", 1, str(root / "private")))
+            titles, sidebar = snapshot(root)
+            self.assertEqual(titles, {tid: "草稿"})
+            self.assertEqual(sidebar["projects"], [dict(id="empty", name="应用"), dict(id="p", name="小说")])
+            self.assertEqual(sidebar["locations"][tid], dict(projectId="p", sectionId=PINNED, position=0))
+            self.assertNotIn(str(root), json.dumps(sidebar))

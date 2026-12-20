@@ -46,20 +46,26 @@ def snapshot(codex):
         db.execute("BEGIN")
         sections = [dict(id=sid, name=name, pinned=sid == PINNED)
                     for sid, name in db.execute("SELECT id,name FROM thread_sections ORDER BY id")]
-        rows = db.execute("""SELECT id,coalesce(nullif(name,''),title),thread_section_id,section_position
+        # Keep projects separate from sections (pin / move destinations).
+        # Only names and IDs go to the Hub, never a source folder.
+        projects = [dict(id=pid, name=name) for pid, name in db.execute(
+            "SELECT id,name FROM projects ORDER BY position,id")]
+        rows = db.execute("""SELECT id,coalesce(nullif(name,''),title),thread_section_id,section_position,project_id
             FROM threads WHERE archived=0 AND agent_path IS NULL AND attached_thread_parent_id IS NULL
             AND source IN ('vscode','cli','exec','appServer') ORDER BY updated_at DESC""")
         titles, locations = {}, {}
-        for tid, label, section, position in rows:
+        for tid, label, section, position, project in rows:
             tid = str(uuid.UUID(tid))
             titles[tid] = " ".join((label or "").split())[:80] or "未命名 " + tid[-6:]
             if section:
                 locations[tid] = dict(sectionId=section, position=position)
+            if project:
+                locations.setdefault(tid, {})["projectId"] = project
         # Archived branches can still require their original history.
         parents = fork_parents(codex, db.execute("SELECT id,rollout_path FROM threads"))
         for tid in parents.intersection(titles):
             locations.setdefault(tid, {})["hasFork"] = True
-        return titles, dict(sections=sections, locations=locations)
+        return titles, dict(sections=sections, projects=projects, locations=locations)
 
 
 def organize(payload, call, attach, codex):

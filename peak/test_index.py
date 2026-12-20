@@ -196,6 +196,25 @@ class IndexTest(unittest.TestCase):
         self.s.agent({})
         self.assertTrue(self.s.online())
 
+    def test_status_reports_projects_and_only_inactive_unlinked_copies(self):
+        s = self.s
+        projects = [dict(id="p", name="写作"), dict(id="empty", name="空项目")]
+        s.agent(dict(titles={self.tid: "Novel"}, sidebar=dict(projects=projects, locations={self.tid: dict(projectId="p")})))
+
+        def fixture(auth, ids):
+            ids.extend(["linked", "removed", "new"])
+            return {self.tid: dict(sid="linked", active=False), "old": dict(sid="removed", active=False),
+                    "pending": dict(sid="new", active=True)}
+
+        with patch.object(s, "bindings", side_effect=fixture):
+            data = s.status("auth", None)
+            self.assertEqual(data["projects"], projects)
+            self.assertEqual(data["threads"][0]["projectId"], "p")
+            self.assertEqual(data["hubSessionIds"], ["linked", "removed", "new"])
+            self.assertEqual(data["unlinkedCopies"], ["removed"])
+            s.seen = 0
+            self.assertEqual(s.status("auth", None)["unlinkedCopies"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

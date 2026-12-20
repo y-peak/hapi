@@ -1,5 +1,8 @@
 package app.hapi.companion.feature.sessions
 
+import app.hapi.companion.FolderIcon
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
 import app.hapi.companion.feature.home.FeedTab
 import app.hapi.companion.feature.home.HomeFeed
 import app.hapi.companion.feature.home.PeakPanel
@@ -258,7 +261,7 @@ fun SessionListScreen(
                     .fillMaxWidth()
                     .weight(1f),
             ) {
-                if (hubRows.isEmpty() && peak?.feed?.extras.isNullOrEmpty()) {
+                if (hubRows.isEmpty() && peak?.groups.isNullOrEmpty()) {
                     if (peak != null) {
                         Box(Modifier.fillMaxSize().padding(28.dp), contentAlignment = Alignment.Center) {
                             Text(peak.empty, style = MaterialTheme.typography.bodyMedium,
@@ -472,14 +475,16 @@ private fun SessionRows(
     LazyColumn(modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 92.dp)) {
         if (peak != null) {
-            val showLabels = managed.any { it.section != null }
-            managed.groupBy { it.section }.forEach { (section, members) ->
-                if (showLabels) {
-                    item(key = "mac-section:" + (section?.id ?: "recent")) {
-                        SectionHeader(section?.name ?: "最近")
+            peak.groups.forEach { group ->
+                val expanded = !group.project || group.key !in closed
+                item(key = group.key) {
+                    if (group.project) {
+                        MacProjectHeader(group.name, group.rows.size, expanded) { onToggleFolder(group.key) }
+                    } else {
+                        SectionHeader(group.name)
                     }
                 }
-                items(members, key = { "mac:" + it.id }) { item ->
+                if (expanded) items(group.rows, key = { "mac:" + it.id }) { item ->
                     SessionCard { peak.card(item) }
                 }
             }
@@ -543,6 +548,29 @@ private fun SessionRows(
             }
             if (expanded) sessionRows(members)
         }
+    }
+}
+
+@Composable
+internal fun MacProjectHeader(name: String, count: Int, expanded: Boolean, toggle: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val status = stringResource(if (expanded) R.string.sessions_folder_expanded else R.string.sessions_folder_collapsed)
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = count > 0, role = androidx.compose.ui.semantics.Role.Button,
+            onClick = toggle).semantics { stateDescription = status }
+            .padding(start = 20.dp, end = 18.dp, top = 14.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompositionLocalProvider(LocalContentColor provides colors.primary) { FolderIcon() }
+        Spacer(Modifier.width(10.dp))
+        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(if (count == 0) "暂无会话" else count.toString(), style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
+        if (count > 0) Icon(
+            painterResource(if (expanded) R.drawable.ic_sym_expand_more else R.drawable.ic_sym_chevron_right),
+            contentDescription = null, tint = colors.onSurfaceVariant, modifier = Modifier.size(18.dp),
+        )
     }
 }
 

@@ -21,6 +21,7 @@ internal class HomeFeed(
     val reload: () -> Unit,
     val hiddenCopies: Set<String>,
     val awaitingIndex: Boolean,
+    val groups: List<MacGroup>,
     val card: @Composable (MacThread) -> Unit,
 )
 
@@ -141,13 +142,20 @@ internal fun PeakPanel(
             MacSection(section.getString("id"), if (pinned) "置顶" else section.getString("name"), pinned)
         }.sortedByDescending { it.pinned }
     }
+    val projects = remember(state) {
+        val data = state?.optJSONArray("projects")
+        List(data?.length() ?: 0) { i ->
+            val project = data!!.getJSONObject(i)
+            MacProject(project.getString("id"), project.getString("name"))
+        }
+    }
     val threads = remember(state) {
         val rows = state?.optJSONArray("threads")
         List(rows?.length() ?: 0) { i ->
             val r = rows!!.getJSONObject(i)
             MacThread(r.getString("id"), r.getString("title"), r.optString("sid"), r.optBoolean("active"),
                 sections.find { it.id == r.optString("sectionId") }, r.optLong("position", Long.MAX_VALUE),
-                hasFork = r.optBoolean("hasFork"))
+                hasFork = r.optBoolean("hasFork"), projectId = r.optString("projectId").takeIf { it.isNotBlank() })
         }
     }
     // Invalidate old confirmations synchronously on a change of candidates,
@@ -221,7 +229,13 @@ internal fun PeakPanel(
             },
         )
     }
-    val hidden = restoringCopies(restoring ?: restored, visible)
+    val snapshot = state
+    val missing = if (failed || snapshot == null) emptySet() else staleCopies(
+        visible.keys, sessions.filterValues { it.summary.active }.keys,
+        snapshot.idSet("hubSessionIds"), snapshot.idSet("unlinkedCopies").orEmpty(), threads,
+    )
+    LaunchedEffect(missing) { if (missing.isNotEmpty()) refresh() }
+    val hidden = restoringCopies(restoring ?: restored, visible) + missing
     val feed = aggregateFeed(threads, visible.keys - hidden, query, filters, tab)
     if (query.isBlank()) PeakHeader(status, online, updateButton(updates?.latest, transfer)) {
         updates?.open()
@@ -263,7 +277,8 @@ internal fun PeakPanel(
             },
         )
     }
-    return HomeFeed(feed, tab, empty, { reload++ }, hidden, state == null && !failed && !fallback) { item ->
+    val groups = macGroups(feed.ordered, projects, tab == FeedTab.All && query.isBlank() && !filters)
+    return HomeFeed(feed, tab, empty, { reload++ }, hidden, state == null && !failed && !fallback, groups) { item ->
         MacRow(item, online, busy, failed,
             restore = { action(item, "restore") },
             remove = { confirm = item },
@@ -286,4 +301,8 @@ internal fun JSONObject.withRestoredBinding(tid: String, sid: String): JSONObjec
         }
     }
     return updated
+}
+
+private fun JSONObject.idSet(key: String): Set<String>? = optJSONArray(key)?.let { entries ->
+    buildSet { for (index in 0 until entries.length()) add(entries.getString(index)) }
 }

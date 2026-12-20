@@ -30,10 +30,12 @@ hub = "http://127.0.0.1:3006/api/"
 release = P("/opt/peak-hapi/releases")
 
 
-def bindings(auth):
+def bindings(auth, session_ids=None):
     states = {
         s["id"]: s["active"] for s in json.loads(call(auth, "sessions"))["sessions"]
     }
+    if session_ids is not None:
+        session_ids.extend(states)
     with sqlite3.connect("file:/var/lib/peak-hapi/hapi.db?mode=ro", uri=True) as db:
         rows = db.execute("""SELECT json_extract(metadata,'$.codexSessionId'),id,active
           FROM sessions WHERE namespace='default' AND json_valid(metadata)
@@ -43,6 +45,25 @@ def bindings(auth):
             for tid, sid, active in rows
             if tid
         }
+
+
+def status(auth, update):
+    # The phone can retain removed summaries after a missed session-deleted event.
+    # Use the same authorized snapshot as the active flags to reconcile the list.
+    session_ids = []
+    ids = bindings(auth, session_ids)
+    with lock:
+        layout = sidebar or {}
+        placements = layout.get("locations", {})
+        live = online()
+        return dict(
+            online=live, update=update, sections=layout.get("sections", []),
+            projects=layout.get("projects", []), hubSessionIds=session_ids,
+            unlinkedCopies=[v["sid"] for tid, v in ids.items()
+                            if live and sidebar is not None and tid not in titles and not v["active"]],
+            threads=[dict(id=k, title=v, **ids.get(k, {}), **placements.get(k, {}))
+                     for k, v in titles.items()],
+        )
 
 
 def online():
@@ -291,16 +312,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/peak/quota":
                 return self.send(quota())
             if path == "/api/peak/status":
-                ids = bindings(auth)
-                with lock:
-                    layout = sidebar or {}
-                    placements = layout.get("locations", {})
-                    result = dict(
-                        online=online(), update=update, sections=layout.get("sections", []),
-                        threads=[dict(id=k, title=v, **ids.get(k, {}), **placements.get(k, {}))
-                                 for k, v in titles.items()],
-                    )
-                return self.send(result)
+                return self.send(status(auth, update))
             if update and path == "/api/peak/apk/" + str(update["code"]):
                 with (release / (str(update["code"]) + ".apk")).open("rb") as f:
                     self.send_response(200)

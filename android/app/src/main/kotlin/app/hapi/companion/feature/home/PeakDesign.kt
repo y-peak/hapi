@@ -1,15 +1,12 @@
 package app.hapi.companion.feature.home
 
+import app.hapi.companion.ui.components.AgentFlavorIcon
 import app.hapi.companion.ui.components.PeakLandscape
 import app.hapi.companion.ui.components.titleSky
 import app.hapi.companion.ui.theme.LocalDaylight
 import app.hapi.companion.ui.theme.LocalNightAmount
 import app.hapi.companion.ui.theme.readableOn
-import app.hapi.companion.ui.theme.TintTile
-import app.hapi.companion.ui.theme.Wash
 import androidx.compose.foundation.combinedClickable
-import app.hapi.companion.ui.components.ActionGlyph
-import app.hapi.companion.ui.components.ActionIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -33,13 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.hapi.companion.R
 
 @Composable
 internal fun PeakHeader(status: String, online: Boolean, updateLabel: String?, update: () -> Unit) {
@@ -125,16 +120,7 @@ internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boo
                 onClick = { if (revealed) revealed = false else if (item.sid.isBlank()) manage() else open() },
             ).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            val wash = when {
-                item.section?.pinned == true -> Wash.Rose
-                item.active -> Wash.Iris
-                item.sid.isBlank() -> Wash.Sky
-                else -> Wash.Mint
-            }
-            TintTile(wash) {
-                if (item.section?.pinned == true) ActionIcon(ActionGlyph.Pin)
-                else Icon(painterResource(R.drawable.ic_sym_chat_bubble), null, Modifier.size(20.dp))
-            }
+            AgentFlavorIcon("codex", Modifier.size(26.dp))
             val stacked = LocalDensity.current.fontScale > 1.2f ||
                 androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 365
             val showBelow = stacked && item.active && !restoring && !justRestored
