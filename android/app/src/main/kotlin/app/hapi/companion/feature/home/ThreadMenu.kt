@@ -30,7 +30,7 @@ private enum class Pane { Actions, Name, Sections, NewSection, Fork }
 @Composable
 internal fun ThreadMenu(
     row: MacThread, sections: List<MacSection>, online: Boolean,
-    dismiss: () -> Unit, remove: () -> Unit, submit: (String, String) -> Unit,
+    dismiss: () -> Unit, remove: () -> Unit, projectName: String? = null, submit: (String, String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val pin = sections.firstOrNull { it.pinned }
@@ -62,7 +62,7 @@ internal fun ThreadMenu(
                         }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(if (!online) "Mac 离线" else if (pane == Pane.Actions)
-                            (row.section?.name ?: "最近") + if (row.sid.isBlank()) " · 仅在 Mac" else " · 已同步"
+                            (row.section?.name ?: projectName ?: "最近") + if (row.sid.isBlank()) " · 仅在 Mac" else " · 已同步"
                             else row.title,
                             style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -86,7 +86,14 @@ internal fun ThreadMenu(
                         }
                         ThreadOption(ActionGlyph.Sections, "移动到分区", online) { pane = Pane.Sections }
                         HorizontalDivider(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), color = colors.outlineVariant.copy(alpha = .5f))
-                        ThreadOption(ActionGlyph.Delete, "删除", online || row.sid.isNotBlank(), onClick = remove)
+                        val synced = row.sid.isNotBlank()
+                        val label = when {
+                            synced -> "移除同步"
+                            row.hasFork -> "归档会话"
+                            else -> "删除会话"
+                        }
+                        ThreadOption(if (synced) ActionGlyph.Unlink else ActionGlyph.Delete, label,
+                            online || synced, onClick = remove)
                     }
                     Pane.Sections -> {
                         ThreadOption(ActionGlyph.Clock, "最近", online && row.section != null,
@@ -132,9 +139,10 @@ internal fun ThreadMenu(
 @Composable
 private fun ThreadOption(glyph: ActionGlyph, title: String, enabled: Boolean, note: String = "", onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val destructive = glyph == ActionGlyph.Delete || glyph == ActionGlyph.Unlink
     val tint = when {
         !enabled -> colors.onSurface.copy(alpha = .45f)
-        glyph == ActionGlyph.Delete -> colors.error
+        destructive -> colors.error
         glyph == ActionGlyph.Plus -> colors.primary
         else -> colors.onSurface
     }
@@ -148,9 +156,9 @@ private fun ThreadOption(glyph: ActionGlyph, title: String, enabled: Boolean, no
             ActionGlyph.Pin -> Wash.Rose
             else -> Wash.Mint
         }
-        if (enabled && glyph != ActionGlyph.Delete) {
-            TintTile(wash, Modifier.size(34.dp)) { ActionIcon(glyph, Modifier.size(18.dp)) }
-        } else Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { ActionIcon(glyph, tint = tint) }
+        if (enabled && !destructive) {
+            TintTile(wash, Modifier.size(40.dp)) { ActionIcon(glyph, Modifier.size(24.dp)) }
+        } else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { ActionIcon(glyph, tint = tint) }
         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = tint)
         if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
     }

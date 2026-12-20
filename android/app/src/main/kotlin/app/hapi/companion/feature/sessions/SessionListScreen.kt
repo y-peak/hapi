@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.sessions
 
+import app.hapi.companion.ui.components.PeakSnackbarHost
 import app.hapi.companion.FolderIcon
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.LocalContentColor
@@ -43,7 +44,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import app.hapi.companion.feature.home.UpdateDock
+import app.hapi.companion.feature.home.TurnLabel
+import app.hapi.companion.feature.home.TurnBadge
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -54,7 +57,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -165,7 +167,11 @@ fun SessionListScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     // Compose restores saved state by position, not by rememberSaveable inputs.
-    var closed by key(viewModel.hubKey) { rememberSaveable { mutableStateOf(arrayListOf<String>()) } }
+    val savedClosed = key(viewModel.hubKey) { rememberSaveable { mutableStateOf(arrayListOf<String>()) } }
+    // Search can reveal folded matches without changing the saved project list.
+    var closed by if (state.isSearching) {
+        remember(viewModel.hubKey, state.searchQuery) { mutableStateOf(arrayListOf<String>()) }
+    } else savedClosed
     val cursorGate by viewModel.cursorReopenGate.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -304,24 +310,27 @@ fun SessionListScreen(
                     )
                 }
             }
-        }
-        onNewSession?.let { openNewSession ->
-            FloatingActionButton(
-                onClick = openNewSession,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(21.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp),
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
             ) {
-                Icon(
-                    Icons.Default.Add,
-                    contentDescription = stringResource(R.string.new_session_fab),
-                )
+                if (peak != null) UpdateDock()
+                onNewSession?.let { openNewSession ->
+                    FloatingActionButton(
+                        onClick = openNewSession,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.size(52.dp),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_sym_add),
+                            contentDescription = stringResource(R.string.new_session_fab), modifier = Modifier.size(28.dp))
+                    }
+                }
             }
         }
-        SnackbarHost(
+        PeakSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
@@ -473,13 +482,14 @@ private fun SessionRows(
         }
     }
     LazyColumn(modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 92.dp)) {
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp)) {
         if (peak != null) {
             peak.groups.forEach { group ->
                 val expanded = !group.project || group.key !in closed
                 item(key = group.key) {
                     if (group.project) {
-                        MacProjectHeader(group.name, group.rows.size, expanded) { onToggleFolder(group.key) }
+                        val badge = if (expanded) null else peak.collapsedBadge(group.rows)
+                        MacProjectHeader(group.name, group.rows.size, expanded, badge) { onToggleFolder(group.key) }
                     } else {
                         SectionHeader(group.name)
                     }
@@ -552,7 +562,7 @@ private fun SessionRows(
 }
 
 @Composable
-internal fun MacProjectHeader(name: String, count: Int, expanded: Boolean, toggle: () -> Unit) {
+internal fun MacProjectHeader(name: String, count: Int, expanded: Boolean, badge: TurnBadge? = null, toggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val status = stringResource(if (expanded) R.string.sessions_folder_expanded else R.string.sessions_folder_collapsed)
     Row(
@@ -565,6 +575,7 @@ internal fun MacProjectHeader(name: String, count: Int, expanded: Boolean, toggl
         Spacer(Modifier.width(10.dp))
         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!expanded && badge != null) TurnLabel(badge)
         Text(if (count == 0) "暂无会话" else count.toString(), style = MaterialTheme.typography.labelMedium,
             color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
         if (count > 0) Icon(

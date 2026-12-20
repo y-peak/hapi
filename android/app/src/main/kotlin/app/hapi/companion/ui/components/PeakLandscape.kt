@@ -47,6 +47,7 @@ internal fun PeakLandscape(
         val h = size.height
         val rise = sunrise()
         val night = time.stars
+        val seconds = motion.seconds
         val top = lerp(sky.top, Color(0xff0e1a39), .43f * shade)
         val edge = lerp(sky.edge, sky.near, .32f * shade)
         drawRect(Brush.verticalGradient(listOf(top, edge), endY = h * .68f))
@@ -60,7 +61,7 @@ internal fun PeakLandscape(
             val r = h * if (moon) .114f else .126f
             val opacity = orbitAlpha(progress)
             val glow = if (moon) Color(0xffd5e4ff) else Color(0xffffefad)
-            val halo = r * if (moon) 3.1f else 4.6f
+            val halo = r * if (moon) 3.1f + .35f * sin(seconds * (PI.toFloat() / 4f)) else 4.6f
             drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = if (moon) .21f + .30f * air.moonlight else .86f),
                 glow.copy(alpha = 0f)), c, halo), halo, c, alpha = opacity)
             if (moon) {
@@ -92,12 +93,7 @@ internal fun PeakLandscape(
             star(.93f, .225f, .036f + .018f * glint(1), .78f * night)
             star(.557f, .12f, .026f + .019f * glint(2), .85f * night)
             star(.815f, .30f, .025f + .018f * glint(3), .8f * night)
-            for (i in 1..19) {
-                val x = .32f + (i * 31 % 97) / 145f
-                val y = (i * i * 7 % 41 + 4) / 100f
-                drawCircle(Color.White, h * (.005f + .002f * (i % 3)), Offset(w * x, h * y),
-                    alpha = (.36f + (i % 4) * .12f) * night * rise)
-            }
+            drawStarField(seconds, night * rise, compact)
         }
 
         if (motion.star < 0) drawShootingStar(progress, night)
@@ -136,7 +132,7 @@ internal fun PeakLandscape(
             .7f,.56f, .815f,.71f, 1f,.48f, 1f,1f, .29f,1f)
         drawRect(Brush.verticalGradient(listOf(lerp(edge, face, .37f), far), h * .716f, h),
             Offset(0f, h * .716f))
-        if (!compact) drawLakeLight(air, reserveEnd, rise)
+        if (!compact) drawLakeLight(air, reserveEnd, rise, seconds)
         layer(lerp(far, near, .68f), .23f,.59f, .388f,.616f, .51f,.772f, .615f,.827f,
             .50f,.85f, .33f,.89f, .23f,1f)
         layer(near, 1f,.55f, .91f,.67f, .85f,.69f, .761f,.82f, .55f,.943f,

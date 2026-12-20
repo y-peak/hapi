@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.chat
 
+import app.hapi.companion.ui.components.PeakSnackbarHost
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -29,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -527,7 +527,7 @@ internal fun ChatScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { PeakSnackbarHost(snackbarHostState) },
         bottomBar = {
             app.hapi.companion.ui.theme.ReadingColumn {
                 // Edge-to-edge (enforced by targetSdk 35+): the bar owns its own

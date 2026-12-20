@@ -83,25 +83,11 @@ private fun strokeIcon(name: String, pathData: String, strokeWidth: Float = 1.8f
         )
     }.build()
 
-/** Folder outline (the web `FolderIcon` path). */
-internal val FolderGlyph: ImageVector by lazy {
-    strokeIcon("HapiFolder", "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", 1.6f)
-}
-
 /** Git branch glyph for the Changes header (the web `GitBranchIcon` paths). */
 internal val GitBranchGlyph: ImageVector by lazy {
     strokeIcon(
         "HapiGitBranch",
         "M6 3 L6 15 M6 15 a3 3 0 1 0 0.0001 0 M18 3 a3 3 0 1 0 0.0001 0 M18 9 a9 9 0 0 1 -9 9",
-        2f,
-    )
-}
-
-/** Download glyph (the web `DownloadIcon` paths). */
-internal val DownloadGlyph: ImageVector by lazy {
-    strokeIcon(
-        "HapiDownload",
-        "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3",
         2f,
     )
 }

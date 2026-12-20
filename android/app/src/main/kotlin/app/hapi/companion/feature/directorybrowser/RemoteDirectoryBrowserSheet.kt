@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.directorybrowser
 
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -12,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -84,7 +84,7 @@ fun RemoteDirectoryBrowserSheet(
                     )
                 }
                 IconButton(onClick = onRefresh, enabled = !state.loading) {
-                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.directory_browser_refresh))
+                    Icon(painterResource(R.drawable.ic_sym_refresh), contentDescription = stringResource(R.string.directory_browser_refresh))
                 }
                 Text(
                     state.path,

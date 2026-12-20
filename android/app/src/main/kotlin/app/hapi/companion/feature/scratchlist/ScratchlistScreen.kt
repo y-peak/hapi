@@ -24,8 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -199,7 +197,7 @@ fun ScratchlistScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             FloatingActionButton(onClick = { viewModel.openEditor(null) }) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.scratchlist_new_note))
+                Icon(painterResource(R.drawable.ic_sym_add), contentDescription = stringResource(R.string.scratchlist_new_note))
             }
         },
     ) { padding ->
@@ -380,7 +378,7 @@ private fun ScratchlistEntryCard(
                 IconButton(onClick = onCopy, enabled = !busy) {
                     if (copied) {
                         Icon(
-                            Icons.Filled.Check,
+                            painterResource(R.drawable.ic_sym_check),
                             contentDescription = stringResource(R.string.scratchlist_action_copied),
                         )
                     } else {
@@ -601,7 +599,7 @@ private fun ScratchlistEditorSheet(
                         modifier = Modifier.size(72.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.scratchlist_add_photo))
+                            Icon(painterResource(R.drawable.ic_sym_add), contentDescription = stringResource(R.string.scratchlist_add_photo))
                         }
                     }
                 }

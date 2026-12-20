@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.settings
 
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,8 +18,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -258,13 +257,13 @@ internal fun MachineRow(
             if (editing) {
                 IconButton(onClick = ::save, enabled = !saving) {
                     Icon(
-                        Icons.Filled.Check,
+                        painterResource(R.drawable.ic_sym_check),
                         contentDescription = stringResource(R.string.machines_save),
                     )
                 }
                 IconButton(onClick = ::cancelEditing) {
                     Icon(
-                        Icons.Filled.Close,
+                        painterResource(R.drawable.ic_sym_close),
                         contentDescription = stringResource(R.string.settings_cancel),
                     )
                 }

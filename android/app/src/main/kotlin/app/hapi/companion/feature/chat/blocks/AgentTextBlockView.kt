@@ -50,7 +50,7 @@ import app.hapi.protocol.chat.AgentTextBlock
 fun AgentTextBlockView(block: AgentTextBlock, modifier: Modifier = Modifier) {
     // History actions (fork-current at the latest boundary) render from the
     // transcript row wrapper, not here — see ChatTranscript.
-    Markdown(text = block.text, modifier = modifier.fillMaxWidth())
+    Markdown(text = block.text, modifier = modifier.fillMaxWidth(), answer = true)
 }
 
 /**

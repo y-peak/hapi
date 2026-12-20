@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.share
 
+import androidx.compose.ui.res.painterResource
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -14,8 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -88,7 +87,7 @@ fun ShareScreen(
                             pairedHubs.forEach { hub ->
                                 DropdownMenuItem(
                                     text = { Text(Uri.parse(hub).authority ?: hub) },
-                                    trailingIcon = { if (hub == hubUrl) Icon(Icons.Default.Check, null) },
+                                    trailingIcon = { if (hub == hubUrl) Icon(painterResource(R.drawable.ic_sym_check), null) },
                                     onClick = { hubMenu = false; onSwitchHub(hub) },
                                 )
                             }
@@ -134,7 +133,7 @@ fun ShareScreen(
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(stringResource(R.string.share_choose_session), modifier = Modifier.padding(vertical = 14.dp))
-                    IconButton(onClick = sessions::refresh) { Icon(Icons.Default.Refresh, stringResource(R.string.share_refresh)) }
+                    IconButton(onClick = sessions::refresh) { Icon(painterResource(R.drawable.ic_sym_refresh), stringResource(R.string.share_refresh)) }
                 }
                 OutlinedTextField(
                     value = list.searchQuery, onValueChange = sessions::setSearchQuery,

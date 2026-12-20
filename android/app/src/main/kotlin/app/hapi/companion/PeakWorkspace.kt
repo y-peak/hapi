@@ -3,7 +3,8 @@ package app.hapi.companion
 import app.hapi.companion.ui.theme.TintTile
 import app.hapi.companion.ui.theme.Wash
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Canvas
+import app.hapi.companion.ui.components.ActionGlyph
+import app.hapi.companion.ui.components.ActionIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,9 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -316,24 +315,10 @@ private fun Glyph(id: Int, label: String? = null) {
 
 @Composable
 internal fun FolderIcon(computer: Boolean = false) {
-    val ink = LocalContentColor.current
-    Canvas(Modifier.size(20.dp)) {
-        val u = size.width / 20
-        val stroke = Stroke(1.45f * u)
-        if (computer) {
-            drawRoundRect(ink, Offset(2*u, 3*u), Size(16*u, 12*u), CornerRadius(2*u), style = stroke)
-            drawLine(ink, Offset(0f, 17*u), Offset(20*u, 17*u), 1.6f*u)
-        } else {
-            val outline = androidx.compose.ui.graphics.Path().apply {
-                moveTo(1.5f*u, 5*u); quadraticTo(1.5f*u, 3*u, 3.5f*u, 3*u)
-                lineTo(8*u, 3*u); lineTo(10*u, 5*u); lineTo(17*u, 5*u)
-                quadraticTo(19*u, 5*u, 19*u, 7*u); lineTo(19*u, 15*u)
-                quadraticTo(19*u, 17*u, 17*u, 17*u); lineTo(3.5f*u, 17*u)
-                quadraticTo(1.5f*u, 17*u, 1.5f*u, 15*u); close()
-            }
-            drawPath(outline, ink, style = stroke)
-            drawLine(ink, Offset(2*u, 8*u), Offset(18*u, 8*u), 1.3f*u)
-        }
+    if (computer) {
+        Icon(painterResource(R.drawable.ic_peak_devices), null, Modifier.size(22.dp))
+    } else {
+        ActionIcon(ActionGlyph.Files, Modifier.size(21.dp))
     }
 }
 

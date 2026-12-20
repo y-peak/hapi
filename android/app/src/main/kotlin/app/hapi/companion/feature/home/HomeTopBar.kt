@@ -18,12 +18,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -143,7 +142,7 @@ internal fun HomeTopBar(
             actions = {
                 if (!searching) {
                     IconButton(onClick = onOpenSearch, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.Search, stringResource(R.string.sessions_search_open))
+                        Icon(painterResource(R.drawable.ic_sym_search), stringResource(R.string.sessions_search_open))
                     }
                     val filterState = stringResource(
                         if (hasActiveFilters) R.string.sessions_filters_active else R.string.sessions_filter_all,
@@ -175,7 +174,7 @@ private fun HomeSearchField(query: String, onQueryChange: (String) -> Unit, onSe
 
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(
-            Icons.Default.Search,
+            painterResource(R.drawable.ic_sym_search),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 4.dp, end = 12.dp),
@@ -206,7 +205,7 @@ private fun HomeSearchField(query: String, onQueryChange: (String) -> Unit, onSe
             },
         )
         IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-            Icon(Icons.Default.Close, stringResource(R.string.sessions_search_close))
+            Icon(painterResource(R.drawable.ic_sym_close), stringResource(R.string.sessions_search_close))
         }
     }
 }
@@ -228,41 +227,96 @@ private fun HubMenu(
         ) {
             Icon(painterResource(R.drawable.ic_hubs), stringResource(R.string.home_hub_menu))
         }
-        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-            Text(
-                stringResource(R.string.home_switch_hub),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            pairedHubs.forEach { hub ->
-                DropdownMenuItem(
-                    text = { Text(Uri.parse(hub).authority ?: hub, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                    trailingIcon = { if (hub == activeHubUrl) Icon(Icons.Default.Check, contentDescription = null) },
-                    modifier = Modifier.semantics { selected = hub == activeHubUrl },
-                    onClick = {
-                        menuOpen = false
-                        if (hub != activeHubUrl) onSwitchHub(hub)
-                    },
-                )
+        val colors = MaterialTheme.colorScheme
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            modifier = Modifier.width(260.dp),
+            shape = RoundedCornerShape(22.dp),
+            containerColor = colors.surface,
+            shadowElevation = 10.dp,
+        ) {
+            HubMenuItems(activeHubUrl, pairedHubs, onSwitchHub, onPairAnotherHub, onOpenSettings, onSignOut) {
+                menuOpen = false
             }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.home_pair_another)) },
-                leadingIcon = { Icon(Icons.Default.Add, contentDescription = null) },
-                onClick = { menuOpen = false; onPairAnotherHub() },
-            )
-            HorizontalDivider()
-            if (onOpenSettings != null) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.home_settings)) },
-                    leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                    onClick = { menuOpen = false; onOpenSettings() },
-                )
-            }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.home_sign_out), color = MaterialTheme.colorScheme.error) },
-                onClick = { menuOpen = false; onSignOut() },
-            )
         }
     }
+}
+
+@Composable
+internal fun HubMenuItems(
+    activeHubUrl: String,
+    pairedHubs: List<String>,
+    onSwitchHub: (String) -> Unit,
+    onPairAnotherHub: () -> Unit,
+    onOpenSettings: (() -> Unit)?,
+    onSignOut: () -> Unit,
+    dismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.padding(horizontal = 9.dp)) {
+        Text(
+            stringResource(R.string.home_switch_hub),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+        pairedHubs.forEach { hub ->
+            val active = hub == activeHubUrl
+            HubItem(
+                label = Uri.parse(hub).authority ?: hub,
+                icon = R.drawable.ic_hubs,
+                active = active,
+                modifier = Modifier.semantics { selected = active },
+            ) {
+                dismiss()
+                if (!active) onSwitchHub(hub)
+            }
+        }
+        HubItem(stringResource(R.string.home_pair_another), R.drawable.ic_sym_add) {
+            dismiss()
+            onPairAnotherHub()
+        }
+        HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+        if (onOpenSettings != null) {
+            HubItem(stringResource(R.string.home_settings), R.drawable.ic_peak_settings) {
+                dismiss()
+                onOpenSettings()
+            }
+        }
+        HubItem(stringResource(R.string.home_sign_out), R.drawable.ic_peak_logout, destructive = true) {
+            dismiss()
+            onSignOut()
+        }
+    }
+}
+
+@Composable
+private fun HubItem(
+    label: String,
+    @androidx.annotation.DrawableRes icon: Int,
+    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    destructive: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val ink = if (destructive) colors.error else colors.onSurface
+    val shape = RoundedCornerShape(13.dp)
+    DropdownMenuItem(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().clip(shape)
+            .then(if (active) Modifier.background(colors.primary.copy(alpha = .12f)) else Modifier),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        leadingIcon = {
+            Icon(painterResource(icon), null, Modifier.size(24.dp), tint = if (active) colors.primary else ink)
+        },
+        text = {
+            Text(label, color = ink, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        },
+        trailingIcon = if (active) {
+            { Icon(painterResource(R.drawable.ic_sym_check), contentDescription = null, tint = colors.primary) }
+        } else null,
+    )
 }

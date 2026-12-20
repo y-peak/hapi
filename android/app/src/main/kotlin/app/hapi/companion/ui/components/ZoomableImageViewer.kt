@@ -1,5 +1,6 @@
 package app.hapi.companion.ui.components
 
+import androidx.compose.ui.res.painterResource
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.Image
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -514,7 +514,7 @@ private fun ZoomableTitleBar(
             )
             IconButton(onClick = onClose) {
                 Icon(
-                    Icons.Filled.Close,
+                    painterResource(R.drawable.ic_sym_close),
                     tint = Color.White,
                     contentDescription = stringResource(R.string.files_image_viewer_close),
                 )

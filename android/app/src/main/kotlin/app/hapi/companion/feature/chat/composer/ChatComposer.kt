@@ -274,14 +274,14 @@ fun ChatComposer(
             Surface(
                 color = composerSurface,
                 shape = ComposerCardShape,
-                border = BorderStroke(0.5.dp, MaterialTheme.hapi.divider),
+                border = BorderStroke(0.75.dp, MaterialTheme.hapi.divider),
                 // iOS: black 8%, 8pt blur, 2pt down. Dark relies on the lighter fill.
                 modifier = Modifier
                     .fillMaxWidth()
                     .onGloballyPositioned { card = IntRect(it.positionInWindow().round(), it.size) }
                     .then(if (dark) Modifier else Modifier.drawWithCache { softShadow(composerSurface, ComposerCornerRadius) }),
             ) {
-                Column(Modifier.animateContentSize()) composerBody@{
+                Column(Modifier.animateContentSize().padding(vertical = 2.dp)) composerBody@{
                     if (state.isImportingShare) {
                         Text(
                             stringResource(R.string.share_importing),
@@ -572,7 +572,7 @@ fun ChatComposer(
     }
 }
 
-private val ComposerCornerRadius = 22.dp
+private val ComposerCornerRadius = 23.dp
 private val ComposerCardShape = RoundedCornerShape(ComposerCornerRadius)
 
 // ------------------------------------------------------------- send gate --
@@ -985,7 +985,7 @@ private fun SuggestionPopup(modifier: Modifier = Modifier, content: @Composable 
     Surface(
         color = fill,
         shape = PopupShape,
-        border = BorderStroke(0.5.dp, MaterialTheme.hapi.divider),
+        border = BorderStroke(0.75.dp, MaterialTheme.hapi.divider),
         // iOS popup: black 6%, 6pt blur, 2pt down.
         modifier = modifier
             .fillMaxWidth()

@@ -1,13 +1,8 @@
 package app.hapi.companion.feature.settings
 
 import androidx.annotation.StringRes
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.annotation.DrawableRes
+import app.hapi.companion.ui.theme.Wash
 import app.hapi.companion.R
 import app.hapi.companion.Routes
 
@@ -29,11 +24,12 @@ data class SettingsHubState(val isOwner: Boolean)
  * entries with no content on the current branch OUT of the catalog rather than
  * gating them to `false`: an empty subpage route is worse than an absent row.
  */
-class SettingsHubEntry(
+internal class SettingsHubEntry(
     val route: String,
     @StringRes val titleRes: Int,
     @StringRes val descriptionRes: Int? = null,
-    val icon: ImageVector,
+    @DrawableRes val icon: Int,
+    val wash: Wash,
     val isVisible: (SettingsHubState) -> Boolean = { true },
 )
 
@@ -44,14 +40,15 @@ class SettingsHubEntry(
  * machines (custom names), plus the owner-only usage and storage dashboards.
  * Display/Chat/Voice join here in later slices.
  */
-object SettingsHubCatalog {
+internal object SettingsHubCatalog {
 
     val entries: List<SettingsHubEntry> = listOf(
         SettingsHubEntry(
             route = Routes.SETTINGS_GENERAL,
             titleRes = R.string.settings_category_general,
             descriptionRes = R.string.settings_category_general_summary,
-            icon = Icons.Default.Settings,
+            icon = R.drawable.ic_peak_settings,
+            wash = Wash.Sky,
         ),
         // Namespace-scoped, not owner-only: every signed-in namespace manages
         // its own passkeys (web twin: Settings → Passkeys).
@@ -59,7 +56,8 @@ object SettingsHubCatalog {
             route = Routes.SETTINGS_PASSKEYS,
             titleRes = R.string.settings_passkeys,
             descriptionRes = R.string.settings_passkeys_summary,
-            icon = Icons.Default.Lock,
+            icon = R.drawable.ic_peak_lock,
+            wash = Wash.Iris,
         ),
         // Not owner-only on web either (`machines` is absent from
         // `OWNER_ONLY_CATEGORIES`); the hub scopes the rename to the caller's
@@ -68,20 +66,23 @@ object SettingsHubCatalog {
             route = Routes.SETTINGS_MACHINES,
             titleRes = R.string.settings_machines,
             descriptionRes = R.string.settings_machines_summary,
-            icon = Icons.Default.Build,
+            icon = R.drawable.ic_peak_devices,
+            wash = Wash.Mint,
         ),
         SettingsHubEntry(
             route = Routes.SETTINGS_USAGE,
             titleRes = R.string.settings_usage,
             descriptionRes = R.string.settings_usage_summary,
-            icon = Icons.Default.DateRange,
+            icon = R.drawable.ic_peak_usage,
+            wash = Wash.Rose,
             isVisible = { state -> state.isOwner },
         ),
         SettingsHubEntry(
             route = Routes.SETTINGS_STORAGE,
             titleRes = R.string.settings_storage,
             descriptionRes = R.string.settings_storage_summary,
-            icon = Icons.AutoMirrored.Filled.List,
+            icon = R.drawable.ic_peak_storage,
+            wash = Wash.Slate,
             isVisible = { state -> state.isOwner },
         ),
     )

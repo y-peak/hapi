@@ -87,6 +87,7 @@ internal class UpdateCenter(private val context: Context, private val fetchStatu
     var latest by mutableStateOf<AvailableUpdate?>(null)
         private set
     var offer by mutableStateOf<AvailableUpdate?>(null)
+    var dockVisible by mutableStateOf(false)
     var showProgress by mutableStateOf(false)
     var checking by mutableStateOf(false)
         private set
@@ -185,8 +186,11 @@ private fun UpdateDialogs(center: UpdateCenter) {
     if (center.showProgress) {
         when (val active = transfer) {
             null -> Unit
-            is Transfer.Downloading -> UpdateProgress(active.percent) { center.showProgress = false }
+            is Transfer.Downloading -> if (!center.dockVisible) {
+                UpdateProgress(active.percent) { center.showProgress = false }
+            }
             else -> LaunchedEffect(active) {
+                if (active is Transfer.Ready && center.dockVisible) delay(650)
                 if (!center.showProgress || active != peakUpdates.state.value) return@LaunchedEffect
                 center.showProgress = false
                 if (owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {

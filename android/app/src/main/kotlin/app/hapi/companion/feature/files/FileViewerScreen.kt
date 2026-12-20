@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.files
 
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -149,14 +149,14 @@ fun FileViewerScreen(
                                 enabled = !downloadBusy,
                             ) {
                                 Icon(
-                                    DownloadGlyph,
+                                    painterResource(R.drawable.ic_peak_download),
                                     contentDescription = stringResource(R.string.files_download),
                                 )
                             }
                         }
                     }
                     IconButton(onClick = viewModel::refresh) {
-                        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.files_refresh))
+                        Icon(painterResource(R.drawable.ic_sym_refresh), contentDescription = stringResource(R.string.files_refresh))
                     }
                 },
             )

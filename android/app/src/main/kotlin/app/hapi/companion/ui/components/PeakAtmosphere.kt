@@ -26,6 +26,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.hapi.companion.ui.theme.Daylight
 import app.hapi.companion.ui.theme.ramp
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 import kotlinx.coroutines.delay
@@ -52,7 +53,9 @@ internal fun orbitAlpha(progress: Float) = ramp(0f, .06f, progress) * (1f - ramp
 
 // Read these states in Canvas only. A passing cloud must never recompose the feed.
 internal class SkyMotion {
-    var drift by mutableFloatStateOf(0f)
+    // Eight-minute orbit. The same clock drives the clouds, lake and moon glow.
+    var seconds by mutableFloatStateOf(0f)
+    val drift get() = (seconds / 240f) % 1f
     var star by mutableIntStateOf(0)
     val flash = Animatable(0f)
 }
@@ -61,17 +64,13 @@ internal class SkyMotion {
 internal fun rememberSkyMotion(air: Atmosphere, compact: Boolean): SkyMotion {
     val owner = LocalLifecycleOwner.current
     val motion = remember { SkyMotion() }
-    val clouds = air.clouds > .01f
     val stars = air.time.stars > .25f
     if (compact || LocalInspectionMode.current || !ValueAnimator.areAnimatorsEnabled()) return motion
-    if (clouds) {
-        LaunchedEffect(owner) {
-            owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                // Small subpixel steps: a full drift takes four minutes.
-                while (isActive && ValueAnimator.areAnimatorsEnabled()) {
-                    delay(200)
-                    motion.drift = (motion.drift + 1f / 1200f) % 1f
-                }
+    LaunchedEffect(owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive && ValueAnimator.areAnimatorsEnabled()) {
+                motion.seconds = (android.os.SystemClock.elapsedRealtime() % 480_000L) / 1000f
+                delay(100)
             }
         }
     }
@@ -79,7 +78,7 @@ internal fun rememberSkyMotion(air: Atmosphere, compact: Boolean): SkyMotion {
         LaunchedEffect(owner) {
             owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 motion.flash.snapTo(0f)
-                var untilStreak = Random.nextInt(7, 14)
+                var untilStreak = Random.nextInt(5, 10)
                 while (isActive && ValueAnimator.areAnimatorsEnabled()) {
                     delay(Random.nextLong(3200L, 7300L))
                     if (--untilStreak == 0) {
@@ -95,6 +94,37 @@ internal fun rememberSkyMotion(air: Atmosphere, compact: Boolean): SkyMotion {
         }
     }
     return motion
+}
+
+// A seeded sky stays put across recompositions. Rotate the whole field behind
+// the mountains, fading it near the title instead of moving the text layer.
+private class Star(val x: Float, val y: Float, val radius: Float, val phase: Float)
+
+private val skyStars = buildList<Star> {
+    val random = Random(20261220)
+    repeat(440) {
+        val x = random.nextFloat() * 360f - 180f
+        val y = random.nextFloat() * 360f - 180f
+        if (x * x + y * y in 85f * 85f..180f * 180f &&
+            none { (it.x - x) * (it.x - x) + (it.y - y) * (it.y - y) < 36f }) {
+            add(Star(x, y, .38f + .54f * random.nextFloat(), random.nextFloat() * 6.28f))
+        }
+    }
+}
+
+internal fun DrawScope.drawStarField(seconds: Float, opacity: Float, compact: Boolean) {
+    val angle = seconds * (2f * PI.toFloat() / 480f)
+    val c = cos(angle)
+    val s = sin(angle)
+    for (star in skyStars) {
+        val x = (215f + c * star.x - s * star.y) / 330f
+        val y = (130f + s * star.x + c * star.y) / 76f
+        if (x !in 0f..1f || y !in 0f..0.66f) continue
+        val visibility = if (compact) 1f else ramp(.32f, .5f, x)
+        val glint = .68f + .32f * sin(star.phase + seconds * (2f * PI.toFloat() / 6f))
+        drawCircle(Color.White, size.height * star.radius / 76f,
+            Offset(size.width * x, size.height * y), alpha = opacity * glint * visibility)
+    }
 }
 
 internal fun DrawScope.drawClouds(air: Atmosphere, drift: Float) {
@@ -152,7 +182,7 @@ internal fun DrawScope.drawValleyMist(air: Atmosphere) {
 }
 
 // Draw reflections before the banks so the shoreline occludes the glints.
-internal fun DrawScope.drawLakeLight(air: Atmosphere, reserveEnd: Boolean, rise: Float) {
+internal fun DrawScope.drawLakeLight(air: Atmosphere, reserveEnd: Boolean, rise: Float, seconds: Float) {
     val w = size.width
     val h = size.height
     fun reflection(progress: Float, ink: Color, strength: Float) {
@@ -166,11 +196,12 @@ internal fun DrawScope.drawLakeLight(air: Atmosphere, reserveEnd: Boolean, rise:
                 radius, centre, alpha = .62f * alpha)
         }
         for (i in 0..5) {
-            val mid = x + w * sin(i * 2.65f + progress * 14f) * .009f
-            val half = w * (.037f - i * .0046f)
+            val wave = sin(seconds * (2f * PI.toFloat() / 5f) + i * 1.37f)
+            val mid = x + w * (sin(i * 2.65f + progress * 14f) * .009f + wave * .008f)
+            val half = w * (.037f - i * .0046f) * (1f + wave * .25f)
             val y = h * (.728f + i * .022f)
             drawLine(ink, Offset(mid - half, y), Offset(mid + half, y),
-                h * .010f, StrokeCap.Round, alpha = alpha * (.90f - i * .105f))
+                h * .010f, StrokeCap.Round, alpha = alpha * (.90f - i * .105f) * (.77f + .23f * wave))
         }
     }
     reflection(air.time.sun, lerp(Color.White, Color(0xffffdf96), air.warmth), .86f)

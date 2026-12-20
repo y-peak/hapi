@@ -1,5 +1,7 @@
 package app.hapi.companion.feature.settings
 
+import androidx.compose.ui.res.painterResource
+import app.hapi.companion.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -19,8 +21,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -198,7 +198,7 @@ private fun <T> ChoiceRow(
         )
         if (selected) {
             Icon(
-                imageVector = Icons.Default.Check,
+                painter = painterResource(R.drawable.ic_sym_check),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
             )

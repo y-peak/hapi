@@ -85,14 +85,18 @@ internal fun FeedTabs(feed: PeakFeed, selected: FeedTab, select: (FeedTab)->Unit
 @Composable
 internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boolean,
                     restore: () -> Unit, remove: () -> Unit, open: () -> Unit, manage: () -> Unit = {},
-                    restoring: Boolean = false, justRestored: Boolean = false, badge: TurnBadge? = null) {
+                    restoring: Boolean = false, justRestored: Boolean = false, badge: TurnBadge? = null,
+                    revealedThread: MutableState<String?> = remember { mutableStateOf(null) }) {
     val colors = MaterialTheme.colorScheme
     val width = with(LocalDensity.current) { 78.dp.toPx() }
-    var revealed by remember(item.id, item.sid) { mutableStateOf(false) }
+    val revealed = revealedThread.value == item.id
     var drag by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     val slide by androidx.compose.animation.core.animateFloatAsState(
-        if (revealed) -width else 0f, label = "delete")
+        targetValue = if (dragging) drag else if (revealed) -width else 0f,
+        animationSpec = if (dragging) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(180),
+        label = "delete",
+    )
     val x = if (dragging) drag else slide
     val canRemove = !busy && !failed
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).semantics {
@@ -100,7 +104,7 @@ internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boo
     }) {
         if (x < 0f) Box(Modifier.matchParentSize().background(colors.error), contentAlignment = Alignment.CenterEnd) {
             Box(Modifier.width(78.dp).fillMaxHeight().clickable(enabled = canRemove) {
-                revealed = false
+                revealedThread.value = null
                 remove()
             }, contentAlignment = Alignment.Center) { Text("删除", color = colors.onError) }
         }
@@ -108,16 +112,27 @@ internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boo
             .background(colors.surface)
             .draggable(rememberDraggableState { delta -> drag = (drag + delta).coerceIn(-width, 0f) },
                 Orientation.Horizontal, enabled = canRemove,
-                onDragStarted = { drag = slide; dragging = true },
+                onDragStarted = {
+                    drag = slide
+                    dragging = true
+                    if (!revealed) revealedThread.value = null
+                },
                 onDragStopped = { speed ->
-                    revealed = if (kotlin.math.abs(speed) > 600f) speed < 0 else drag < -width * .4f
+                    val show = if (kotlin.math.abs(speed) > 600f) speed < 0 else drag < -width * .4f
+                    revealedThread.value = item.id.takeIf { show && canRemove }
                     dragging = false
                 })
             .combinedClickable(
                 enabled = !busy,
                 onLongClickLabel = "管理会话",
-                onLongClick = { revealed = false; manage() },
-                onClick = { if (revealed) revealed = false else if (item.sid.isBlank()) manage() else open() },
+                onLongClick = { revealedThread.value = null; manage() },
+                onClick = {
+                    when {
+                        revealedThread.value != null -> revealedThread.value = null
+                        item.sid.isBlank() -> manage()
+                        else -> open()
+                    }
+                },
             ).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             AgentFlavorIcon("codex", Modifier.size(26.dp))

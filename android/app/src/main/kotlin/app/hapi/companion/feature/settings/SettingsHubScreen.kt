@@ -1,7 +1,10 @@
 package app.hapi.companion.feature.settings
 
 import app.hapi.companion.ui.theme.TintTile
-import app.hapi.companion.ui.theme.Wash
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,11 +13,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -83,7 +85,7 @@ internal fun SettingsHubContent(
                 .padding(16.dp),
         ) {
             Surface(
-                shape = MaterialTheme.shapes.medium,
+                shape = RoundedCornerShape(21.dp),
                 color = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -92,7 +94,7 @@ internal fun SettingsHubContent(
                         if (index > 0) {
                             SettingsHubDivider()
                         }
-                        SettingsHubRow(entry = entry, wash = Wash.entries[index % Wash.entries.size], onClick = { onOpenCategory(entry.route) })
+                        SettingsHubRow(entry = entry, onClick = { onOpenCategory(entry.route) })
                     }
                 }
             }
@@ -102,7 +104,7 @@ internal fun SettingsHubContent(
 
 /** M3-list-item-style row: leading icon, title + summary, trailing chevron. */
 @Composable
-private fun SettingsHubRow(entry: SettingsHubEntry, wash: Wash, onClick: () -> Unit) {
+private fun SettingsHubRow(entry: SettingsHubEntry, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -110,15 +112,18 @@ private fun SettingsHubRow(entry: SettingsHubEntry, wash: Wash, onClick: () -> U
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TintTile(wash) { Icon(entry.icon, contentDescription = null) }
+        TintTile(entry.wash, Modifier.size(42.dp)) {
+            Icon(painterResource(entry.icon), contentDescription = null, modifier = Modifier.size(26.dp))
+        }
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(start = 16.dp),
+                .padding(horizontal = 14.dp),
         ) {
             Text(
                 text = stringResource(entry.titleRes),
                 style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
             )
             entry.descriptionRes?.let { descriptionRes ->
                 Text(
@@ -130,7 +135,8 @@ private fun SettingsHubRow(entry: SettingsHubEntry, wash: Wash, onClick: () -> U
             }
         }
         Icon(
-            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            painterResource(R.drawable.ic_sym_chevron_right),
+            modifier = Modifier.size(20.dp),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -141,6 +147,6 @@ private fun SettingsHubRow(entry: SettingsHubEntry, wash: Wash, onClick: () -> U
 private fun SettingsHubDivider() {
     HorizontalDivider(
         color = MaterialTheme.colorScheme.outlineVariant,
-        modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+        modifier = Modifier.padding(start = 72.dp, end = 16.dp),
     )
 }

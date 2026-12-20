@@ -22,8 +22,21 @@ internal class HomeFeed(
     val hiddenCopies: Set<String>,
     val awaitingIndex: Boolean,
     val groups: List<MacGroup>,
+    val badge: (MacThread) -> TurnBadge?,
     val card: @Composable (MacThread) -> Unit,
-)
+) {
+    fun collapsedBadge(rows: List<MacThread>): TurnBadge? {
+        var running = false
+        for (row in rows) {
+            when (badge(row)) {
+                TurnBadge.Waiting -> return TurnBadge.Waiting
+                TurnBadge.Running -> running = true
+                else -> Unit
+            }
+        }
+        return if (running) TurnBadge.Running else null
+    }
+}
 
 @Composable
 internal fun PeakPanel(
@@ -198,6 +211,7 @@ internal fun PeakPanel(
     var managing by remember { mutableStateOf<MacThread?>(null) }
     managing?.let { row ->
         ThreadMenu(row, sections, online && !busy,
+            projectName = projects.firstOrNull { it.id == row.projectId }?.name,
             dismiss = { managing = null },
             remove = { managing = null; confirm = row },
             submit = { op, value ->
@@ -237,7 +251,8 @@ internal fun PeakPanel(
     LaunchedEffect(missing) { if (missing.isNotEmpty()) refresh() }
     val hidden = restoringCopies(restoring ?: restored, visible) + missing
     val feed = aggregateFeed(threads, visible.keys - hidden, query, filters, tab)
-    if (query.isBlank()) PeakHeader(status, online, updateButton(updates?.latest, transfer)) {
+    val showDock = updates?.showProgress == true && updates.dockVisible
+    if (query.isBlank()) PeakHeader(status, online, if (showDock) null else updateButton(updates?.latest, transfer)) {
         updates?.open()
     }
     FeedTabs(feed, tab) { tab = it }
@@ -278,13 +293,15 @@ internal fun PeakPanel(
         )
     }
     val groups = macGroups(feed.ordered, projects, tab == FeedTab.All && query.isBlank() && !filters)
-    return HomeFeed(feed, tab, empty, { reload++ }, hidden, state == null && !failed && !fallback, groups) { item ->
+    val revealed = remember(api, tab, query, filters, busy, failed) { mutableStateOf<String?>(null) }
+    fun badge(item: MacThread) = if (online) sessions[item.sid]?.turnBadge(
+        outcomes[item.sid to idle[item.sid]], confirmed[item.sid].orEmpty()) else null
+    return HomeFeed(feed, tab, empty, { reload++ }, hidden, state == null && !failed && !fallback, groups, ::badge) { item ->
         MacRow(item, online, busy, failed,
             restore = { action(item, "restore") },
             remove = { confirm = item },
             open = { open(item.sid) }, manage = { managing = item },
-            badge = if (online) sessions[item.sid]?.turnBadge(
-                outcomes[item.sid to idle[item.sid]], confirmed[item.sid].orEmpty()) else null,
+            badge = badge(item), revealedThread = revealed,
             restoring = restoring?.id == item.id, justRestored = restored?.id == item.id)
     }
 }

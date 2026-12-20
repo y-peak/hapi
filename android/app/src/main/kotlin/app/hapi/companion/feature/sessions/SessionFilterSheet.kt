@@ -63,6 +63,7 @@ internal fun SessionFilterSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp),
@@ -84,90 +85,102 @@ internal fun SessionFilterSheet(
             Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp).testTag("session-filters"),
         ) {
             item("filter-title") { SectionTitle(stringResource(R.string.sessions_filter_section)) }
-            if (state.hasMachineFilters) {
-                item("machines") {
-                    val selected = state.machineFilters.firstOrNull { it.id == state.activeMachineFilter }
-                    ChoiceRow(
-                        label = stringResource(R.string.sessions_filter_machines),
-                        value = selected?.let { machineFilterLabel(it) } ?: stringResource(R.string.sessions_filter_all),
-                        tag = "session-machine-filter",
-                    ) { close ->
-                        MenuChoice(stringResource(R.string.sessions_filter_all), selected == null) {
-                            close(); onSelectMachine(null)
+            item("filters") {
+                FilterGroup {
+                    if (state.hasMachineFilters) {
+                        val selected = state.machineFilters.firstOrNull { it.id == state.activeMachineFilter }
+                        ChoiceRow(
+                            label = stringResource(R.string.sessions_filter_machines),
+                            value = selected?.let { machineFilterLabel(it) } ?: stringResource(R.string.sessions_filter_all),
+                            tag = "session-machine-filter",
+                        ) { close ->
+                            MenuChoice(stringResource(R.string.sessions_filter_all), selected == null) {
+                                close(); onSelectMachine(null)
+                            }
+                            HorizontalDivider()
+                            state.machineFilters.forEach { filter ->
+                                MenuChoice(
+                                    machineFilterLabel(filter), filter.id == state.activeMachineFilter,
+                                    trailing = filter.sessionCount.toString(),
+                                ) { close(); onSelectMachine(filter.id) }
+                            }
                         }
-                        HorizontalDivider()
-                        state.machineFilters.forEach { filter ->
-                            MenuChoice(
-                                machineFilterLabel(filter), filter.id == state.activeMachineFilter,
-                                trailing = filter.sessionCount.toString(),
-                            ) { close(); onSelectMachine(filter.id) }
+                        FilterDivider()
+                    }
+                    val range = state.dateRange
+                    SettingRow(
+                        label = stringResource(R.string.sessions_filter_dates),
+                        onClick = {
+                            // Finish the sheet transition before opening another window.
+                            scope.launch {
+                                sheetState.hide()
+                                onOpenDates()
+                            }
+                        },
+                        tag = "session-date-filter",
+                    ) {
+                        ValueText(
+                            if (range == null) stringResource(R.string.sessions_filter_any_date)
+                            else stringResource(
+                                R.string.sessions_time_filter_summary,
+                                formatEpochDayLocalized(range.startEpochDay),
+                                formatEpochDayLocalized(range.endEpochDay),
+                            ),
+                            active = range != null,
+                        )
+                        if (range != null) {
+                            IconButton(onClick = onClearDates, modifier = Modifier.size(40.dp)) {
+                                Icon(
+                                    painterResource(R.drawable.ic_sym_close),
+                                    stringResource(R.string.sessions_filter_clear_dates),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        } else {
+                            Chevron(opensDialog = true)
                         }
                     }
-                }
-            }
-            item("dates") {
-                val range = state.dateRange
-                SettingRow(
-                    label = stringResource(R.string.sessions_filter_dates),
-                    onClick = {
-                        // Finish the sheet transition before opening another window.
-                        scope.launch {
-                            sheetState.hide()
-                            onOpenDates()
+                    FilterDivider()
+                    val statusLabel = statusLabel(state.statusFilter)
+                    ChoiceRow(stringResource(R.string.sessions_view_status), statusLabel, "session-status-filter") { close ->
+                        SessionListStatus.entries.forEach { status ->
+                            MenuChoice(statusLabel(status), status == state.statusFilter) { close(); onSelectStatus(status) }
                         }
-                    },
-                    tag = "session-date-filter",
-                ) {
-                    ValueText(
-                        if (range == null) stringResource(R.string.sessions_filter_any_date)
-                        else stringResource(
-                            R.string.sessions_time_filter_summary,
-                            formatEpochDayLocalized(range.startEpochDay),
-                            formatEpochDayLocalized(range.endEpochDay),
-                        ),
-                        active = range != null,
-                    )
-                    if (range != null) {
-                        IconButton(onClick = onClearDates, modifier = Modifier.size(40.dp)) {
-                            Icon(
-                                painterResource(R.drawable.ic_sym_close),
-                                stringResource(R.string.sessions_filter_clear_dates),
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    } else {
-                        Chevron(opensDialog = true)
                     }
+                    FilterDivider()
+                    SwitchOption(stringResource(R.string.sessions_view_unread_only), state.unreadOnly, onSetUnreadOnly, "session-unread-only")
                 }
-            }
-            item("status") {
-                val statusLabel = statusLabel(state.statusFilter)
-                ChoiceRow(stringResource(R.string.sessions_view_status), statusLabel, "session-status-filter") { close ->
-                    SessionListStatus.entries.forEach { status ->
-                        MenuChoice(statusLabel(status), status == state.statusFilter) { close(); onSelectStatus(status) }
-                    }
-                }
-            }
-            item("unread-only") {
-                SwitchOption(stringResource(R.string.sessions_view_unread_only), state.unreadOnly, onSetUnreadOnly, "session-unread-only")
             }
             item("sort-title") { SectionTitle(stringResource(R.string.sessions_sort_section)) }
-            item("grouped") {
-                SwitchOption(stringResource(R.string.sessions_grouped), state.grouped, onSetGrouped, "session-grouped")
-            }
-            item("sort") {
-                val sortLabel = sortLabel(state.order.sort)
-                ChoiceRow(stringResource(R.string.sessions_view_sort), sortLabel, "session-sort") { close ->
-                    SessionListSort.entries.forEach { sort ->
-                        MenuChoice(sortLabel(sort), sort == state.order.sort) { close(); onSelectSort(sort) }
+            item("sorting") {
+                FilterGroup {
+                    SwitchOption(stringResource(R.string.sessions_grouped), state.grouped, onSetGrouped, "session-grouped")
+                    FilterDivider()
+                    val sortLabel = sortLabel(state.order.sort)
+                    ChoiceRow(stringResource(R.string.sessions_view_sort), sortLabel, "session-sort") { close ->
+                        SessionListSort.entries.forEach { sort ->
+                            MenuChoice(sortLabel(sort), sort == state.order.sort) { close(); onSelectSort(sort) }
+                        }
                     }
+                    FilterDivider()
+                    SwitchOption(stringResource(R.string.sessions_view_active_first), state.order.activeFirst, onSetActiveFirst, "session-active-first")
                 }
-            }
-            item("active-first") {
-                SwitchOption(stringResource(R.string.sessions_view_active_first), state.order.activeFirst, onSetActiveFirst, "session-active-first")
             }
         }
     }
+}
+
+@Composable
+private fun FilterGroup(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(21.dp),
+        color = MaterialTheme.colorScheme.surface) {
+        Column(content = content)
+    }
+}
+
+@Composable
+private fun FilterDivider() {
+    HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
@@ -208,7 +221,7 @@ private fun SettingRow(
 ) {
     Row(
         modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 56.dp).padding(start = 24.dp, end = 16.dp).testTag(tag),
+            .heightIn(min = 56.dp).padding(horizontal = 16.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(end = 16.dp))
@@ -287,7 +300,7 @@ private fun MenuChoice(label: String, selected: Boolean, trailing: String? = nul
 private fun SwitchOption(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, tag: String) {
     Row(
         Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .heightIn(min = 56.dp).padding(start = 24.dp, end = 16.dp).testTag(tag),
+            .heightIn(min = 56.dp).padding(horizontal = 16.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))

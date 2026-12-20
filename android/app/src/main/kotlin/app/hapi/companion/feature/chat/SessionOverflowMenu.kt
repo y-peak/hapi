@@ -145,7 +145,7 @@ private fun RowScope.Shortcut(glyph: ActionGlyph, wash: Wash, label: String, act
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        TintTile(wash, Modifier.size(42.dp)) { ActionIcon(glyph, Modifier.size(22.dp)) }
+        TintTile(wash, Modifier.size(42.dp)) { ActionIcon(glyph, Modifier.size(25.dp)) }
         Text(label, style = MaterialTheme.typography.labelMedium,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }

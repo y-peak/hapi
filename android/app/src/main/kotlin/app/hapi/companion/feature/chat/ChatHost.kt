@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.chat
 
+import app.hapi.companion.ui.components.PeakSnackbarHost
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
@@ -15,8 +16,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -218,7 +217,7 @@ internal fun ChatHost(
                     }
                 }
                 if (entry?.destination?.route != "thread") {
-                    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                    PeakSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                 }
             }
         }
@@ -241,7 +240,7 @@ private fun InspectionScaffold(
                 actions = {
                     actions()
                     IconButton(onClick = close, modifier = Modifier.testTag("inspection-close")) {
-                        Icon(Icons.Default.Close, stringResource(R.string.chat_close_reader))
+                        Icon(painterResource(R.drawable.ic_sym_close), stringResource(R.string.chat_close_reader))
                     }
                 },
             )
@@ -281,7 +280,7 @@ internal fun ToolGroupBrowser(
         actions = {
             IconButton(onClick = { scope.launch { if (group.tools.isNotEmpty()) list.scrollToItem(group.tools.lastIndex) } },
                 modifier = Modifier.testTag("inspection-latest-tool")) {
-                Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.chat_latest_tool))
+                Icon(painterResource(R.drawable.ic_sym_expand_more), stringResource(R.string.chat_latest_tool))
             }
         },
     ) { padding ->

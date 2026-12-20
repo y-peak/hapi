@@ -1,5 +1,8 @@
 package app.hapi.companion.feature.files
 
+import app.hapi.companion.ui.components.ActionGlyph
+import app.hapi.companion.ui.components.ActionIcon
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,11 +25,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -161,7 +159,7 @@ fun FilesScreen(
                             }
                         },
                     ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.files_refresh))
+                        Icon(painterResource(R.drawable.ic_sym_refresh), contentDescription = stringResource(R.string.files_refresh))
                     }
                 },
             )
@@ -529,7 +527,7 @@ private fun DirectorySortMenuButton(sort: DirectorySort, onChange: (DirectorySor
                         expanded = false
                     },
                     trailingIcon = {
-                        if (sort.field == field) Icon(Icons.Default.Check, contentDescription = null)
+                        if (sort.field == field) Icon(painterResource(R.drawable.ic_sym_check), contentDescription = null)
                     },
                 )
             }
@@ -542,7 +540,7 @@ private fun DirectorySortMenuButton(sort: DirectorySort, onChange: (DirectorySor
                         expanded = false
                     },
                     trailingIcon = {
-                        if (sort.direction == direction) Icon(Icons.Default.Check, contentDescription = null)
+                        if (sort.direction == direction) Icon(painterResource(R.drawable.ic_sym_check), contentDescription = null)
                     },
                 )
             }
@@ -579,13 +577,13 @@ private fun DirectoryRow(row: BrowseRow.Dir, onToggle: (String) -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(
-            if (row.expanded) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            painterResource(if (row.expanded) R.drawable.ic_sym_expand_more else R.drawable.ic_sym_chevron_right),
             contentDescription = stringResource(if (row.expanded) R.string.files_collapse else R.string.files_expand),
             tint = MaterialTheme.hapi.hint,
             modifier = Modifier.size(18.dp),
         )
         app.hapi.companion.ui.theme.TintTile(app.hapi.companion.ui.theme.Wash.Sky, Modifier.size(30.dp)) {
-            Icon(FolderGlyph, contentDescription = null, modifier = Modifier.size(18.dp))
+            ActionIcon(ActionGlyph.Files, Modifier.size(20.dp))
         }
         Text(
             text = row.name,
@@ -644,7 +642,7 @@ private fun FileRow(
                 enabled = !downloadBusy,
             ) {
                 Icon(
-                    DownloadGlyph,
+                    painterResource(R.drawable.ic_peak_download),
                     contentDescription = stringResource(R.string.files_download_named, row.name),
                 )
             }
@@ -677,7 +675,7 @@ private fun SearchTab(
                 onValueChange = onQueryChange,
                 modifier = Modifier.weight(1f),
                 placeholder = { Text(stringResource(R.string.files_search_placeholder)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_sym_search), contentDescription = null) },
                 singleLine = true,
             )
             // Web shows the sort control once a query is in flight (files.tsx).

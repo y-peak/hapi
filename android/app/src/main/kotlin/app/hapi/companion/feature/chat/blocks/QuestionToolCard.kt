@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.chat.blocks
 
+import androidx.compose.ui.draw.rotate
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
@@ -21,12 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -121,10 +116,10 @@ private fun QuestionSummary(details: QuestionToolDetails, state: QuestionCardSta
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val (icon, tint) = when (state) {
-                QuestionCardState.Answered -> Icons.Filled.CheckCircle to MaterialTheme.colorScheme.primary
-                QuestionCardState.Handled -> Icons.Filled.CheckCircle to MaterialTheme.hapi.hint
-                QuestionCardState.Skipped, QuestionCardState.Canceled -> Icons.Filled.Close to MaterialTheme.hapi.hint
-                QuestionCardState.Failed -> Icons.Filled.Warning to MaterialTheme.colorScheme.error
+                QuestionCardState.Answered -> painterResource(R.drawable.ic_sym_check_circle) to MaterialTheme.colorScheme.primary
+                QuestionCardState.Handled -> painterResource(R.drawable.ic_sym_check_circle) to MaterialTheme.hapi.hint
+                QuestionCardState.Skipped, QuestionCardState.Canceled -> painterResource(R.drawable.ic_sym_close) to MaterialTheme.hapi.hint
+                QuestionCardState.Failed -> painterResource(R.drawable.ic_sym_warning) to MaterialTheme.colorScheme.error
                 else -> null to MaterialTheme.hapi.hint
             }
             if (icon != null) {
@@ -138,7 +133,7 @@ private fun QuestionSummary(details: QuestionToolDetails, state: QuestionCardSta
                 modifier = Modifier.padding(start = 8.dp).weight(1f),
             )
             Icon(
-                Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null,
+                painterResource(R.drawable.ic_sym_chevron_right), contentDescription = null,
                 tint = MaterialTheme.hapi.hint, modifier = Modifier.size(18.dp),
             )
         }
@@ -303,8 +298,8 @@ internal fun QuestionAnswerFormView(
                     modifier = Modifier.testTag("question-$index-expand-text"),
                 ) {
                     Icon(
-                        if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.Add,
-                        contentDescription = null, modifier = Modifier.size(16.dp),
+                        painterResource(if (expanded) R.drawable.ic_sym_expand_more else R.drawable.ic_sym_add),
+                        contentDescription = null, modifier = Modifier.size(18.dp).rotate(if (expanded) 180f else 0f),
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(

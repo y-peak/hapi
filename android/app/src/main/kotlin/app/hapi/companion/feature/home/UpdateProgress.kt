@@ -2,6 +2,14 @@ package app.hapi.companion.feature.home
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
+import app.hapi.companion.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.progressSemantics
@@ -27,6 +35,68 @@ import androidx.compose.ui.window.DialogProperties
 
 private val mint = Color(0xFF8FFAE1)
 
+private val updateBackground = Brush.linearGradient(listOf(Color(0xFF272B54), Color(0xFF42477C), Color(0xFF414D80)))
+
+@Composable
+internal fun RowScope.UpdateDock() {
+    val center = LocalUpdateCenter.current ?: return
+    DisposableEffect(center) {
+        center.dockVisible = true
+        onDispose { center.dockVisible = false }
+    }
+    if (!center.showProgress) return
+    val transfer by peakUpdates.state.collectAsState()
+    val active = transfer
+    if (active !is Transfer.Downloading && active !is Transfer.Ready) return
+    UpdateStrip((active as? Transfer.Downloading)?.percent ?: 100, active is Transfer.Ready,
+        Modifier.weight(1f)) { center.showProgress = false }
+}
+
+@Composable
+internal fun UpdateStrip(percent: Int, ready: Boolean, modifier: Modifier = Modifier, minimize: () -> Unit) {
+    val verifying = percent >= 100 && !ready
+    Row(modifier.heightIn(min = 54.dp).clip(RoundedCornerShape(18.dp))
+        .background(updateBackground).clickable(enabled = !ready, onClickLabel = "收起进度", onClick = minimize)
+        .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(34.dp).background(if (ready) mint else mint.copy(alpha = .10f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            UpdateIcon(verifying, ready)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val title = when {
+                    ready -> "校验通过"
+                    verifying -> "正在校验"
+                    else -> "正在下载"
+                }
+                Text(title, Modifier.weight(1f), color = Color.White, style = MaterialTheme.typography.labelLarge)
+                if (!ready && !verifying) Text("${percent.coerceAtLeast(0)}%", color = mint,
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"))
+            }
+            if (!ready) SweepProgress(percent.coerceIn(0, 100) / 100f, verifying, height = 6.dp)
+        }
+    }
+}
+
+@Composable
+private fun UpdateIcon(verifying: Boolean, ready: Boolean) {
+    when {
+        ready -> Icon(painterResource(R.drawable.ic_sym_check), null, Modifier.size(24.dp), tint = Color(0xFF212F53))
+        verifying -> {
+            val scan by rememberInfiniteTransition(label = "verification").animateFloat(
+                0f, 1f, infiniteRepeatable(tween(850), RepeatMode.Reverse), label = "shield scanner")
+            Icon(painterResource(R.drawable.ic_peak_shield), null, Modifier.size(22.dp).drawWithContent {
+                drawContent()
+                val y = size.height * (.29f + .39f * scan)
+                val inset = size.width * (.28f + .08f * scan)
+                drawLine(mint, Offset(inset, y), Offset(size.width - inset, y), 1.6.dp.toPx(), StrokeCap.Round)
+            }, tint = mint)
+        }
+        else -> Icon(painterResource(R.drawable.ic_peak_download), null, Modifier.size(24.dp), tint = mint)
+    }
+}
+
 @Composable
 internal fun UpdateProgress(percent: Int, onMinimize: () -> Unit = {}) {
     val verifying = percent >= 100
@@ -36,28 +106,13 @@ internal fun UpdateProgress(percent: Int, onMinimize: () -> Unit = {}) {
         Column(
             Modifier.widthIn(max = 344.dp).fillMaxWidth()
                 .clip(RoundedCornerShape(26.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF272B54), Color(0xFF42477C), Color(0xFF414D80))))
+                .background(updateBackground)
                 .padding(horizontal = 22.dp, vertical = 21.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(36.dp).background(mint.copy(alpha = .10f), CircleShape),
                     contentAlignment = Alignment.Center) {
-                    if (verifying) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = mint)
-                    } else {
-                        Canvas(Modifier.size(20.dp)) {
-                            val u = size.width / 20f
-                            fun line(x: Int, y: Int, toX: Int, toY: Int) =
-                                drawLine(mint, Offset(x * u, y * u), Offset(toX * u, toY * u),
-                                    strokeWidth = 1.75f * u, cap = StrokeCap.Round)
-                            line(10, 2, 10, 12)
-                            line(6, 8, 10, 12)
-                            line(14, 8, 10, 12)
-                            line(3, 14, 3, 17)
-                            line(3, 17, 17, 17)
-                            line(17, 17, 17, 14)
-                        }
-                    }
+                    UpdateIcon(verifying, ready = false)
                 }
                 Text(if (verifying) "正在校验" else "正在下载", color = Color.White,
                     modifier = Modifier.weight(1f).padding(horizontal = 11.dp),
@@ -73,7 +128,7 @@ internal fun UpdateProgress(percent: Int, onMinimize: () -> Unit = {}) {
 }
 
 @Composable
-private fun SweepProgress(fraction: Float, verifying: Boolean) {
+private fun SweepProgress(fraction: Float, verifying: Boolean, height: Dp = 12.dp) {
     val transition = rememberInfiniteTransition(label = "download")
     val phase by transition.animateFloat(
         0f, 1f, infiniteRepeatable(tween(1350, easing = FastOutSlowInEasing), RepeatMode.Reverse),
@@ -81,9 +136,16 @@ private fun SweepProgress(fraction: Float, verifying: Boolean) {
     )
     val track = Brush.horizontalGradient(listOf(Color(0xFFFFAED9), Color(0xFFBCA6FF), Color(0xFF7DCBFF), mint))
     val semantics = if (verifying) Modifier.progressSemantics() else Modifier.progressSemantics(fraction)
-    Canvas(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).then(semantics)) {
+    Canvas(Modifier.fillMaxWidth().height(height).clip(CircleShape).then(semantics)) {
         drawRect(Color.White.copy(alpha = .14f))
-        drawSweep(fraction, phase, track)
+        if (verifying) {
+            val segment = Size(size.width * .4f, size.height)
+            translate(left = size.width * .6f * phase) {
+                drawRoundRect(track, size = segment, cornerRadius = CornerRadius(segment.minDimension / 2f))
+            }
+        } else {
+            drawSweep(fraction, phase, track)
+        }
     }
 }
 

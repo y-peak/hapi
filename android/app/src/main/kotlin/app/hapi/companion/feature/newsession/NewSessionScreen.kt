@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.newsession
 
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,7 +16,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -360,7 +360,7 @@ private fun DirectorySection(
             ),
             trailingIcon = {
                 IconButton(onClick = onBrowseDirectory, enabled = !state.isSpawning) {
-                    Icon(Icons.Default.Search, contentDescription = stringResource(R.string.new_session_browse))
+                    Icon(painterResource(R.drawable.ic_sym_search), contentDescription = stringResource(R.string.new_session_browse))
                 }
             },
             modifier = Modifier.fillMaxWidth(),

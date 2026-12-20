@@ -4,7 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import app.hapi.companion.R
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -157,7 +166,7 @@ val LocalMarkdownLinkHandler = staticCompositionLocalOf<MarkdownLinkHandler> { N
  * plain [CodeBlock]s; html blocks fall back to monospace text.
  */
 @Composable
-fun Markdown(text: String, modifier: Modifier = Modifier) {
+fun Markdown(text: String, modifier: Modifier = Modifier, answer: Boolean = false) {
     val cache = LocalMarkdownRenderCache.current
     val parsed = if (cache == null) {
         remember(text) { prepareDocument(text) }
@@ -170,12 +179,13 @@ fun Markdown(text: String, modifier: Modifier = Modifier) {
         cache.cached(text) ?: prepared
     }
     val baseStyle = MaterialTheme.typography.bodyLarge.merge(HapiTypography.body)
-    CompositionLocalProvider(LocalTextStyle provides baseStyle) {
+    val readingStyle = if (answer) baseStyle.copy(lineHeight = 26.sp) else baseStyle
+    CompositionLocalProvider(LocalTextStyle provides readingStyle) {
         // One range per document, including adjacent paragraphs and fenced code.
         // The transcript's buttons and other messages live outside this scope.
         SelectionContainer(modifier = modifier) {
             Column {
-                if (parsed != null) MarkdownBlockChildren(parsed.document, parsed)
+                if (parsed != null) MarkdownBlockChildren(parsed.document, parsed, answer)
                 else Text(text)
             }
         }
@@ -225,15 +235,51 @@ internal fun prepareDocument(text: String): ParsedMarkdown {
  * 12dp between other blocks. Containers add no spacing of their own.
  */
 @Composable
-private fun MarkdownBlockChildren(parent: Node, parsed: ParsedMarkdown) {
+private fun MarkdownBlockChildren(parent: Node, parsed: ParsedMarkdown, answer: Boolean = false) {
     var previous: Node? = null
     var child = parent.firstChild
     while (child != null) {
         val gap = markdownBlockGap(child, previous)
-        if (gap > 0.dp) MarkdownBreak(gap)
-        MarkdownBlock(child, parsed)
+        if (gap > 0.dp) MarkdownBreak(if (answer) gap + 2.dp else gap)
+        val file = if (answer) standaloneFile(child) else null
+        if (file != null) AnswerFileCard(file) else MarkdownBlock(child, parsed)
         previous = child
         child = child.next
+    }
+}
+
+// Only a standalone, plain-text workspace link can become a card. Inline
+// citations, mixed formatting and external URLs retain their usual handlers.
+private data class AnswerFile(val label: String, val path: String)
+
+private fun standaloneFile(node: Node): AnswerFile? {
+    if (node !is Paragraph || node.firstChild !== node.lastChild) return null
+    val content = node.firstChild
+    val link = (if (content is StrongEmphasis) content.firstChild else content) as? Link ?: return null
+    if (link.next != null || link.firstChild !== link.lastChild) return null
+    val label = (link.firstChild as? MdText)?.literal?.takeIf { it.isNotBlank() } ?: return null
+    val path = MarkdownTransforms.rewriteExplicitLinkTarget(link.destination) ?: return null
+    return AnswerFile(label, path)
+}
+
+@Composable
+private fun AnswerFileCard(file: AnswerFile) {
+    val handler = LocalMarkdownLinkHandler.current
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = { handler.onFilePath(file.path, null) }, shape = RoundedCornerShape(16.dp),
+        color = colors.surfaceContainer, contentColor = colors.primary) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(painterResource(R.drawable.ic_file), null, Modifier.size(24.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(file.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val type = file.path.substringAfterLast('.', "").uppercase()
+                Text(listOf(type, stringResource(R.string.files_title)).filter { it.isNotEmpty() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+            }
+            Icon(painterResource(R.drawable.ic_sym_chevron_right), null, Modifier.size(20.dp))
+        }
     }
 }
 
