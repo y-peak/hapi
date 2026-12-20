@@ -4,14 +4,39 @@ import SwiftUI
     @StateObject private var desktop = Desktop()
     var body: some Scene {
         Window("Peak Remote · Mac 共享", id: "share") {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 13) {
                 Label("共享主屏幕", systemImage: "display").font(.title2.bold())
-                Text("开启后，用已配对的 Hub 主账号打开手机「远控」。画面经你的 Hub 转发，包含主屏幕上的窗口和通知。").foregroundStyle(.secondary)
+                Text("手机打开「远控」即可连接。主屏幕的窗口和通知会出现在手机上。").foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 Toggle("允许手机操作电脑", isOn: $desktop.control).disabled(desktop.active)
                 Toggle("尝试局域网直连（向手机提供本机局域网地址）", isOn: $desktop.lan).disabled(desktop.active)
-                if desktop.control {
-                    TextField("可选 · 本机 Ollama 视觉模型名称", text:$desktop.model).disabled(desktop.active)
-                    Text("留空使用本地文字识别。填写后「帮我找」可将当前画面交给本机模型提议按钮，点击前需要确认。").font(.caption)
+                if desktop.control && !desktop.active {
+                    DisclosureGroup("识别方式 · " + desktop.vision.mode.rawValue) {
+                        VStack(alignment:.leading,spacing:8) {
+                            Picker("选择方式",selection:$desktop.vision.mode) {
+                                ForEach(VisionService.Mode.allCases,id: \.self) { mode in Text(mode.rawValue).tag(mode) }
+                            }.onChange(of:desktop.vision.mode) {
+                                desktop.vision.consent = false
+                                desktop.vision.key = ""
+                            }
+                            if desktop.vision.mode == .off {
+                                Text("无需安装模型，可直接说「点击保存」或「帮我找设置」。").font(.caption)
+                            } else {
+                                if desktop.vision.usesEndpoint {
+                                    TextField("接口地址，例如 https://example.com/v1",text:$desktop.vision.address)
+                                        .onChange(of:desktop.vision.address) {
+                                            desktop.vision.key = ""
+                                            desktop.vision.consent = false
+                                        }
+                                    SecureField("接口密钥（仅本次共享）",text:$desktop.vision.key)
+                                }
+                                TextField("支持图片输入的模型 ID",text:$desktop.vision.model)
+                                    .onChange(of:desktop.vision.model) { desktop.vision.consent = false }
+                                Text("「帮我找」无法唯一匹配时，模型可建议一个按钮。仍需在手机确认点击。服务可能收费。")
+                                    .font(.caption).fixedSize(horizontal:false,vertical:true)
+                                Toggle("允许把画面、可见文字和指令发给所选服务",isOn:$desktop.vision.consent)
+                            }
+                        }.padding(.top,6)
+                    }
                 }
                 Toggle("允许文件收发（每个文件最多 12 MiB）", isOn: $desktop.files).disabled(desktop.active)
                 Toggle("允许传输电脑声音及无线麦", isOn: $desktop.sound).disabled(desktop.active)
@@ -35,13 +60,13 @@ import SwiftUI
                 }
                 HStack {
                     Circle().fill(desktop.active ? Color.green : .secondary).frame(width: 8, height: 8)
-                    Text(desktop.message).font(.callout)
+                    Text(desktop.message).font(.callout).fixedSize(horizontal:false,vertical:true)
                     Spacer()
                     Button(desktop.active ? "停止共享" : "开始共享") {
                         if desktop.active { desktop.stop() } else { desktop.start() }
                     }.buttonStyle(.borderedProminent).tint(desktop.active ? .red : .accentColor)
                 }
-            }.padding(26).frame(width: 430)
+            }.padding(24).frame(width: 480)
             .onDisappear { desktop.stop() }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in desktop.stop() }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in desktop.stop() }

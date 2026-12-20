@@ -95,6 +95,10 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
             message = "请允许辅助功能，或取消「允许操作」仅查看画面"
             return
         }
+        if control && vision.mode != .off && !vision.configured {
+            message = "请检查视觉设置，或选择仅本机文字识别"
+            return
+        }
         guard let gateway = try? Gateway() else { message = "请先完成 Peak Remote 的 Mac 配对"; return }
         self.gateway = gateway
         pin = String(Int.random(in: 10000000...99999999))
@@ -108,6 +112,8 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
     func stop() {
         guard active else { return }
         active = false
+        vision.consent = false
+        vision.key = ""
         endViewer()
         task?.cancel()
         task = nil
@@ -144,7 +150,7 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
     @Published var files = false
     @Published var sound = false
     @Published var lan = true
-    @Published var model = ""
+    @Published var vision = VisionService()
     @Published var incoming: Object?
     @Published var activity = ""
     @Published var watching = false
@@ -242,7 +248,7 @@ func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: S
                         if cmd["kind"] as? String == "suggest", window.isEmpty, allow,
                            let name = cmd["text"] as? String, let frameID = cmd["frame"] as? String,
                            let frame = frames.first(where: { $0.id == frameID }) {
-                            if let label = await DesktopLabel.suggest(name, in:frame, model:model) {
+                            if let label = await DesktopLabel.suggest(name, in:frame, service:vision) {
                                 reply = ["ack":request, "result":"done", "suggestion":label]
                             } else { reply = ["ack":request, "result":"missing"] }
                         } else {

@@ -29,6 +29,32 @@ import CoreGraphics
         let candidate = "a=candidate:1 1 udp 2122260223 name.local 5555 typ host\r\n"
         precondition(LocalRoute.withLAN(candidate, hosts:["192.168.1.2"]).contains("192.168.1.2 5555"))
         precondition(LocalRoute.withLAN(candidate, hosts:[]) == candidate)
-        print("Frame and shared window checks passed")
+        let sample = Data([255,216,255,217])
+        var config = VisionService()
+        precondition(config.request("intent", image:sample) == nil)
+        config.mode = .chat
+        config.model = "example"
+        config.address = "https://example.invalid/v1"
+        config.key = "fixture"
+        precondition(config.request("intent",image:sample) == nil)
+        config.consent = true
+        let chat = config.request("intent",image:sample)!
+        precondition(chat.url?.path == "/v1/chat/completions")
+        precondition(chat.value(forHTTPHeaderField:"Authorization") == "Bearer fixture")
+        precondition(config.label(["choices":[["message":["content":"Save"]]]]) == "Save")
+        config.mode = .responses
+        let responses = config.request("intent",image:sample)!
+        precondition(responses.url?.path == "/v1/responses")
+        precondition(config.label(["output":[["content":[["type":"output_text","text":"Save"]]]]]) == "Save")
+        precondition(config.label(["output":[["content":[["type":"refusal","text":"Save"]]]]]) == nil)
+        for address in ["http://example.invalid", "https://u:p@example.invalid", "https://example.invalid?q=1", ""] {
+            config.address = address
+            precondition(config.request("intent",image:sample) == nil)
+        }
+        config.address = "http://127.0.0.1:11434/v1/responses"
+        precondition(config.request("intent",image:sample)?.url?.path == "/v1/responses")
+        config.mode = .ollama
+        precondition(config.request("intent",image:sample)?.value(forHTTPHeaderField:"Authorization") == nil)
+        print("Frame, window and optional vision provider checks passed")
     }
 }
