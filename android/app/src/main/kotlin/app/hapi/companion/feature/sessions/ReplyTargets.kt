@@ -57,3 +57,8 @@ internal fun replyTargets(agent: AgentState?, confirmed: Set<String>): Set<Strin
         agent.completedRequests?.containsKey(id) != true && (!isAsyncQuestion(id) || id in confirmed)
     }
 }
+
+// The Hub caps pendingRequests, but reports kinds for the entire live set.
+internal val SessionSummary.needsApproval: Boolean
+    get() = active && (pendingRequests.any { it.kind == "permission" && !isAsyncQuestion(it.id) } ||
+        (pendingRequestsCount > pendingRequests.size && "permission" in pendingRequestKinds))

@@ -51,4 +51,15 @@ class TurnBadgeTest {
         assertEquals(TurnBadge.Stopped, badge(outcome = "interrupted"))
         assertEquals(TurnBadge.Failed, badge(outcome = "failed"))
     }
+
+    @Test fun approvalOverridesRunningUntilResolvedAndRespectsCappedSummaries() {
+        val running = base.copy(thinking = true)
+        val item = running.copy(pendingRequestsCount = 1,
+            pendingRequests = listOf(PendingRequest("a", "permission", "Bash", 11)))
+        assertEquals(TurnBadge.Approval, badge(item))
+        assertNull(badge(item.copy(active = false)))
+        assertEquals(TurnBadge.Approval, badge(running.copy(pendingRequestsCount = 1,
+            pendingRequestKinds = listOf("permission"))))
+        assertEquals(TurnBadge.Running, badge(running))
+    }
 }

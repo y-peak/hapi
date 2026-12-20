@@ -71,18 +71,19 @@ private data class TranscriptItem(val block: VisibleChatBlock) {
 // designate a reply row, even when an old snapshot still looks actionable.
 internal fun ChatUiState.replyRow(): Int? {
     if (!header.active || pendingReplyIds.isEmpty()) return null
-    var approval: Int? = null
+    var question: Int? = null
     for (i in blocks.indices.reversed()) {
         val tool = (blocks[i] as? ToolCallBlock)?.tool ?: continue
         val permission = tool.permission ?: continue
         if (permission.status != "pending" || permission.id !in pendingReplyIds ||
             permission.id in permissionOverrides) continue
-        if (header.thinking && !isAsyncQuestion(permission.id)) continue
-        // Index zero is the history header.
-        if (isAskUserQuestionToolName(tool.name) || isRequestUserInputToolName(tool.name)) return i + 1
-        if (approval == null) approval = i + 1
+        // A blocked command can still report thinking. Index zero is the history header.
+        val input = isAskUserQuestionToolName(tool.name) || isRequestUserInputToolName(tool.name) ||
+            tool.name in setOf("ExitPlanMode", "exit_plan_mode", "CursorCreatePlan", "cursor_create_plan")
+        if (!input) return i + 1
+        if (question == null && (!header.thinking || isAsyncQuestion(permission.id))) question = i + 1
     }
-    return approval
+    return question
 }
 
 /** Positive-order keys preserve the TOP reading anchor, including tall rows

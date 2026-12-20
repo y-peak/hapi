@@ -1,5 +1,8 @@
 package app.hapi.companion.fcm
 
+import app.hapi.data.push.PushPayload
+import app.hapi.protocol.wire.SessionSummary
+import app.hapi.protocol.wire.PendingRequest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
@@ -56,5 +59,40 @@ class TaskNotificationTest {
         assertTrue(shouldRouteLaunch(intent.flags, false))
         assertFalse(shouldRouteLaunch(intent.flags or Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY, false))
         assertFalse(shouldRouteLaunch(intent.flags, true))
+    }
+
+    @Test fun approvalOpensChatPrivatelyWithoutGrantingAndCanBeCleared() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        NotificationChannels.ensureCreated(app)
+        val manager = app.getSystemService(NotificationManager::class.java)!!
+        PushNotifications.approval(app, "private-session")
+        val n = manager.activeNotifications.single().notification
+        assertEquals(PushPayload.CHANNEL_PERMISSION_REQUESTS, n.channelId)
+        assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)
+        assertTrue(n.actions.isNullOrEmpty())
+        assertEquals("private-session", shadowOf(n.contentIntent).savedIntent.getStringExtra(PushNotifications.EXTRA_SESSION_ID))
+        PushNotifications.cancel(app, "approval-private-session")
+        assertTrue(manager.activeNotifications.isEmpty())
+    }
+
+    @Test fun backgroundAlertsOnlyOncePerLivePermission() {
+        val alerts = ApprovalAlerts()
+        val events = mutableListOf<String>()
+        fun sample(kind: String, id: String, foreground: Boolean = false) {
+            val row = SessionSummary(id = "chat", active = true, thinking = true,
+                pendingRequests = listOf(PendingRequest(id, kind, "tool", 1)))
+            alerts.update(listOf(row, row.copy(id = "unwatched")), setOf("chat"), foreground,
+                { events.add("show $it") }, { events.add("clear $it") })
+        }
+        sample("input", "q")
+        sample("permission", "a", true)
+        assertTrue(events.isEmpty())
+        sample("permission", "a")
+        sample("permission", "a")
+        sample("permission", "b")
+        sample("input", "q", true)
+        assertEquals(listOf("show chat", "show chat", "clear chat"), events)
+        assertTrue(alerts.empty)
     }
 }

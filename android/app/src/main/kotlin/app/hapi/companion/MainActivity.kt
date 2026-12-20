@@ -26,6 +26,7 @@ import app.hapi.companion.di.AppGraph
 import app.hapi.companion.di.LocalAppGraph
 import app.hapi.companion.fcm.PushNotifications
 import app.hapi.companion.fcm.TaskSyncService
+import app.hapi.companion.feature.sessions.needsApproval
 import app.hapi.companion.feature.settings.ThemeMode
 import app.hapi.companion.feature.settings.ThemeSettings
 import app.hapi.companion.feature.share.parseSharedIntent
@@ -152,7 +153,7 @@ class MainActivity : AppCompatActivity() {
                     hub ?: return@collectLatest
                     hub.sessionStore.hasLiveList.first { it }
                     hub.sessionStore.sessions.map { rows ->
-                        rows.filter { it.active && it.thinking }.map { it.id }.toSet()
+                        rows.filter { (it.active && it.thinking) || it.needsApproval }.map { it.id }.toSet()
                     }.distinctUntilChanged().collect { ids ->
                         if (ids.isNotEmpty()) TaskSyncService.watch(applicationContext, hub, ids)
                     }
@@ -164,7 +165,7 @@ class MainActivity : AppCompatActivity() {
     private fun startRunningTasks() {
         val hub = appGraph.activeHubGraph.value ?: return
         if (!hub.sessionStore.hasLiveList.value) return
-        val ids = hub.sessionStore.sessions.value.filter { it.active && it.thinking }.map { it.id }.toSet()
+        val ids = hub.sessionStore.sessions.value.filter { (it.active && it.thinking) || it.needsApproval }.map { it.id }.toSet()
         if (ids.isNotEmpty()) TaskSyncService.watch(applicationContext, hub, ids)
     }
 

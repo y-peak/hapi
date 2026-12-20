@@ -70,13 +70,15 @@ class TranscriptResumeTest {
         assertEquals(history, includeEarlierRequests(history, null, 2))
     }
 
-    @Test fun pendingQuestionWinsOverApprovalAndIgnoresStaleCards() {
+    @Test fun pendingApprovalWinsEvenWhileThinkingAndIgnoresStaleCards() {
         val state = initial(emptyList()).copy(
             header = ChatHeaderUi("chat", active = true, thinking = false, subtitle = null),
             blocks = listOf(request("q", "AskUserQuestion"), request("a", "Bash"), request("old", "AskUserQuestion")),
             pendingReplyIds = setOf("a", "q"),
         )
-        assertEquals(1, state.replyRow())
+        assertEquals(2, state.replyRow())
+        assertEquals(2, state.copy(header = state.header.copy(thinking = true)).replyRow())
+        assertEquals(1, state.copy(permissionOverrides = mapOf("a" to PermissionRowOverride.Resolving)).replyRow())
         assertEquals(2, state.copy(permissionOverrides = mapOf("q" to PermissionRowOverride.Resolving)).replyRow())
         assertEquals(null, state.copy(pendingReplyIds = emptySet()).replyRow())
     }
@@ -109,7 +111,7 @@ class TranscriptResumeTest {
         assertEquals(null, state.copy(pendingReplyIds = replyTargets(agent, emptySet())).replyRow())
     }
 
-    @Test fun lateReplyCardIsShownAboveLaterMessagesUntilAnswered() {
+    @Test fun lateApprovalIsShownWhileRunningUntilAnswered() {
         val blocks = messages(40)
         val cache = MarkdownRenderCache()
         cache.prepare(blocks.map { it.text }.toSet())
@@ -131,7 +133,7 @@ class TranscriptResumeTest {
         }
         compose.runOnIdle {
             // The pending card arrived while this session was still running.
-            assertFalse(list.canScrollForward)
+            assertEquals(11, list.firstVisibleItemIndex)
             state.value = state.value.copy(header = state.value.header.copy(thinking = false))
         }
         compose.runOnIdle {
@@ -139,7 +141,7 @@ class TranscriptResumeTest {
             state.value = state.value.copy(header = state.value.header.copy(thinking = true))
         }
         compose.runOnIdle {
-            assertFalse(list.canScrollForward)
+            assertEquals(11, list.firstVisibleItemIndex)
             state.value = state.value.copy(pendingReplyIds = emptySet())
         }
         compose.runOnIdle { assertFalse(list.canScrollForward) }

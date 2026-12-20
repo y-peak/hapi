@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import app.hapi.companion.HapiApp
+import app.hapi.data.push.PushPayload
+import kotlinx.coroutines.withTimeoutOrNull
 import app.hapi.companion.di.HubGraph
 import app.hapi.companion.push.PushBinding
 import kotlinx.coroutines.CancellationException
@@ -27,6 +29,7 @@ class TaskSyncService : Service() {
     private var polling: Job? = null
     private var owner: HubGraph? = null
     private var tasks = TaskTracker()
+    private val alerts = ApprovalAlerts()
     private val graph get() = (application as HapiApp).appGraph
     private fun now() = SystemClock.elapsedRealtime() / 1000
 
@@ -46,6 +49,7 @@ class TaskSyncService : Service() {
         }
         if (owner !== hub) {
             polling?.cancel()
+            clearAlerts()
             owner = hub
             tasks = TaskTracker()
         }
@@ -57,6 +61,7 @@ class TaskSyncService : Service() {
     private suspend fun monitor(hub: HubGraph) {
         var retry = 0
         while (graph.activeHubGraph.value === hub && enabled(this) && tasks.ids.isNotEmpty()) {
+            syncApprovals(hub)
             try {
                 for (ids in tasks.ids.chunked(16)) {
                     val response = JSONObject(hub.session.api.peakTasks(ids))
@@ -95,9 +100,31 @@ class TaskSyncService : Service() {
         stopSelf()
     }
 
+    private fun clearAlerts() {
+        alerts.update(emptyList(), emptySet(), true, {}, { PushNotifications.cancel(this, "approval-$it") })
+    }
+
+    // The native turn may still be running while a command awaits approval.
+    // Only the Hub knows the live permission IDs. Never infer them from thinking.
+    private suspend fun syncApprovals(hub: HubGraph) {
+        if (graph.foreground && alerts.empty) return
+        val rows = try {
+            withTimeoutOrNull(3000) { hub.session.api.getSessions().sessions } ?: return
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return // A failed summary fetch must not block completion tracking.
+        }
+        if (graph.activeHubGraph.value !== hub) return
+        alerts.update(rows, tasks.ids.toSet(), graph.foreground,
+            { PushNotifications.approval(this, it) },
+            { PushNotifications.cancel(this, "approval-$it") })
+    }
+
     override fun onTimeout(startId: Int, fgsType: Int) { stopSelf() }
     override fun onDestroy() {
         scope.cancel()
+        clearAlerts()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
@@ -106,7 +133,9 @@ class TaskSyncService : Service() {
         private fun enabled(context: Context): Boolean {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return false
             return manager.areNotificationsEnabled() &&
-                manager.getNotificationChannel(NotificationChannels.TASK_DONE)?.importance != NotificationManager.IMPORTANCE_NONE
+                listOf(NotificationChannels.TASK_DONE, PushPayload.CHANNEL_PERMISSION_REQUESTS).any {
+                    manager.getNotificationChannel(it)?.importance != NotificationManager.IMPORTANCE_NONE
+                }
         }
 
         fun watch(context: Context, hub: HubGraph, ids: Set<String>) {

@@ -2,6 +2,11 @@ package app.hapi.companion.feature.home
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
+import app.hapi.companion.R
+import app.hapi.companion.feature.sessions.needsApproval
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +30,7 @@ import kotlin.math.sin
 internal enum class TurnBadge(val label: String, val wash: Wash?) {
     Running("进行中", Wash.Sky),
     New("已完成", Wash.Mint),
+    Approval("待授权", Wash.Amber),
     Waiting("待回复", Wash.Iris),
     Failed("未完成", Wash.Rose),
     Stopped("已停止", null),
@@ -37,6 +43,7 @@ internal fun SessionRowUi.turnBadge(outcome: String? = null, confirmed: Set<Stri
     val error = summary.metadata?.lastModelError
     return when {
         !summary.active -> null
+        summary.needsApproval -> TurnBadge.Approval
         open.any { it.id in confirmed } -> TurnBadge.Waiting
         summary.thinking || runningJob != null -> TurnBadge.Running
         outcome == "interrupted" -> TurnBadge.Stopped
@@ -61,7 +68,13 @@ internal fun TurnLabel(badge: TurnBadge) {
     Row(Modifier.semantics(mergeDescendants = true) {}
         .background(fill, RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(14.dp)) {
+        if (badge == TurnBadge.Approval) {
+            val glow = rememberInfiniteTransition(label = "approval").animateFloat(
+                .68f, 1f, infiniteRepeatable(tween(1100), RepeatMode.Reverse), label = "shield",
+            )
+            Icon(painterResource(R.drawable.ic_peak_shield), null,
+                Modifier.size(16.dp).graphicsLayer { alpha = glow.value }, tint = ink)
+        } else Canvas(Modifier.size(14.dp)) {
             val u = size.width / 14f
             when (badge) {
                 TurnBadge.Running -> repeat(3) { i ->

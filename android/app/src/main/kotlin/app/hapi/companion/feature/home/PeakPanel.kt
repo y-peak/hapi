@@ -31,14 +31,17 @@ internal class HomeFeed(
     val card: @Composable (MacThread) -> Unit,
 ) {
     fun collapsedBadge(rows: List<MacThread>): TurnBadge? {
+        var waiting = false
         var running = false
         for (row in rows) {
             when (badge(row)) {
-                TurnBadge.Waiting -> return TurnBadge.Waiting
+                TurnBadge.Approval -> return TurnBadge.Approval
+                TurnBadge.Waiting -> waiting = true
                 TurnBadge.Running -> running = true
                 else -> Unit
             }
         }
+        if (waiting) return TurnBadge.Waiting
         return if (running) TurnBadge.Running else null
     }
 }

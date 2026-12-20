@@ -59,12 +59,27 @@ class PeakInteractionTest {
         assertTrue(first.intersect(second).size < first.size / 2)
     }
 
+    @Test fun approvalIsReadableInLightAndDarkThemes() {
+        compose.setContent {
+            Column {
+                HapiTheme(darkTheme = false) { TurnLabel(TurnBadge.Approval) }
+                HapiTheme(darkTheme = true) { TurnLabel(TurnBadge.Approval) }
+            }
+        }
+        val badges = compose.onAllNodesWithText("待授权")
+        badges.assertCountEquals(2)
+        badges[0].assertIsDisplayed()
+        badges[1].assertIsDisplayed()
+    }
+
     @Test fun foldedProjectsPrioritizePendingRepliesAndOmitReadStates() {
         val rows = TurnBadge.entries.map { MacThread(it.name, it.label, it.name, true) }
         val feed = HomeFeed(PeakFeed(rows, emptyList(), emptyMap(), rows.size, 0), FeedTab.All, "",
             {}, emptySet(), false, emptyList(), { TurnBadge.valueOf(it.id) }) {}
-        assertEquals(TurnBadge.Waiting, feed.collapsedBadge(rows))
-        assertEquals(TurnBadge.Running, feed.collapsedBadge(rows.filterNot { it.id == TurnBadge.Waiting.name }))
+        assertEquals(TurnBadge.Approval, feed.collapsedBadge(rows.reversed()))
+        val rest = rows.filterNot { it.id == TurnBadge.Approval.name }
+        assertEquals(TurnBadge.Waiting, feed.collapsedBadge(rest))
+        assertEquals(TurnBadge.Running, feed.collapsedBadge(rest.filterNot { it.id == TurnBadge.Waiting.name }))
         assertEquals(null, feed.collapsedBadge(rows.filter { it.id == TurnBadge.New.name }))
     }
 

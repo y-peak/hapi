@@ -2,4 +2,6 @@
     <string name="peak_task_done">任务已完成</string>
     <string name="peak_task_open">点按查看会话</string>
     <string name="peak_task_sync">正在同步任务状态</string>
+    <string name="peak_task_approval">待授权</string>
+    <string name="peak_task_review">点按查看请求并决定是否允许</string>
 </resources>

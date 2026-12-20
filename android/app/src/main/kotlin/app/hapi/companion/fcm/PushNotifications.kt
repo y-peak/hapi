@@ -128,6 +128,18 @@ object PushNotifications {
             .build()
     }
 
+    internal fun approval(context: Context, sessionId: String) {
+        val notification = baseBuilder(context, PushPayload.CHANNEL_PERMISSION_REQUESTS, sessionId)
+            .setContentTitle(context.getString(R.string.peak_task_approval))
+            .setContentText(context.getString(R.string.peak_task_review))
+            .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setTimeoutAfter(18_000_000L)
+            .build()
+        notify(context, "approval-$sessionId", notification)
+    }
+
     internal fun taskComplete(context: Context, sessionId: String) {
         val notification = baseBuilder(context, NotificationChannels.TASK_DONE, sessionId)
             .setContentTitle(context.getString(R.string.peak_task_done))

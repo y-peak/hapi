@@ -20,6 +20,7 @@ internal enum class Wash(val ink: Color, val mist: Color, val night: Color, val 
     Iris(Color(0xFF6742B6), Color(0xFFEDE7FF), Color(0xFF392E57), Color(0xFFD2BBFF)),
     Mint(Color(0xFF08715F), Color(0xFFD9F7EE), Color(0xFF153F40), Color(0xFF88E2CE)),
     Slate(Color(0xFF46587E), Color(0xFFE8ECF3), Color(0xFF303A50), Color(0xFFAEC3EB)),
+    Amber(Color(0xFF984600), Color(0xFFFFEBD2), Color(0xFF492C17), Color(0xFFFFC17D)),
     Rose(Color(0xFFA53967), Color(0xFFFFE5EF), Color(0xFF502A42), Color(0xFFFFB4D4)),
 }
 
