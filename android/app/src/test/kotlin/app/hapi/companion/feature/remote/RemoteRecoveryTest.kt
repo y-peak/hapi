@@ -9,7 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.data.api.HapiApi
 import okhttp3.*
-import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.buffer
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
@@ -32,6 +32,10 @@ class RemoteRecoveryTest {
     @Volatile private var expired = false
     @Volatile private var flags = 0
 
+    @Volatile private var offline = false
+    @Volatile private var mainThreadRead = false
+    @Volatile private var uiThread: Thread? = null
+
     private fun render() {
         val api = HapiApi("https://hub.invalid", OkHttpClient.Builder().addInterceptor {
             val req = it.request()
@@ -39,7 +43,7 @@ class RemoteRecoveryTest {
             req.body?.writeTo(buffer)
             val op = if (req.body != null) JSONObject(buffer.readUtf8()).getString("op") else ""
             val reply = when (op) {
-                "status" -> """{"ok":true,"online":true,"share":"$share"}"""
+                "status" -> """{"ok":true,"online":${!offline},"share":"$share"}"""
                 "join" -> { joins.incrementAndGet(); """{"ok":true}""" }
                 "read" -> {
                     reads.incrementAndGet()
@@ -53,12 +57,23 @@ class RemoteRecoveryTest {
                 else -> """{"online":true,"threads":[]}"""
             }
             Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("ok")
-                .body(reply.toResponseBody()).build()
+                .body(object : ResponseBody() {
+                    private val data = object : okio.ForwardingSource(okio.Buffer().writeUtf8(reply)) {
+                        override fun read(sink: okio.Buffer, byteCount: Long): Long {
+                            if (Thread.currentThread() === uiThread) mainThreadRead = true
+                            return super.read(sink, byteCount)
+                        }
+                    }.buffer()
+                    override fun source() = data
+                    override fun contentType() = null
+                    override fun contentLength() = -1L
+                }).build()
         }.build())
         val storage = RemoteDrafts()
         compose.setContent {
             HapiTheme(darkTheme = false) {
                 if (visible) {
+                    uiThread = Thread.currentThread()
                     RemotePage(api, storage)
                     val root = LocalView.current
                     SideEffect { flags = (root.rootView.layoutParams as? WindowManager.LayoutParams)?.flags ?: 0 }
@@ -67,6 +82,24 @@ class RemoteRecoveryTest {
         }
         compose.onNodeWithText("8 位连接码").assertDoesNotExist()
         compose.waitUntil(5000) { reads.get() >= 1 }
+    }
+
+    @Test fun largeResponsesNeverReadOnUiThread() {
+        render()
+        compose.waitUntil(3000) { reads.get() > 1 }
+        assertFalse(mainThreadRead)
+    }
+
+    @Test fun stoppedHostReturnsToConnectInsteadOfRetryingFor45Seconds() {
+        render()
+        offline = true
+        expired = true
+        compose.waitUntil(5000) {
+            compose.onAllNodesWithText("Mac 共享已停止，请重新开启").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("连接").assertExists()
+        assertEquals(1, joins.get())
+        assertEquals(0, calls.get())
     }
 
     @Test fun pageCanBeCaptured() {

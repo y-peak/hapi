@@ -73,7 +73,9 @@ internal class RemoteLink(
     private var retry: Triple<String, String, String>? = null
     // A default 30s HTTP timeout outlives the relay's 12s viewer lease.
     private suspend fun post(obj: JSONObject): JSONObject {
-        val body = withTimeoutOrNull(4500) { api.peakDesktop(obj.toString()) }
+        val body = withTimeoutOrNull(4500) {
+            withContext(Dispatchers.IO) { api.peakDesktop(obj.toString()) }
+        }
             ?: throw java.io.IOException("Desktop timeout")
         return withContext(Dispatchers.Default) { JSONObject(body) }
     }
@@ -83,7 +85,7 @@ internal class RemoteLink(
 
     suspend fun refreshTargets() {
         try {
-            targets = destinations(JSONObject(api.peakStatus()))
+            targets = withContext(Dispatchers.IO) { destinations(JSONObject(api.peakStatus())) }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { targets = emptyList() }
     }
@@ -151,6 +153,7 @@ internal class RemoteLink(
             var mustJoin = true
             var failureStart: Long? = null
             var lastFrame = 0L
+            var offlineSince: Long? = null
             try {
                 // Let an old leave finish before establishing a new viewer.
                 prior?.join()
@@ -159,10 +162,19 @@ internal class RemoteLink(
                         if (mustJoin) {
                             val host = post(JSONObject().put("op", "status"))
                             if (!host.optBoolean("online")) {
-                                if (expected != null) throw java.io.IOException("Mac temporarily offline")
-                                status = "请在 Mac 开启共享"
+                                // The relay has already missed 10 seconds of Mac heartbeats, or received stop.
+                                // Confirm once to tolerate a relay restart, without a full network retry cycle.
+                                val now = SystemClock.elapsedRealtime()
+                                if (expected != null && offlineSince == null) {
+                                    offlineSince = now
+                                    status = "正在确认 Mac 共享…"
+                                    delay(1500)
+                                    continue
+                                }
+                                status = if (expected == null) "请在 Mac 开启共享" else "Mac 共享已停止，请重新开启"
                                 break
                             }
+                            offlineSince = null
                             val current = host.getString("share")
                             if (current.isBlank() || (expected != null && expected != current)) {
                                 recent.forget()
@@ -195,6 +207,12 @@ internal class RemoteLink(
                         ensureActive()
                         if (!update.optBoolean("ok")) {
                             mustJoin = true
+                            invalidateFrame()
+                            status = "正在确认 Mac 共享…"
+                            if (failureStart == null) {
+                                failureStart = SystemClock.elapsedRealtime()
+                                continue
+                            }
                             throw java.io.IOException("Renew viewer")
                         }
                         if (update.has("image")) {
@@ -202,6 +220,10 @@ internal class RemoteLink(
                             lastFrame = SystemClock.elapsedRealtime()
                         }
                         val age = SystemClock.elapsedRealtime() - lastFrame
+                        if (age > 12000) {
+                            status = "Mac 未传回画面，请检查录屏权限"
+                            break
+                        }
                         if (age > 6000) invalidateFrame()
                         control = frame != null && update.optBoolean("control")
                         status = when {
@@ -226,11 +248,19 @@ internal class RemoteLink(
                         if (failureStart == null) failureStart = now
                         val seconds = (now - failureStart) / 1000
                         if (seconds >= if (expected != null) 45 else 15) {
-                            recent.forget()
-                            status = "Mac 或网络无响应，请检查共享后重连"
+                            status = when (e) {
+                                is ApiError -> "Hub 请求失败（${e.status}），请重连"
+                                is IllegalArgumentException -> "画面解码失败，请重连"
+                                is java.io.IOException -> "Hub 连接中断，请检查网络"
+                                else -> "画面读取失败，请重连"
+                            }
                             break
                         }
-                        status = "正在恢复画面 · ${seconds}秒"
+                        status = when (e.message) {
+                            "Previous viewer closing" -> "等待上一次连接释放…"
+                            "Desktop timeout" -> "请求超时，正在重连 · ${seconds}秒"
+                            else -> "正在恢复画面 · ${seconds}秒"
+                        }
                         delay(if (seconds < 4) 500 else 1500)
                     }
                 }

@@ -6,10 +6,10 @@ import SwiftUI
         Window("Peak Remote · Mac 共享", id: "share") {
             VStack(alignment: .leading, spacing: 18) {
                 Label("共享主屏幕", systemImage: "display").font(.title2.bold())
-                Text("开启后，在安卓端「远控」输入连接码。画面经你的 Hub 转发，包含主屏幕上的窗口和通知。").foregroundStyle(.secondary)
+                Text("开启后，用已配对的 Hub 主账号打开手机「远控」。画面经你的 Hub 转发，包含主屏幕上的窗口和通知。").foregroundStyle(.secondary)
                 Toggle("允许手机操作电脑", isOn: $desktop.control).disabled(desktop.active)
                 if desktop.active {
-                    Text(desktop.pin).font(.system(size: 32, weight: .medium, design: .monospaced)).textSelection(.enabled)
+                    Text("可最小化此窗口，手机无需再输入连接码。").font(.callout)
                     Text("最迟于 \(desktop.until.formatted(date: .omitted, time: .shortened)) 结束，锁屏或关闭此窗口会停止共享。").font(.callout)
                 }
                 HStack {

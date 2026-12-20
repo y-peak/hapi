@@ -62,6 +62,10 @@ struct Snapshot {
 
 func token() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() }
 
+func excludeWindow(_ window: CGWindowID, owner: pid_t?, selfPID: pid_t, panel: Set<CGWindowID>) -> Bool {
+    owner == selfPID || panel.contains(window)
+}
+
 @MainActor final class Desktop: ObservableObject {
     @Published var pin = ""
     @Published var message = "尚未共享"
@@ -175,13 +179,23 @@ func token() -> String { UUID().uuidString.replacingOccurrences(of: "-", with: "
     }
 
     private func capture() async throws -> (Snapshot, String) {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         let displayID = CGMainDisplayID()
         guard let screen = content.displays.first(where: { $0.displayID == displayID }),
               let front = NSWorkspace.shared.frontmostApplication else { throw URLError(.cannotDecodeContentData) }
-        let own = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
-        guard !own.isEmpty else { throw URLError(.noPermissionsToReadFile) }
-        let filter = SCContentFilter(display: screen, excludingApplications: own, exceptingWindows: [])
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let filter: SCContentFilter
+        if let own = content.applications.first(where: { $0.processID == pid }) {
+            filter = SCContentFilter(display: screen, excludingApplications: [own], exceptingWindows: [])
+        } else {
+            // ScreenCaptureKit can omit our process when its panel is hidden or on another Space.
+            // Still exclude any known panel windows, including ones without owner metadata.
+            let panel = Set(NSApp.windows.compactMap { CGWindowID(exactly: $0.windowNumber) })
+            let windows = content.windows.filter {
+                excludeWindow($0.windowID, owner: $0.owningApplication?.processID, selfPID: pid, panel: panel)
+            }
+            filter = SCContentFilter(display: screen, excludingWindows: windows)
+        }
         let config = SCStreamConfiguration()
         let scale = min(1.0, 1600.0 / Double(max(screen.width, screen.height)))
         config.width = Int(Double(screen.width) * scale)

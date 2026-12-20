@@ -155,8 +155,8 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                     FilterChip(controlMode, { controlMode = true; link.notice = "" }, { Text("控制 Mac") }, enabled = editable)
                 }
                 if (controlMode) {
-                    Text(if (link.control) "可说「切换到浏览器」「向下滚动」「输入…」「按回车」。输入文字不会自动回车。"
-                        else "需要连接 Mac，并在电脑上开启操作权限。", style = MaterialTheme.typography.bodySmall,
+                    Text(if (link.control) "直接操作当前桌面。可说「切换到浏览器」「向下滚动」「输入…」。输入后需单独按回车。"
+                        else "直接操作桌面。请先连接 Mac 并开启操作权限。", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Codex", "浏览器", "切换应用", "向上滚动", "向下滚动", "刷新", "保存", "按 Esc", "回车").forEach { label ->
@@ -165,6 +165,8 @@ internal fun RemotePage(api: HapiApi, storage: RemoteDrafts = remember(api) { Re
                         }
                     }
                 } else {
+                    Text("把需求发给所选会话，忙时排队。无需连接桌面。", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     var menu by remember { mutableStateOf(false) }
                     LaunchedEffect(menu) { if (menu) link.refreshTargets() }
                     Box {
