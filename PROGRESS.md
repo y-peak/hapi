@@ -194,3 +194,4 @@
 - [通知布局](android/app/src/main/kotlin/app/hapi/companion/fcm/TaskCards.kt) 以会话名为标题。仅进行中使用系统 ViewFlipper 六帧波形，禁用动画时显示静态图标。待授权、待回复、已完成和连接状态采用独立颜色和图标。沿用现有任务轮次判断及静默更新，无额外网络请求。锁屏公开版本隐藏标题。
 - 单任务展开有对应的查看入口。多任务按待授权、待回复、进行中排序，展开最多四行，超出显示剩余数量，各行独立跳转。查看全部任务可点通知主体回应用。
 - 104 项相关测试通过，含 Android 35 模拟系统通知加载、展开跳转与隐私。明暗渲染检查使用 300 dp 内容宽度，默认字号折叠高度在 48 dp 以内。预览由 [TaskCardRenderTest](android/app/src/test/kotlin/app/hapi/companion/fcm/TaskCardRenderTest.kt) 生成至 android/app/build/outputs/roborazzi/task-{light,dark}.png。小米真机未连接，系统实际波形播放、裁切和锁屏显示待验证。
+- 发布核验完成。功能提交 3ce0cca8 已推送至 master 和 peak-android，0.37.3-peak.52（2264）实际更新入口下载 HTTP 200，签名、包名、版本与本地包逐字节比对均通过。APK SHA-256 为 909f9529b38c857197de2dae2767d693a3d285b5a51c049e92a1f1b905ff924c。
