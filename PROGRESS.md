@@ -158,3 +158,7 @@
 
 - [聊天输入栏](android/app/src/main/kotlin/app/hapi/companion/feature/chat/PeakControls.kt) 在模型名称左侧显示与弹窗同色的闪电，跟随当前模型的快速模式状态。关闭或模型不支持时隐藏。点按仍打开模型与推理强度面板，权限入口和消息发送逻辑保持原样。
 - [界面回归测试](android/app/src/test/kotlin/app/hapi/companion/feature/chat/PeakComposerUiTest.kt) 先复现图标缺失，再验证 priority、fast、关闭及模型不支持时的显示。相关安卓测试 333 项通过。检查 378 dp 浅色与 360 dp 深色渲染，GPT-6.3-Astra 和「极高」均完整显示。未连接小米真机。
+
+### peak.49 发布核验
+
+- 功能提交 `5c9be7b4` 已推送到 origin/master 和 origin/peak-android。安卓 0.37.3-peak.49（2261）已发布。已通过 App 实际更新入口核对清单并下载 APK，HTTP 200，包名、版本号和签名符合预期，与本地签名包逐字节一致。SHA-256 为 `94291312249d679a5b16e3f85b804b6561b84b6d40e7a6d8eab4c3a7cc92ba2e`。本次只更换安卓安装包和更新清单，无需重启服务。
