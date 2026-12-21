@@ -8,14 +8,20 @@ import app.hapi.companion.feature.home.MacThread
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.feature.chat.attachments.AttachmentPickerSheet
 import app.hapi.companion.feature.chat.composer.ChatComposer
+import app.hapi.companion.feature.chat.composer.DictationState
+import com.github.takahirom.roborazzi.captureRoboImage
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.protocol.catalog.CatalogOption
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -102,6 +108,54 @@ class PeakComposerUiTest {
         compose.onNodeWithText("暂存模式").assertIsDisplayed()
         compose.onNodeWithText("Camera").assertIsDisplayed().performClick()
         assertEquals("camera", picked)
+    }
+
+    @Test fun fastIndicatorFollowsTierInLightTheme() = checkFastIndicator(false)
+
+    @Config(qualifiers = "zh-rCN-w360dp-h800dp-xhdpi")
+    @Test fun fastIndicatorFollowsTierOnNarrowDarkScreen() = checkFastIndicator(true)
+
+    private fun checkFastIndicator(dark: Boolean) {
+        val config = SessionConfigUi(flavor = "codex", active = true, controlledByUser = false,
+            permissionMode = "yolo", permissionModes = emptyList(), model = "one",
+            modelOptions = listOf(CatalogOption("one", "GPT-6.3-Astra")),
+            modelOptionsLoading = false, effort = "xhigh", fastModeAvailable = true,
+            effortOptions = listOf("low", "medium", "high", "xhigh").map { CatalogOption(it, it) })
+        val current = androidx.compose.runtime.mutableStateOf(config)
+        compose.setContent {
+            HapiTheme(darkTheme = dark, dynamicColor = false) {
+                Box(Modifier.fillMaxWidth().padding(16.dp)) {
+                    ChatComposer(state = ComposerUiState("", false, false), onTextChange = { _, _, _ -> },
+                        onSend = {}, onSendSteer = {}, onAbort = {}, onAddAttachment = {},
+                        dictation = DictationState.Idle,
+                        codexControls = { rect ->
+                            PeakControls(rect, current.value, {}, {}, {}, {}) {
+                                current.value = current.value.copy(serviceTier = it)
+                            }
+                        })
+                }
+            }
+        }
+        val bolt = compose.onNodeWithContentDescription("快速模式已开启", useUnmergedTree = true)
+        bolt.assertDoesNotExist()
+        compose.runOnIdle { current.value = config.copy(serviceTier = "priority") }
+        bolt.assertIsDisplayed()
+        val model = compose.onNodeWithText("GPT-6.3-Astra", useUnmergedTree = true)
+        assertTrue(bolt.getUnclippedBoundsInRoot().right <= model.getUnclippedBoundsInRoot().left)
+        val layout = mutableListOf<TextLayoutResult>()
+        model.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+        assertFalse(layout.single().isLineEllipsized(0))
+        compose.onNodeWithText("极高").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/fast-${if (dark) "dark" else "light"}.png")
+        compose.onNodeWithText("GPT-6.3-Astra").performClick()
+        compose.onNodeWithContentDescription("关闭快速模式").performClick()
+        assertEquals("standard", current.value.serviceTier)
+        bolt.assertDoesNotExist()
+        compose.onNodeWithContentDescription("开启快速模式").performClick()
+        assertEquals("fast", current.value.serviceTier)
+        bolt.assertIsDisplayed()
+        compose.runOnIdle { current.value = current.value.copy(fastModeAvailable = false) }
+        bolt.assertDoesNotExist()
     }
 
     @Test fun switchModelFromFloatingSlider() {

@@ -128,17 +128,23 @@ internal fun PeakControls(card: IntRect, config: SessionConfigUi, permissions: (
                 color = if (mode != "yolo") colors.onSurfaceVariant
                     else if (dark) Color(0xFFFF722E) else Color(0xFFB94109))
         }
-        Spacer(Modifier.width(6.dp))
         val modelName = models.find { it.value == current }?.label?.removeSuffix(" · default") ?: current ?: "默认模型"
+        val fast = config.fastModeAvailable && SessionConfigSections.isFastServiceTier(config.serviceTier)
+        val blue = if (dark) Color(0xFF90CBFF) else Color(0xFF0064C7)
+        // The bolt already has an inset. Keep the extra space for the model on narrow screens.
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            Row(Modifier.height(48.dp).clickable { load(); panel = "level" }.padding(horizontal = 4.dp),
+            Row(Modifier.height(48.dp).clickable { load(); panel = "level" }
+                .padding(start = if (fast) 0.dp else 10.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
+                if (fast) {
+                    Icon(painterResource(R.drawable.ic_sym_bolt), "快速模式已开启",
+                        modifier = Modifier.size(18.dp), tint = blue)
+                }
                 Text(modelName, Modifier.weight(1f, fill = false), maxLines = 1,
                     overflow = TextOverflow.Ellipsis, style = style, color = colors.onSurface)
-                Text(labels.getOrNull(selected) ?: "默认", Modifier.padding(start = 5.dp),
+                Text(labels.getOrNull(selected) ?: "默认", Modifier.padding(start = if (fast) 3.dp else 5.dp),
                     style = style, color = colors.onSurface.copy(alpha = .58f))
             }
-            val blue = if (dark) Color(0xFF90CBFF) else Color(0xFF0064C7)
             if (panel.isNotEmpty() && card != IntRect.Zero) {
                 ModelPopover(card, dark, panel, onDismiss = { panel = "" }) {
                     if (panel == "model") {
@@ -155,7 +161,6 @@ internal fun PeakControls(card: IntRect, config: SessionConfigUi, permissions: (
                     } else {
                         var pos by remember(current, selected, levels) { mutableFloatStateOf(selected.toFloat()) }
                         val level = labels.getOrNull(pos.roundToInt()) ?: "默认"
-                        val fast = SessionConfigSections.displayedServiceTier(config.serviceTier) == "fast"
                         Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                             if (config.fastModeAvailable) IconButton(
                                 onClick = { tier(if (fast) "standard" else "fast") }, modifier = Modifier.align(Alignment.TopStart)

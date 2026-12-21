@@ -153,3 +153,8 @@
 
 - 功能提交 `99a449c4` 已推送到 origin/master 和 origin/peak-android。安卓 0.37.3-peak.48（2260）已发布到已配对 Hub，已备份原更新清单。从手机使用的 `/api/peak/status` 核对清单，再经 `/api/peak/apk/2260` 下载得到 HTTP 200，安装包与本地签名包逐字节一致。APK SHA-256 为 `8d52785e330393d7a5bfac69838b838249ac78db09eeb67e835028c80a391891`。独立发布检查确认包名、签名、版本名、版本码和摘要全部匹配。已同步下载目录的 Peak-Remote-Guide.html。
 - Mac 已识别 BlackHole 2ch，会话服务在线。最后核对时，系统锁屏标记与 Hub 返回的 `locked` 一致，屏幕共享未开启。没有改动系统录屏许可，没有在真实手机安装或测试。下一步需解锁，按需补授当前应用录屏权限，再在 Peak Desktop 开始共享并在手机「远控」确认实际画面。
+
+## 2026-12-21 输入栏快速模式标识 · 安卓 peak.49（2261）
+
+- [聊天输入栏](android/app/src/main/kotlin/app/hapi/companion/feature/chat/PeakControls.kt) 在模型名称左侧显示与弹窗同色的闪电，跟随当前模型的快速模式状态。关闭或模型不支持时隐藏。点按仍打开模型与推理强度面板，权限入口和消息发送逻辑保持原样。
+- [界面回归测试](android/app/src/test/kotlin/app/hapi/companion/feature/chat/PeakComposerUiTest.kt) 先复现图标缺失，再验证 priority、fast、关闭及模型不支持时的显示。相关安卓测试 333 项通过。检查 378 dp 浅色与 360 dp 深色渲染，GPT-6.3-Astra 和「极高」均完整显示。未连接小米真机。
