@@ -7,6 +7,8 @@ import android.content.Intent
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import app.hapi.companion.HapiApp
+import app.hapi.companion.R
+import app.hapi.companion.feature.sessions.needsApproval
 import app.hapi.companion.feature.sessions.currentQuestions
 import app.hapi.protocol.wire.SessionSummary
 import app.hapi.data.push.PushPayload
@@ -25,6 +27,25 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
+internal enum class SyncStatus(val label: Int) {
+    Approval(R.string.peak_task_approval), Reply(R.string.peak_task_reply),
+    Running(R.string.peak_task_running), Checking(R.string.peak_task_checking),
+    Reconnecting(R.string.peak_task_reconnecting)
+}
+
+internal data class SyncLine(val id: String, val title: String, val status: SyncStatus)
+
+internal fun syncLine(id: String, row: SessionSummary?, confirmed: Set<String>, running: Boolean): SyncLine {
+    val status = when {
+        row?.needsApproval == true -> SyncStatus.Approval
+        row?.active == true && row.pendingRequests.any { it.id in confirmed } -> SyncStatus.Reply
+        running -> SyncStatus.Running
+        else -> SyncStatus.Checking
+    }
+    val title = row?.metadata?.name.orEmpty().lineSequence().first().trim().take(100)
+    return SyncLine(id, title, status)
+}
+
 /** Self-hosted builds without FCM. Only sync state for work seen while visible. */
 class TaskSyncService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -37,15 +58,26 @@ class TaskSyncService : Service() {
     private val graph get() = (application as HapiApp).appGraph
     private fun now() = SystemClock.elapsedRealtime() / 1000
 
+    private var shown = emptyList<SyncLine>()
+
+    private fun showTasks(hub: HubGraph, states: Map<String, SyncLine>, reconnecting: Boolean = false) {
+        val ids = tasks.ids
+        if (ids.isEmpty() || graph.activeHubGraph.value !== hub) return
+        val lines = ids.map { id ->
+            val line = states[id] ?: run {
+                val row = hub.sessionStore.sessions.value.firstOrNull { it.id == id }
+                syncLine(id, row, emptySet(), row?.thinking == true)
+            }
+            if (reconnecting) line.copy(status = SyncStatus.Reconnecting) else line
+        }
+        if (lines == shown) return
+        startForeground(719, PushNotifications.taskSync(this, lines))
+        shown = lines
+    }
+
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        try {
-            startForeground(719, PushNotifications.taskSync(this))
-        } catch (_: RuntimeException) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
         val hub = graph.activeHubGraph.value
         if (hub == null || intent == null || intent.getStringExtra("hub") != hub.hubUrl || !enabled(this)) {
             stopSelf()
@@ -56,8 +88,15 @@ class TaskSyncService : Service() {
             clearAlerts()
             owner = hub
             tasks = TaskTracker()
+            shown = emptyList()
         }
         tasks.watch(intent.getStringArrayExtra("ids").orEmpty().toList(), intent.getLongExtra("since", now()))
+        try {
+            showTasks(hub, shown.associateBy { it.id })
+        } catch (_: RuntimeException) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (polling?.isActive != true) polling = scope.launch { monitor(hub) }
         return START_NOT_STICKY
     }
@@ -65,7 +104,9 @@ class TaskSyncService : Service() {
     private suspend fun monitor(hub: HubGraph) {
         var retry = 0
         while (graph.activeHubGraph.value === hub && enabled(this) && tasks.ids.isNotEmpty()) {
-            val summaries = syncApprovals(hub)
+            val fresh = syncApprovals(hub)
+            val summaries = fresh ?: hub.sessionStore.sessions.value.associateBy { it.id }
+            val states = mutableMapOf<String, SyncLine>()
             try {
                 for (ids in tasks.ids.chunked(16)) {
                     val response = JSONObject(hub.session.api.peakTasks(ids))
@@ -77,8 +118,12 @@ class TaskSyncService : Service() {
                         val row = rows.optJSONObject(id)
                         // A failed fetch is unknown. A completed / missing turn is definitive.
                         val confirmed = currentQuestions(row)
-                        if (summaries != null || confirmed.isEmpty()) {
-                            questions.update(id, summaries?.get(id), confirmed, graph.foreground,
+                        val summary = summaries[id]
+                        val running = row?.optString("status") == "inProgress"
+                        val line = syncLine(id, summary, confirmed, running)
+                        states[id] = if (row == null) line.copy(status = SyncStatus.Checking) else line
+                        if (fresh != null || confirmed.isEmpty()) {
+                            questions.update(id, fresh?.get(id), confirmed, graph.foreground,
                                 { PushNotifications.question(this, it) }, ::cancelQuestion)
                         }
                         if (row == null) {
@@ -106,6 +151,11 @@ class TaskSyncService : Service() {
             }
             tasks.expire(now())
             questions.retain(tasks.ids.toSet(), ::cancelQuestion)
+            try {
+                showTasks(hub, states, reconnecting = retry != 0)
+            } catch (_: RuntimeException) {
+                break
+            }
             if (tasks.ids.isNotEmpty()) delay(if (retry == 0) 3500L else 10_000L)
         }
         stopSelf()

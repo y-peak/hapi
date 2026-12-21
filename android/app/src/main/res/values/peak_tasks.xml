@@ -5,4 +5,11 @@
     <string name="peak_task_approval">Approval required</string>
     <string name="peak_task_review">Tap to review the request</string>
     <string name="peak_task_question">Codex needs a reply</string>
+    <string name="peak_task_reply">Waiting for reply</string>
+    <string name="peak_task_running">In progress</string>
+    <string name="peak_task_checking">Checking status</string>
+    <string name="peak_task_reconnecting">Reconnecting…</string>
+    <string name="peak_task_untitled">Codex session</string>
+    <string name="peak_task_count">%1$d tasks</string>
+    <string name="peak_task_more">+%1$d more</string>
 </resources>

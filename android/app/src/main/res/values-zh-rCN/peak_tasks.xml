@@ -5,4 +5,11 @@
     <string name="peak_task_approval">待授权</string>
     <string name="peak_task_review">点按查看请求并决定是否允许</string>
     <string name="peak_task_question">Codex 等你回复</string>
+    <string name="peak_task_reply">待回复</string>
+    <string name="peak_task_running">进行中</string>
+    <string name="peak_task_checking">正在确认状态</string>
+    <string name="peak_task_reconnecting">正在重新连接…</string>
+    <string name="peak_task_untitled">Codex 会话</string>
+    <string name="peak_task_count">%1$d 个任务</string>
+    <string name="peak_task_more">另有 %1$d 个任务</string>
 </resources>

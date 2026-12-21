@@ -114,18 +114,32 @@ object PushNotifications {
         notify(context, tag, builder.build())
     }
 
-    internal fun taskSync(context: Context): Notification {
-        // The service may track multiple chats. Resume the existing singleTask
-        // activity like the launcher, without selecting a different session.
-        val launch = Intent.makeMainActivity(ComponentName(context, MainActivity::class.java))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val openApp = PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE)
-        return baseBuilder(context, NotificationChannels.TASK_SYNC, sessionId = null)
-            .setContentIntent(openApp)
-            .setContentTitle(context.getString(R.string.peak_task_sync))
-            .setOngoing(true)
-            .setSilent(true)
-            .build()
+    internal fun taskSync(context: Context, lines: List<SyncLine> = emptyList()): Notification {
+        val single = lines.singleOrNull()
+        val builder = baseBuilder(context, NotificationChannels.TASK_SYNC, single?.id)
+            .setOngoing(true).setSilent(true).setOnlyAlertOnce(true).setShowWhen(false)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        if (single == null) {
+            val launch = Intent.makeMainActivity(ComponentName(context, MainActivity::class.java))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            builder.setContentIntent(PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE))
+        }
+        if (lines.isEmpty()) return builder.setContentTitle(context.getString(R.string.peak_task_sync)).build()
+        builder.setPublicVersion(baseBuilder(context, NotificationChannels.TASK_SYNC, null)
+            .setContentTitle(context.getString(R.string.peak_task_sync)).setSilent(true).build())
+        fun title(line: SyncLine) = line.title.ifBlank { context.getString(R.string.peak_task_untitled) }
+        if (single != null) {
+            builder.setContentTitle(title(single)).setContentText(context.getString(single.status.label))
+        } else {
+            val sorted = lines.sortedBy { it.status.ordinal }
+            val style = NotificationCompat.InboxStyle()
+            fun detail(line: SyncLine) = "${context.getString(line.status.label)} · ${title(line)}"
+            sorted.take(6).forEach { style.addLine(detail(it)) }
+            if (lines.size > 6) style.setSummaryText(context.getString(R.string.peak_task_more, lines.size - 6))
+            builder.setContentTitle(context.getString(R.string.peak_task_count, lines.size))
+                .setContentText(detail(sorted.first())).setStyle(style)
+        }
+        return builder.build()
     }
 
     internal fun approval(context: Context, sessionId: String) =

@@ -19,6 +19,32 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class TaskNotificationTest {
+    @Test fun ongoingShowsOnlyTheSessionNameAndOpensTheRightConversation() {
+        val app = RuntimeEnvironment.getApplication()
+        NotificationChannels.ensureCreated(app)
+        val line = SyncLine("s", "小说策划与正文创作", SyncStatus.Running)
+        val n = PushNotifications.taskSync(app, listOf(line))
+        assertEquals(line.title, n.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(app.getString(SyncStatus.Running.label), n.extras.getString(Notification.EXTRA_TEXT))
+        assertEquals("s", shadowOf(n.contentIntent).savedIntent.getStringExtra(PushNotifications.EXTRA_SESSION_ID))
+        assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility)
+        assertFalse(n.publicVersion.extras.toString().contains(line.title))
+        val multi = PushNotifications.taskSync(app, listOf(line, SyncLine("b", "项目", SyncStatus.Approval)))
+        assertEquals(2, multi.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)!!.size)
+        assertFalse(shadowOf(multi.contentIntent).savedIntent.hasExtra(PushNotifications.EXTRA_SESSION_ID))
+    }
+
+    @Test fun onlyConfirmedQuestionsChangeTheOngoingLabel() {
+        val q = "codex-async-question:current"
+        val row = SessionSummary(id = "s", active = true, thinking = true,
+            pendingRequests = listOf(PendingRequest(q, "input", "tool", 1)))
+        assertEquals(SyncStatus.Running, syncLine("s", row, emptySet(), true).status)
+        assertEquals(SyncStatus.Reply, syncLine("s", row, setOf(q), true).status)
+        assertEquals(SyncStatus.Checking, syncLine("s", null, emptySet(), false).status)
+        assertEquals(SyncStatus.Approval, syncLine("s", row.copy(
+            pendingRequests = listOf(PendingRequest("a", "permission", "tool", 1))), emptySet(), true).status)
+    }
+
     @Test fun ongoingSyncTapOpensTheAppWithoutRoutingToASession() {
         val app = RuntimeEnvironment.getApplication()
         NotificationChannels.ensureCreated(app)
