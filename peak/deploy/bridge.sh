@@ -12,6 +12,7 @@ patch -s -d "$tmp" -p1 < peak/bridge-timeouts.patch
 git diff e5fd2042^ e5fd2042 -- cli/src/codex/shared | patch -s -d "$tmp" -p1
 # Include the private late-result guard with the pinned bridge sources.
 cp cli/src/codex/shared/attachedHistory.ts "$tmp/cli/src/codex/shared/attachedHistory.ts"
+patch -s -d "$tmp" -p1 < peak/bridge-current-turn.patch
 cd "$tmp"
 bun install --frozen-lockfile --ignore-scripts --filter ./cli
 cd cli

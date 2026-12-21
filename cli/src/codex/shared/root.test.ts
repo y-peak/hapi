@@ -1499,3 +1499,14 @@ it('splits queued user messages across a settings-changing slash command', async
     expect(texts[0]).toContain('hello');
     expect(texts[1]).toContain('done');
 });
+
+it('does not route attached input to a historical inProgress turn', async () => {
+    const f = await fixture({ attached: true });
+    f.native.thread.turns = [{ id: 'old', status: 'inProgress', items: [] },
+        { id: 'new', status: 'inProgress', items: [] }];
+    await f.root.refresh();
+    expect(f.root['currentTurn']).toBe('new');
+    f.native.thread.turns[1].status = 'completed';
+    await f.root.refresh();
+    expect(f.root['currentTurn']).toBeUndefined();
+});

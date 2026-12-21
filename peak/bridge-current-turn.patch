@@ -1,0 +1,12 @@
+diff --git a/cli/src/codex/shared/root.ts b/cli/src/codex/shared/root.ts
+index 0bf03f5e..6470798b 100644
+--- a/cli/src/codex/shared/root.ts
++++ b/cli/src/codex/shared/root.ts
+@@ -509,5 +509,6 @@ export class SharedCodexRoot {
+         const turns = Array.isArray(thread.turns) ? thread.turns.map(record) : [];
+         if (revision === this.turnRevision) {
+-            this.currentTurn = string(turns.find(turn => turn.status === 'inProgress')?.id);
++            const candidate = this.host.attached ? turns.at(-1) : turns.find(turn => turn.status === 'inProgress');
++            this.currentTurn = candidate?.status === 'inProgress' ? string(candidate.id) : undefined;
+             this.interrupted = turns.at(-1)?.status === 'interrupted';
+             const last = turns.at(-1);

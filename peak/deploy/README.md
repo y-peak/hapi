@@ -140,3 +140,7 @@ mkdir -p -m 700 "$HOME/Peak-Voice"
 5. 在已解锁且应用已退出时，也可本地执行 [share-view.sh](../desktop/share-view.sh)，例如 `bash peak/desktop/share-view.sh 120` 限时两小时。接受 1 至 720 分钟，默认 240 分钟。脚本不会中断已打开的应用，也不安装启动项。启动请求只在 90 秒内有效，截止时间从发出请求起算。若命令超时，以 Mac 共享面板及手机实测为准。
 6. 已配对的主账号打开「远控」。Mac 连接成功后显示预计结束时间，看到首帧再核对视频线路。权限不足、锁屏、休眠、到期、断开或失败时，手机显示上次报告的原因。状态只在服务器内存中保留，开始下一轮共享后清空，最长 12 小时。若心跳先中断，可能只能看到连接中断。验证断开后不可再下发操作。
 7. 自托管安卓无 FCM 时，允许通知后可接收已关注 Codex 会话的待授权、待回复和完成提醒。远控页成功发出任务也会启动已有的跟踪服务。待回复需要当前 Mac 轮次和 Hub 未完成请求同时匹配。提醒不包含正文，点按打开会话。测试使用 `:app:testDebugUnitTest --tests '*feature.remote.*' --tests '*fcm.*'`，用模拟会话验证历史问题不提醒、回复后撤销提醒。
+
+### Mac 会话历史校验
+
+构建脚本将 attachedHistory.ts 和 peak/bridge-current-turn.patch 一起应用到固定版本的桥接程序。用上述 bridge.sh 构建后检查产物的 --version 和 codesign -v。只更新桥接程序时，备份 ~/.hapi/peak/cli/bun-darwin-arm64/hapi 并在同目录原子替换。已有进程下次连接才加载新版。仅在会话空闲时重新连接原绑定，核对原同步 ID、待回复项及 active 和 frozen 状态。不要重发投递结果未知的消息。

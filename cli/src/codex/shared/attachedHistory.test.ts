@@ -81,3 +81,18 @@ describe('late unified exec results', () => {
             .rejects.toBeInstanceOf(AttachedHistoryChangedError);
     });
 });
+
+it('preserves a sealed prefix when an older turn temporarily reports inProgress', async () => {
+    const file = await checkpoint();
+    const sealed = [turn('old'), turn('recent')];
+    await validateAttachedHistory(file, { turns: sealed });
+    const active = turn('new', 'prompt', 'inProgress');
+    const transient = [turn('old', 'old', 'inProgress'), sealed[1], active];
+    await validateAttachedHistory(file, { turns: transient });
+    const snapshot = JSON.parse(await readFile(file, 'utf8'));
+    expect(snapshot[0].hash).toBeTruthy();
+    expect(snapshot[2].hash).toBeNull();
+    await expect(validateAttachedHistory(file, { turns: [turn('old', 'rewrite', 'inProgress'), sealed[1], active] }))
+        .rejects.toBeInstanceOf(AttachedHistoryChangedError);
+    await validateAttachedHistory(file, { turns: [...sealed, turn('new', 'prompt')] });
+});

@@ -43,7 +43,7 @@ function lateResults(turn: Record<string, unknown>, previous: { hash: string | n
 export async function validateAttachedHistory(file: string, thread: unknown): Promise<void> {
     const turns = record(thread).turns;
     if (!Array.isArray(turns)) throw new Error('Cannot verify attached native history');
-    const current = turns.map(record).map(turn => {
+    const current = turns.map(record).map((turn, index) => {
         const id = string(turn.id);
         if (!id || !Array.isArray(turn.items) || !['completed', 'interrupted', 'failed', 'inProgress'].includes(String(turn.status))) {
             throw new Error('Cannot verify native turn');
@@ -51,7 +51,10 @@ export async function validateAttachedHistory(file: string, thread: unknown): Pr
         // Active items may legitimately change. Fence their turn identity now,
         // and seal their content once terminal, rather than forgetting them
         // when the worker detaches midway through generation.
-        return turn.status === 'inProgress' ? { id, hash: null } : { id, hash: digest(turn.items), count: turn.items.length };
+        // Codex can transiently label an older, interrupted turn inProgress
+        // when a new turn starts. Only the tail can still grow. Keep checking
+        // the exact item digest for every superseded turn.
+        return index === turns.length - 1 && turn.status === 'inProgress' ? { id, hash: null } : { id, hash: digest(turn.items), count: turn.items.length };
     });
     if (new Set(current.map(turn => turn.id)).size !== current.length) throw new Error('Ambiguous native turn IDs');
     let previous: z.infer<typeof SnapshotSchema> = [];

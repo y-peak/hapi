@@ -508,7 +508,8 @@ export class SharedCodexRoot {
         const thread = await this.readThread();
         const turns = Array.isArray(thread.turns) ? thread.turns.map(record) : [];
         if (revision === this.turnRevision) {
-            this.currentTurn = string(turns.find(turn => turn.status === 'inProgress')?.id);
+            const candidate = this.host.attached ? turns.at(-1) : turns.find(turn => turn.status === 'inProgress');
+            this.currentTurn = candidate?.status === 'inProgress' ? string(candidate.id) : undefined;
             this.interrupted = turns.at(-1)?.status === 'interrupted';
             const last = turns.at(-1);
             const id = string(last?.id);
