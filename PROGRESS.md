@@ -201,3 +201,4 @@
 - [任务进度](android/app/src/main/kotlin/app/hapi/companion/fcm/TaskSyncService.kt) 使用普通重要性通道，默认无声无振动，保留旧通道已关闭等明确设置。去掉强制静默分组，首次进入前台后按原 ID 更新变化。
 - 完成通知按会话保留，可手动清除。[聊天页](android/app/src/main/kotlin/app/hapi/companion/feature/chat/ChatScreen.kt) 进入前台且加载成功后仅清除对应会话的完成通知。点击通知后跳转失败不会提前清除。
 - 107 项相关单测通过。小米设备未连接，HyperOS 对更多通知的动态折叠和清理行为待真机验证。
+- 发布核验完成。功能提交 0e596966 已推送至 master 和 peak-android，0.37.3-peak.53（2265）实际更新入口下载 HTTP 200，签名、包名、版本与本地包逐字节比对均通过。APK SHA-256 为 0718e74b16642a6841b8b4d6c13d732b1a2e163725eaec9eb0da0cab4a4ccb87。
