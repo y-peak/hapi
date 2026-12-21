@@ -76,14 +76,38 @@ class TaskNotificationTest {
         assertTrue(manager.activeNotifications.isEmpty())
     }
 
+    @Test fun oldQuestionsCannotStartSyncOnResume() = kotlinx.coroutines.runBlocking {
+        val q = "codex-async-question:pending"
+        fun row(id: String) = SessionSummary(id = id, active = true, thinking = false,
+            pendingRequests = listOf(PendingRequest(q, "input", "tool", 1)))
+        val plan = taskWatchPlan(listOf(row("done"), row("old"), row("live"), row("inactive").copy(active = false)))
+        assertTrue(plan.immediate.isEmpty())
+        val live = plan.confirmedQuestions { ids ->
+            assertEquals(setOf("done", "old", "live"), ids.toSet())
+            """{"ok":true,"states":{
+              "done":{"id":"1","status":"completed","questionIds":["$q"]},
+              "old":{"id":"2","status":"inProgress","questionIds":["codex-async-question:other"]},
+              "live":{"id":"3","status":"inProgress","questionIds":["$q"]}}}"""
+        }
+        assertEquals(setOf("live"), live)
+        assertTrue(plan.confirmedQuestions { """{"ok":true,"states":{}}""" }.isEmpty())
+    }
+
+    @Test fun workAndApprovalsDoNotWaitForQuestionLookup() = kotlinx.coroutines.runBlocking {
+        val busy = SessionSummary(id = "busy", active = true, thinking = true)
+        val approval = busy.copy(id = "approval", thinking = false,
+            pendingRequests = listOf(PendingRequest("allow", "permission", "tool", 1)))
+        val plan = taskWatchPlan(listOf(busy, approval, busy.copy(id = "idle", thinking = false)))
+        assertEquals(setOf("busy", "approval"), plan.immediate)
+        assertTrue(plan.confirmedQuestions { error("Unexpected lookup") }.isEmpty())
+    }
+
     @Test fun questionsNeedBothTheCurrentTurnAndAPendingHubRequest() {
         val alerts = QuestionAlerts()
         val events = mutableListOf<String>()
         val q = "codex-async-question:live"
         val row = SessionSummary(id = "chat", active = true,
             pendingRequests = listOf(PendingRequest(q, "input", "tool", 1)))
-        assertTrue(row.copy(thinking = false).needsTaskWatch)
-        assertFalse(row.copy(active = false).needsTaskWatch)
         fun sample(pending: SessionSummary?, confirmed: Set<String>, foreground: Boolean = false) {
             alerts.update("chat", pending, confirmed, foreground,
                 { events.add("show $it") }, { events.add("clear $it") })

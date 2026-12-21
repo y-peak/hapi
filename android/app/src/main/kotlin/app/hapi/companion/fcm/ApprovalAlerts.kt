@@ -1,12 +1,38 @@
 package app.hapi.companion.fcm
 
 import app.hapi.companion.feature.sessions.isAsyncQuestion
+import app.hapi.companion.feature.sessions.lookupQuestions
 import app.hapi.companion.feature.sessions.needsApproval
 import app.hapi.protocol.wire.SessionSummary
 
-// An input request can pause thinking. Only QuestionAlerts can confirm it is still live.
-internal val SessionSummary.needsTaskWatch: Boolean
-    get() = active && (thinking || needsApproval || pendingRequests.any { isAsyncQuestion(it.id) })
+// A pending question can outlive its turn. Confirm it before starting a foreground service.
+internal data class TaskWatchPlan(
+    val immediate: Set<String>,
+    private val questions: Map<String, Set<String>>,
+) {
+    suspend fun confirmedQuestions(fetch: suspend (Collection<String>) -> String): Set<String> = buildSet {
+        for (batch in questions.keys.chunked(16)) {
+            for ((id, live) in lookupQuestions(batch, fetch)) {
+                if (questions[id].orEmpty().any { it in live }) add(id)
+            }
+        }
+    }
+}
+
+internal fun taskWatchPlan(rows: List<SessionSummary>): TaskWatchPlan {
+    val immediate = mutableSetOf<String>()
+    val questions = mutableMapOf<String, Set<String>>()
+    for (row in rows) {
+        if (!row.active) continue
+        if (row.thinking || row.needsApproval) {
+            immediate.add(row.id)
+        } else if (row.pendingRequests.isNotEmpty()) {
+            val ids = row.pendingRequests.map { it.id }.filterTo(mutableSetOf(), ::isAsyncQuestion)
+            if (ids.isNotEmpty()) questions[row.id] = ids
+        }
+    }
+    return TaskWatchPlan(immediate, questions)
+}
 
 /** One notification per session. Re-alert only for newly pending permissions. */
 internal class ApprovalAlerts {

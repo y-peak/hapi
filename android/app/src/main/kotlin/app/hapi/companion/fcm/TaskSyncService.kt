@@ -143,7 +143,7 @@ class TaskSyncService : Service() {
     }
 
     companion object {
-        private fun enabled(context: Context): Boolean {
+        internal fun enabled(context: Context): Boolean {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return false
             return manager.areNotificationsEnabled() &&
                 listOf(NotificationChannels.TASK_DONE, PushPayload.CHANNEL_PERMISSION_REQUESTS).any {

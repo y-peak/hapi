@@ -26,7 +26,7 @@ import app.hapi.companion.di.AppGraph
 import app.hapi.companion.di.LocalAppGraph
 import app.hapi.companion.fcm.PushNotifications
 import app.hapi.companion.fcm.TaskSyncService
-import app.hapi.companion.fcm.needsTaskWatch
+import app.hapi.companion.fcm.taskWatchPlan
 import app.hapi.companion.feature.settings.ThemeMode
 import app.hapi.companion.feature.settings.ThemeSettings
 import app.hapi.companion.feature.share.parseSharedIntent
@@ -38,7 +38,9 @@ import app.hapi.companion.ui.theme.LocalDaylight
 import app.hapi.companion.ui.theme.isNight
 import app.hapi.companion.ui.theme.rememberDaylight
 import app.hapi.protocol.pairing.BindLink
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -63,9 +65,10 @@ class MainActivity : AppCompatActivity() {
 
     private val appGraph: AppGraph get() = (application as HapiApp).appGraph
 
+    private val notificationGranted = MutableStateFlow(false)
     private val notificationPermissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
-            if (it) startRunningTasks()
+            if (it) notificationGranted.value = true
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -152,21 +155,19 @@ class MainActivity : AppCompatActivity() {
                 appGraph.activeHubGraph.collectLatest { hub ->
                     hub ?: return@collectLatest
                     hub.sessionStore.hasLiveList.first { it }
-                    hub.sessionStore.sessions.map { rows ->
-                        rows.filter { it.needsTaskWatch }.map { it.id }.toSet()
-                    }.distinctUntilChanged().collect { ids ->
-                        if (ids.isNotEmpty()) TaskSyncService.watch(applicationContext, hub, ids)
-                    }
+                    hub.sessionStore.sessions.map(::taskWatchPlan).distinctUntilChanged()
+                        .combine(notificationGranted) { plan, _ -> plan }
+                        .collectLatest watch@{ plan ->
+                            if (!TaskSyncService.enabled(applicationContext)) return@watch
+                            if (plan.immediate.isNotEmpty()) {
+                                TaskSyncService.watch(applicationContext, hub, plan.immediate)
+                            }
+                            val confirmed = plan.confirmedQuestions(hub.session.api::peakQuestions)
+                            if (confirmed.isNotEmpty()) TaskSyncService.watch(applicationContext, hub, confirmed)
+                        }
                 }
             }
         }
-    }
-
-    private fun startRunningTasks() {
-        val hub = appGraph.activeHubGraph.value ?: return
-        if (!hub.sessionStore.hasLiveList.value) return
-        val ids = hub.sessionStore.sessions.value.filter { it.needsTaskWatch }.map { it.id }.toSet()
-        if (ids.isNotEmpty()) TaskSyncService.watch(applicationContext, hub, ids)
     }
 
     override fun onUserLeaveHint() {
