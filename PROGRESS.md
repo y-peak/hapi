@@ -178,3 +178,7 @@
 
 - [前台会话监听](android/app/src/main/kotlin/app/hapi/companion/MainActivity.kt) 和通知授权回调共用[任务筛选](android/app/src/main/kotlin/app/hapi/companion/fcm/ApprovalAlerts.kt)。运行中与待授权任务仍直接跟踪。只有旧问题的会话要先经 Mac 当前轮次确认，已结束、问题 ID 不匹配或未确认时不会单独拉起同步通知。候选变化取消过期查询。
 - 97 项相关安卓测试通过。只读核对实际任务接口，两个空闲会话的遗留问题均未匹配当前轮次。没有删除会话或请求。真实任务运行期间仍保留同步通知。小米真机未连接，待验证切回前台及全部任务结束后的通知表现。
+
+### peak.50 发布核验
+
+- 功能提交 `0f7f53ba` 已推送至 master 和 peak-android。安卓 0.37.3-peak.50（2262）已发布，实际更新入口下载 HTTP 200。签名、版本、包名与摘要均已核验，下载与本地包逐字节一致，SHA-256 为 `3c7e12eb7f58bf2625e1d3e817356ee468433d31455143de36af3d098ac2542d`。未更改 Mac 或 Hub 服务。
