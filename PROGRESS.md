@@ -195,3 +195,9 @@
 - 单任务展开有对应的查看入口。多任务按待授权、待回复、进行中排序，展开最多四行，超出显示剩余数量，各行独立跳转。查看全部任务可点通知主体回应用。
 - 104 项相关测试通过，含 Android 35 模拟系统通知加载、展开跳转与隐私。明暗渲染检查使用 300 dp 内容宽度，默认字号折叠高度在 48 dp 以内。预览由 [TaskCardRenderTest](android/app/src/test/kotlin/app/hapi/companion/fcm/TaskCardRenderTest.kt) 生成至 android/app/build/outputs/roborazzi/task-{light,dark}.png。小米真机未连接，系统实际波形播放、裁切和锁屏显示待验证。
 - 发布核验完成。功能提交 3ce0cca8 已推送至 master 和 peak-android，0.37.3-peak.52（2264）实际更新入口下载 HTTP 200，签名、包名、版本与本地包逐字节比对均通过。APK SHA-256 为 909f9529b38c857197de2dae2767d693a3d285b5a51c049e92a1f1b905ff924c。
+
+### Android 0.37.3-peak.53（2265）任务通知
+
+- [任务进度](android/app/src/main/kotlin/app/hapi/companion/fcm/TaskSyncService.kt) 使用普通重要性通道，默认无声无振动，保留旧通道已关闭等明确设置。去掉强制静默分组，首次进入前台后按原 ID 更新变化。
+- 完成通知按会话保留，可手动清除。[聊天页](android/app/src/main/kotlin/app/hapi/companion/feature/chat/ChatScreen.kt) 进入前台且加载成功后仅清除对应会话的完成通知。点击通知后跳转失败不会提前清除。
+- 107 项相关单测通过。小米设备未连接，HyperOS 对更多通知的动态折叠和清理行为待真机验证。

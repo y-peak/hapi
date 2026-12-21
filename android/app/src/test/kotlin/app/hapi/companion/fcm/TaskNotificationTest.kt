@@ -20,6 +20,48 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class TaskNotificationTest {
+    @Test fun progressIsNormalButQuietAndDoesNotForceSilentGrouping() {
+        val app = RuntimeEnvironment.getApplication()
+        NotificationChannels.ensureCreated(app)
+        val progress = PushNotifications.taskSync(app)
+        val channel = app.getSystemService(NotificationManager::class.java)!!.getNotificationChannel(progress.channelId)
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, channel.importance)
+        assertFalse(channel.shouldVibrate())
+        assertNull(channel.sound)
+        assertNull(progress.group)
+        assertTrue(progress.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+    }
+
+    @Test fun upgradeHonorsDisabledProgressChannel() {
+        val app = RuntimeEnvironment.getApplication()
+        val manager = app.getSystemService(NotificationManager::class.java)!!
+        val legacy = "peak_task_sync_v1"
+        manager.createNotificationChannel(android.app.NotificationChannel(legacy, "Old", NotificationManager.IMPORTANCE_NONE))
+        NotificationChannels.ensureCreated(app)
+        assertEquals(legacy, PushNotifications.taskSync(app).channelId)
+    }
+
+    @Test fun resultsSurviveProgressRemovalUntilTheirOwnChatOpens() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        NotificationChannels.ensureCreated(app)
+        val manager = app.getSystemService(NotificationManager::class.java)!!
+        manager.notify(719, PushNotifications.taskSync(app))
+        PushNotifications.taskComplete(app, "a")
+        PushNotifications.taskComplete(app, "b")
+        manager.cancel(719)
+        assertEquals(setOf("task-a", "task-b"), manager.activeNotifications.map { it.tag }.toSet())
+        manager.activeNotifications.forEach {
+            assertEquals(0L, it.notification.timeoutAfter)
+            assertTrue(it.isClearable)
+            assertEquals(0, it.notification.flags and Notification.FLAG_AUTO_CANCEL)
+        }
+        PushNotifications.taskOpened(app, "a")
+        assertEquals("task-b", manager.activeNotifications.single().tag)
+        manager.cancelAll()
+        assertTrue(manager.activeNotifications.isEmpty())
+    }
+
     @Test fun ongoingShowsOnlyTheSessionNameAndOpensTheRightConversation() {
         val app = RuntimeEnvironment.getApplication()
         NotificationChannels.ensureCreated(app)

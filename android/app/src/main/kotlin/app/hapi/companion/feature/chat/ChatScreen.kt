@@ -217,6 +217,11 @@ internal fun ChatScreen(
     }
 
     val context = LocalContext.current
+    val chatVisible = foreground && !showAgentTerminal && !state.isInitialLoading && !state.loadFailed
+    LaunchedEffect(viewModel.sessionId, chatVisible) {
+        if (chatVisible) app.hapi.companion.fcm.PushNotifications.taskOpened(context, viewModel.sessionId)
+    }
+
     // ------------------------------------------------------------ dictation --
     val questionVoice = remember(viewModel) { QuestionVoice() }
     var voiceTarget by rememberSaveable(viewModel.sessionId) { mutableStateOf<String?>(null) }

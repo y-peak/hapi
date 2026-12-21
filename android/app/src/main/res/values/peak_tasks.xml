@@ -1,6 +1,7 @@
 <resources>
     <string name="peak_task_done">Task completed</string>
     <string name="peak_task_open">Tap to view conversation</string>
+    <string name="peak_task_progress">Task progress</string>
     <string name="peak_task_sync">Syncing task status</string>
     <string name="peak_task_approval">Approval required</string>
     <string name="peak_task_review">Tap to review the request</string>

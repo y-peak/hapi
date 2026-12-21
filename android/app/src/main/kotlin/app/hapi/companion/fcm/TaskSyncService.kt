@@ -71,7 +71,9 @@ class TaskSyncService : Service() {
             if (reconnecting) line.copy(status = SyncStatus.Reconnecting) else line
         }
         if (lines == shown) return
-        startForeground(719, PushNotifications.taskSync(this, lines))
+        val notification = PushNotifications.taskSync(this, lines)
+        if (shown.isEmpty()) startForeground(PROGRESS_ID, notification)
+        else getSystemService(NotificationManager::class.java)?.notify(PROGRESS_ID, notification)
         shown = lines
     }
 
@@ -194,6 +196,8 @@ class TaskSyncService : Service() {
     }
 
     companion object {
+        private const val PROGRESS_ID = 719
+
         internal fun enabled(context: Context): Boolean {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return false
             return manager.areNotificationsEnabled() &&

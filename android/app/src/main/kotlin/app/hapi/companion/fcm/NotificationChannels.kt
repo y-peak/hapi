@@ -29,7 +29,16 @@ object NotificationChannels {
 
     const val TASK_DONE = "peak_task_done_v1"
     const val UPDATES = "peak_updates_v1"
-    const val TASK_SYNC = "peak_task_sync_v1"
+    private const val LEGACY_SYNC = "peak_task_sync_v1"
+    const val TASK_SYNC = "peak_task_sync_v2"
+
+    // Android keeps channel importance across upgrades. Respect explicit choices on v1.
+    fun progressChannel(manager: NotificationManager): String {
+        val old = manager.getNotificationChannel(LEGACY_SYNC) ?: return TASK_SYNC
+        return if (old.importance != NotificationManager.IMPORTANCE_LOW ||
+            (android.os.Build.VERSION.SDK_INT >= 29 && old.hasUserSetImportance())
+        ) LEGACY_SYNC else TASK_SYNC
+    }
 
     fun ensureCreated(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -39,8 +48,12 @@ object NotificationChannels {
                     .apply { setSound(null, null) },
                 NotificationChannel(TASK_DONE, context.getString(R.string.peak_task_done),
                     NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) },
-                NotificationChannel(TASK_SYNC, context.getString(R.string.peak_task_sync),
-                    NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) },
+                NotificationChannel(TASK_SYNC, context.getString(R.string.peak_task_progress),
+                    NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                    setShowBadge(false)
+                },
                 NotificationChannel(
                     PushPayload.CHANNEL_PERMISSION_REQUESTS,
                     context.getString(R.string.channel_permission_requests),

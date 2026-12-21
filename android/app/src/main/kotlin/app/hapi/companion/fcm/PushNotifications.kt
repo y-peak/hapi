@@ -116,8 +116,10 @@ object PushNotifications {
 
     internal fun taskSync(context: Context, lines: List<SyncLine> = emptyList()): Notification {
         val single = lines.singleOrNull()
-        val builder = baseBuilder(context, NotificationChannels.TASK_SYNC, single?.id)
-            .setOngoing(true).setSilent(true).setOnlyAlertOnce(true).setShowWhen(false)
+        val channel = NotificationChannels.progressChannel(context.getSystemService(android.app.NotificationManager::class.java)!!)
+        val builder = baseBuilder(context, channel, single?.id)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
         if (single == null) {
             val launch = Intent.makeMainActivity(ComponentName(context, MainActivity::class.java))
@@ -125,8 +127,8 @@ object PushNotifications {
             builder.setContentIntent(PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE))
         }
         if (lines.isEmpty()) return builder.setContentTitle(context.getString(R.string.peak_task_sync)).build()
-        builder.setPublicVersion(baseBuilder(context, NotificationChannels.TASK_SYNC, null)
-            .setContentTitle(context.getString(R.string.peak_task_sync)).setSilent(true).build())
+        builder.setPublicVersion(baseBuilder(context, channel, null)
+            .setContentTitle(context.getString(R.string.peak_task_sync)).build())
         if (single != null) {
             builder.setContentTitle(TaskCards.title(context, single)).setContentText(context.getString(single.status.label))
             decorate(context, builder, single)
@@ -165,6 +167,8 @@ object PushNotifications {
     internal fun question(context: Context, sessionId: String, title: String? = null) =
         request(context, sessionId, "question", title, SyncStatus.Reply)
 
+    internal fun taskOpened(context: Context, sessionId: String) = cancel(context, "task-$sessionId")
+
     internal fun taskComplete(context: Context, sessionId: String, title: String? = null) =
         request(context, sessionId, "task", title, SyncStatus.Done)
 
@@ -175,7 +179,7 @@ object PushNotifications {
         val builder = baseBuilder(context, channel, sessionId)
             .setContentTitle(TaskCards.title(context, line))
             .setContentText(context.getString(status.label))
-            .setAutoCancel(true)
+            .setAutoCancel(!done)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setPublicVersion(baseBuilder(context, channel, null)
