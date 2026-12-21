@@ -1510,3 +1510,20 @@ it('does not route attached input to a historical inProgress turn', async () => 
     await f.root.refresh();
     expect(f.root['currentTurn']).toBeUndefined();
 });
+
+it('confirms a native default tier and avoids duplicate writes without an event', async () => {
+    const f = await fixture({ attached: true });
+    const request = vi.spyOn(f.root.client, 'request');
+    await f.root.applySettings({ serviceTier: 'fast' });
+    request.mockImplementationOnce(async () => {
+        f.native.notify('thread/settings/updated', { threadId: 'thread',
+            threadSettings: { model: 'mock', serviceTier: 'default' } });
+        return {};
+    });
+    const result = await f.root.applySettings({ serviceTier: 'standard' });
+    expect(result.applied.serviceTier).toBe('standard');
+    const before = request.mock.calls.length;
+    await f.root.applySettings({ serviceTier: 'standard' });
+    expect(request.mock.calls.length).toBe(before);
+    expect((await f.root.applySettings({ serviceTier: 'fast' })).applied.serviceTier).toBe('fast');
+});

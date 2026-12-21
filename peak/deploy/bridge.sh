@@ -13,6 +13,8 @@ git diff e5fd2042^ e5fd2042 -- cli/src/codex/shared | patch -s -d "$tmp" -p1
 # Include the private late-result guard with the pinned bridge sources.
 cp cli/src/codex/shared/attachedHistory.ts "$tmp/cli/src/codex/shared/attachedHistory.ts"
 patch -s -d "$tmp" -p1 < peak/bridge-current-turn.patch
+cp cli/src/codex/shared/settings.ts "$tmp/cli/src/codex/shared/settings.ts"
+patch -s -d "$tmp" -p1 < peak/bridge-settings.patch
 cd "$tmp"
 bun install --frozen-lockfile --ignore-scripts --filter ./cli
 cd cli

@@ -22,3 +22,11 @@ describe('native shared settings', () => {
         expect(() => inheritedSandbox({ activePermissionProfile: { id: 'restricted' } })).toThrow('named permission profile');
     });
 });
+
+it('recognizes an explicit native default only when clearing the fast tier', () => {
+    expect(settingsMatch({ serviceTier: 'default' }, { serviceTier: null })).toBe(true);
+    expect(settingsMatch({ serviceTier: null }, { serviceTier: null })).toBe(true);
+    expect(settingsMatch({}, { serviceTier: null })).toBe(false);
+    expect(settingsMatch({ serviceTier: 'default' }, { serviceTier: 'priority' })).toBe(false);
+    expect(settingsMatch({ serviceTier: 'default', effort: 'high' }, { serviceTier: null, effort: 'medium' })).toBe(false);
+});

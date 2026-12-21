@@ -144,3 +144,7 @@ mkdir -p -m 700 "$HOME/Peak-Voice"
 ### Mac 会话历史校验
 
 构建脚本将 attachedHistory.ts 和 peak/bridge-current-turn.patch 一起应用到固定版本的桥接程序。用上述 bridge.sh 构建后检查产物的 --version 和 codesign -v。只更新桥接程序时，备份 ~/.hapi/peak/cli/bun-darwin-arm64/hapi 并在同目录原子替换。已有进程下次连接才加载新版。仅在会话空闲时重新连接原绑定，核对原同步 ID、待回复项及 active 和 frozen 状态。不要重发投递结果未知的消息。
+
+### 快速模式确认
+
+bridge.sh 同时复制 settings.ts 并应用 bridge-settings.patch。临时 CODEX_HOME 的独立 app-server 中创建 ephemeral 会话，交替写入 priority 与 null，核对 thread/settings/updated 分别返回 priority 与 default。重复选择相同档位可不产生事件。用 cli/src/codex/shared 下的 settings.test.ts 和 root.test.ts 验证匹配与重复选择。更新桥接程序后逐个重连，等旧进程释放锁再连接原绑定。

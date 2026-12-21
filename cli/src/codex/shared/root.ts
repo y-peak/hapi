@@ -637,6 +637,12 @@ export class SharedCodexRoot {
                 developer_instructions: null
             } } } : {})
         };
+        // Native Codex does not emit an update for a repeated tier selection.
+        // Never skip a reversal while another update is still in flight.
+        if (config.serviceTier !== undefined && Object.keys(config).length === 1
+            && !this.settingsListeners.size && settingsMatch(this.settingsNative, params)) {
+            return { applied: this.settings };
+        }
         let changed!: () => void;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const accepted = new Promise<void>((resolve, reject) => {
