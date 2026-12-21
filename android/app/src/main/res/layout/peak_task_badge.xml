@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/task_badge"
+    android:layout_width="wrap_content" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:paddingHorizontal="9dp" android:paddingVertical="2dp">
+    <FrameLayout android:id="@+id/task_icon"
+        android:layout_width="15dp" android:layout_height="15dp"
+        android:importantForAccessibility="noHideDescendants" />
+    <TextView android:id="@+id/task_state"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_marginStart="5dp" android:fontFamily="sans-serif-medium"
+        android:maxLines="1" android:includeFontPadding="false"
+        android:ellipsize="end" android:textSize="12sp" />
+</LinearLayout>

@@ -188,3 +188,9 @@
 - [三版交互稿](peak/design/notifications.html) 支持切换日夜、单任务、多任务、待回复、待授权、重连与锁屏示例。采用 A 会话优先。系统通知使用原生样式，点按单任务打开对应会话，多任务点按回应用，展开优先列出待授权和待回复，最多列六条。使用私密通知及不含标题的公开版本，锁屏显示取决于系统设置。
 - 状态变化才刷新，复用已有同步请求。99 项相关测试通过。实际索引中 8 个会话名均与 Hub 名称匹配。浏览器核对 360、410、1280 三种宽度和明暗切换。小米真机通知样式与跳转待验证。
 - 发布核验已完成。功能提交 dea59080 已推送至 master 和 peak-android，0.37.3-peak.51（2263）实际更新入口下载 HTTP 200，签名、包名、版本和本地包逐字节比对通过。APK SHA-256 为 cd58e9d038c837ecabd9f549e3c9adcf9fa65744d2e5545c616c34ee9ad2bdc9。
+
+## 2026-12-21 任务通知状态胶囊 · 安卓 peak.52（2264）
+
+- [通知布局](android/app/src/main/kotlin/app/hapi/companion/fcm/TaskCards.kt) 以会话名为标题。仅进行中使用系统 ViewFlipper 六帧波形，禁用动画时显示静态图标。待授权、待回复、已完成和连接状态采用独立颜色和图标。沿用现有任务轮次判断及静默更新，无额外网络请求。锁屏公开版本隐藏标题。
+- 单任务展开有对应的查看入口。多任务按待授权、待回复、进行中排序，展开最多四行，超出显示剩余数量，各行独立跳转。查看全部任务可点通知主体回应用。
+- 104 项相关测试通过，含 Android 35 模拟系统通知加载、展开跳转与隐私。明暗渲染检查使用 300 dp 内容宽度，默认字号折叠高度在 48 dp 以内。预览由 [TaskCardRenderTest](android/app/src/test/kotlin/app/hapi/companion/fcm/TaskCardRenderTest.kt) 生成至 android/app/build/outputs/roborazzi/task-{light,dark}.png。小米真机未连接，系统实际波形播放、裁切和锁屏显示待验证。

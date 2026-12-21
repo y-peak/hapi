@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="16dp" android:height="16dp"
+    android:viewportWidth="16" android:viewportHeight="16">
+    <path android:strokeWidth="2" android:strokeLineCap="round"
+        android:strokeColor="@color/task_sky" android:pathData="M2,2.0v12 M6,2.5v11 M10,5.5v5 M14,4.5v7" />
+</vector>

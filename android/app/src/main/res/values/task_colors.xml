@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="task_sky">#1B66BA</color>
+    <color name="task_sky_fill">#E2F0FF</color>
+    <color name="task_amber">#AD5507</color>
+    <color name="task_amber_fill">#FFF0D9</color>
+    <color name="task_iris">#7850BB</color>
+    <color name="task_iris_fill">#F1E9FF</color>
+    <color name="task_mint">#037963</color>
+    <color name="task_mint_fill">#DDF7EE</color>
+    <color name="task_gray">#52647D</color>
+    <color name="task_gray_fill">#EEF1F6</color>
+</resources>

@@ -8,6 +8,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import app.hapi.companion.MainActivity
+import app.hapi.companion.R
 import app.hapi.companion.shouldRouteLaunch
 import kotlin.test.*
 import org.junit.runner.RunWith
@@ -32,6 +33,49 @@ class TaskNotificationTest {
         val multi = PushNotifications.taskSync(app, listOf(line, SyncLine("b", "项目", SyncStatus.Approval)))
         assertEquals(2, multi.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)!!.size)
         assertFalse(shadowOf(multi.contentIntent).savedIntent.hasExtra(PushNotifications.EXTRA_SESSION_ID))
+    }
+
+    @Test fun compactCardUsesWavesOnlyForRunningTasks() {
+        val app = RuntimeEnvironment.getApplication()
+        for (state in SyncStatus.entries) {
+            val card = TaskCards.single(app, SyncLine("test", "小说策划与正文创作", state))
+                .apply(app, android.widget.FrameLayout(app))
+            assertEquals("小说策划与正文创作", card.findViewById<android.widget.TextView>(R.id.task_title).text.toString())
+            assertEquals(app.getString(state.label), card.findViewById<android.widget.TextView>(R.id.task_state).text.toString())
+            val wave = card.findViewById<android.widget.ViewFlipper>(R.id.task_wave)
+            if (state == SyncStatus.Running) assertTrue(assertNotNull(wave).childCount >= 4)
+            else assertNull(wave)
+        }
+    }
+
+    @Test fun expandedRowsOpenTheirOwnSessionAndPutRequestsFirst() {
+        val app = RuntimeEnvironment.getApplication()
+        val lines = listOf(SyncLine("a", "写作", SyncStatus.Running),
+            SyncLine("b", "产品", SyncStatus.Reply), SyncLine("c", "开发", SyncStatus.Approval))
+        val view = TaskCards.expanded(app, lines) { id ->
+            android.app.PendingIntent.getActivity(app, id.first().code, Intent(app, MainActivity::class.java)
+                .putExtra("test", id), android.app.PendingIntent.FLAG_IMMUTABLE)
+        }.apply(app, android.widget.FrameLayout(app))
+        val rows = view.findViewById<android.widget.LinearLayout>(R.id.task_rows)
+        assertEquals(3, rows.childCount)
+        assertEquals(listOf("开发", "产品", "写作"), (0..2).map {
+            val row = rows.getChildAt(it)
+            assertTrue(row.isClickable)
+            row.findViewById<android.widget.TextView>(R.id.task_title).text.toString()
+        })
+    }
+
+    @Test fun singleNotificationHasAnExpandedLinkAndNoTitleInPublicVersion() {
+        val app = RuntimeEnvironment.getApplication()
+        NotificationChannels.ensureCreated(app)
+        val line = SyncLine("sample", "仅在私密视图展示", SyncStatus.Reply)
+        val n = PushNotifications.taskSync(app, listOf(line))
+        val builder = Notification.Builder.recoverBuilder(app, n)
+        val content = builder.createBigContentView().apply(app, android.widget.FrameLayout(app))
+        val action = content.findViewById<android.widget.TextView>(R.id.task_action)
+        assertEquals(app.getString(R.string.peak_task_answer), action.text.toString())
+        assertTrue(action.isClickable)
+        assertFalse(n.publicVersion.extras.toString().contains(line.title))
     }
 
     @Test fun onlyConfirmedQuestionsChangeTheOngoingLabel() {

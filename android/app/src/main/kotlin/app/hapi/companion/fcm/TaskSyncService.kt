@@ -30,7 +30,7 @@ import org.json.JSONObject
 internal enum class SyncStatus(val label: Int) {
     Approval(R.string.peak_task_approval), Reply(R.string.peak_task_reply),
     Running(R.string.peak_task_running), Checking(R.string.peak_task_checking),
-    Reconnecting(R.string.peak_task_reconnecting)
+    Reconnecting(R.string.peak_task_reconnecting), Done(R.string.peak_task_completed_label)
 }
 
 internal data class SyncLine(val id: String, val title: String, val status: SyncStatus)
@@ -124,7 +124,7 @@ class TaskSyncService : Service() {
                         states[id] = if (row == null) line.copy(status = SyncStatus.Checking) else line
                         if (fresh != null || confirmed.isEmpty()) {
                             questions.update(id, fresh?.get(id), confirmed, graph.foreground,
-                                { PushNotifications.question(this, it) }, ::cancelQuestion)
+                                { PushNotifications.question(this, it, summary?.metadata?.name) }, ::cancelQuestion)
                         }
                         if (row == null) {
                             tasks.missing(id, now())
@@ -137,7 +137,7 @@ class TaskSyncService : Service() {
                         if (tasks.sample(id, turn, row.getString("status"), age, now())) {
                             val prefs = getSharedPreferences("peak-task-alerts", MODE_PRIVATE)
                             if (prefs.getString(id, null) != turn) {
-                                PushNotifications.taskComplete(this, id)
+                                PushNotifications.taskComplete(this, id, summary?.metadata?.name)
                                 prefs.edit().putString(id, turn).apply()
                             }
                         }
@@ -178,10 +178,11 @@ class TaskSyncService : Service() {
             return null // A failed summary fetch must not block completion tracking.
         }
         if (graph.activeHubGraph.value !== hub) return null
+        val byId = rows.associateBy { it.id }
         alerts.update(rows, tasks.ids.toSet(), graph.foreground,
-            { PushNotifications.approval(this, it) },
+            { PushNotifications.approval(this, it, byId[it]?.metadata?.name) },
             { PushNotifications.cancel(this, "approval-$it") })
-        return rows.associateBy { it.id }
+        return byId
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) { stopSelf() }

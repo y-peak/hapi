@@ -12,4 +12,9 @@
     <string name="peak_task_untitled">Codex 会话</string>
     <string name="peak_task_count">%1$d 个任务</string>
     <string name="peak_task_more">另有 %1$d 个任务</string>
+    <string name="peak_task_summary">%1$d 项待处理 · %2$d 项进行中</string>
+    <string name="peak_task_other">另有 %1$d 项同步中</string>
+    <string name="peak_task_answer">去回复</string>
+    <string name="peak_task_result">查看结果</string>
+    <string name="peak_task_completed_label">已完成</string>
 </resources>

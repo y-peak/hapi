@@ -127,48 +127,62 @@ object PushNotifications {
         if (lines.isEmpty()) return builder.setContentTitle(context.getString(R.string.peak_task_sync)).build()
         builder.setPublicVersion(baseBuilder(context, NotificationChannels.TASK_SYNC, null)
             .setContentTitle(context.getString(R.string.peak_task_sync)).setSilent(true).build())
-        fun title(line: SyncLine) = line.title.ifBlank { context.getString(R.string.peak_task_untitled) }
         if (single != null) {
-            builder.setContentTitle(title(single)).setContentText(context.getString(single.status.label))
+            builder.setContentTitle(TaskCards.title(context, single)).setContentText(context.getString(single.status.label))
+            decorate(context, builder, single)
         } else {
-            val sorted = lines.sortedBy { it.status.ordinal }
-            val style = NotificationCompat.InboxStyle()
-            fun detail(line: SyncLine) = "${context.getString(line.status.label)} · ${title(line)}"
-            sorted.take(6).forEach { style.addLine(detail(it)) }
-            if (lines.size > 6) style.setSummaryText(context.getString(R.string.peak_task_more, lines.size - 6))
+            val details = lines.sortedBy { it.status.ordinal }.take(6).map {
+                "${context.getString(it.status.label)} · ${TaskCards.title(context, it)}"
+            }
+            builder.extras.putCharSequenceArray(Notification.EXTRA_TEXT_LINES, details.toTypedArray())
             builder.setContentTitle(context.getString(R.string.peak_task_count, lines.size))
-                .setContentText(detail(sorted.first())).setStyle(style)
+                .setContentText(TaskCards.summary(context, lines))
+                .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+                .setCustomBigContentView(TaskCards.expanded(context, lines) { openSessionIntent(context, it) })
         }
         return builder.build()
     }
 
-    internal fun approval(context: Context, sessionId: String) =
-        request(context, sessionId, "approval", R.string.peak_task_approval, R.string.peak_task_review)
+    private fun decorate(context: Context, builder: NotificationCompat.Builder, line: SyncLine) {
+        val expanded = TaskCards.single(context, line)
+        expanded.setViewVisibility(R.id.task_action, android.view.View.VISIBLE)
+        val action = when (line.status) {
+            SyncStatus.Approval -> R.string.peak_task_review
+            SyncStatus.Reply -> R.string.peak_task_answer
+            SyncStatus.Done -> R.string.peak_task_result
+            else -> R.string.peak_task_open
+        }
+        expanded.setTextViewText(R.id.task_action, context.getString(action))
+        expanded.setOnClickPendingIntent(R.id.task_action, openSessionIntent(context, line.id))
+        builder.setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(TaskCards.single(context, line))
+            .setCustomBigContentView(expanded)
+    }
 
-    internal fun question(context: Context, sessionId: String) =
-        request(context, sessionId, "question", R.string.peak_task_question, R.string.peak_task_open)
+    internal fun approval(context: Context, sessionId: String, title: String? = null) =
+        request(context, sessionId, "approval", title, SyncStatus.Approval)
 
-    private fun request(context: Context, sessionId: String, tag: String, title: Int, text: Int) {
-        val notification = baseBuilder(context, PushPayload.CHANNEL_PERMISSION_REQUESTS, sessionId)
-            .setContentTitle(context.getString(title))
-            .setContentText(context.getString(text))
+    internal fun question(context: Context, sessionId: String, title: String? = null) =
+        request(context, sessionId, "question", title, SyncStatus.Reply)
+
+    internal fun taskComplete(context: Context, sessionId: String, title: String? = null) =
+        request(context, sessionId, "task", title, SyncStatus.Done)
+
+    private fun request(context: Context, sessionId: String, tag: String, title: String?, status: SyncStatus) {
+        val done = status == SyncStatus.Done
+        val channel = if (done) NotificationChannels.TASK_DONE else PushPayload.CHANNEL_PERMISSION_REQUESTS
+        val line = SyncLine(sessionId, title.orEmpty(), status)
+        val builder = baseBuilder(context, channel, sessionId)
+            .setContentTitle(TaskCards.title(context, line))
+            .setContentText(context.getString(status.label))
             .setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setTimeoutAfter(18_000_000L)
-            .build()
-        notify(context, "$tag-$sessionId", notification)
-    }
-
-    internal fun taskComplete(context: Context, sessionId: String) {
-        val notification = baseBuilder(context, NotificationChannels.TASK_DONE, sessionId)
-            .setContentTitle(context.getString(R.string.peak_task_done))
-            .setContentText(context.getString(R.string.peak_task_open))
-            .setAutoCancel(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .build()
-        notify(context, "task-$sessionId", notification)
+            .setPublicVersion(baseBuilder(context, channel, null)
+                .setContentTitle(context.getString(status.label)).build())
+        if (!done) builder.setTimeoutAfter(18_000_000L)
+        decorate(context, builder, line)
+        notify(context, "$tag-$sessionId", builder.build())
     }
 
     fun cancel(context: Context, tag: String) {
