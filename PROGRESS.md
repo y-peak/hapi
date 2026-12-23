@@ -221,3 +221,4 @@
 - 设置的长期记忆分组、聊天顶部账号额度面板共用 [余额组件](android/app/src/main/kotlin/app/hapi/companion/DeepSeekBalance.kt)。详情展示随昼夜变化的山景、充值余额、赠金、更新时间，低余额和不可用区分展示，失败不把缓存当作实时金额。
 - 服务器端 [balance.py](peak/balance.py) 通过本地套接字按需查询。Hub 主账号鉴权、缓存与回退见 [部署说明](peak/deploy/README.md)。本版不含项目成本统计。
 - Android 应用 445 项、数据层 53 项、服务端 70 项测试通过，包含明暗主题、刷新失败后恢复和主账号校验。服务器独立查询已验证，未连接小米真机。
+- 功能提交 fb8fa940 已推送 master 和 peak-android。线上未登录请求返回 401，主账号读取与刷新均返回人民币账户数据，时间戳验证通过。更新入口下载 HTTP 200，包名、版本、签名和逐字节比对通过，APK SHA-256 为 fd45f5ee21bddbde9299f7613caa8e300c511fbe9eaae94a64ac7950eabf00b9。
