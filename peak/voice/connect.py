@@ -9,7 +9,8 @@ import wave
 from pathlib import Path
 
 BASE = "http://127.0.0.1:18752/v1"
-MODEL = "sensevoice-small"
+SENSE = "sensevoice-small"
+QWEN = "qwen3-asr-1.7b"
 
 
 def request(port, path, token="", body=None, content_type="application/json", method=None):
@@ -35,10 +36,10 @@ def sample():
     return buf.getvalue()
 
 
-def transcribe(port, token, audio, kind):
+def transcribe(port, token, audio, kind, model=SENSE):
     boundary = secrets.token_hex(16)
     data = bytearray()
-    for key, value in dict(provider="openai-compatible", mode="standard", model=MODEL).items():
+    for key, value in dict(provider="openai-compatible", mode="standard", model=model).items():
         data.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode())
     data.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="test.{kind}"\r\n'.encode())
     data.extend(f'Content-Type: audio/{"mp4" if kind == "m4a" else "wav"}\r\n\r\n'.encode())
@@ -48,18 +49,21 @@ def transcribe(port, token, audio, kind):
     result = request(port, path, token, bytes(data), "multipart/form-data; boundary=" + boundary)
     if not isinstance(result.get("text"), str):
         raise ValueError("Missing transcript")
+    if port == 18752 and result.get("model", SENSE) != model:
+        raise ValueError("Unexpected local speech engine")
     return result["text"]
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=["bind", "check"])
+    parser.add_argument("--engine", choices=[SENSE, QWEN], default=SENSE)
     parser.add_argument("--sample", type=Path, help="Synthetic speech in M4A format")
     args = parser.parse_args()
     key = Path("/opt/peak-voice/token").read_text().strip()
     for attempt in range(30):
         try:
-            transcribe(18752, key, sample(), "wav")
+            transcribe(18752, key, sample(), "wav", args.engine)
             break
         except ConnectionRefusedError:
             if attempt == 29:
@@ -70,19 +74,21 @@ def main():
     bearer = request(3006, "/api/auth", body=auth)["token"]
     path = "/api/voice/transcription/credentials"
     current = request(3006, path, bearer)["openaiCompatible"]
-    if current.get("baseUrl") == BASE and current.get("model") == MODEL:
-        print("Local SenseVoice already selected")
-    elif args.action == "bind" and not (current["configured"] or current["apiKey"]["configured"]
-                                       or current.get("baseUrl") or current.get("model")):
-        payload = dict(openaiCompatible=dict(baseUrl=BASE, model=MODEL, apiKey=key))
+    if current.get("baseUrl") == BASE and current.get("model") == args.engine:
+        print(f"Local {args.engine} already selected")
+    elif args.action == "bind" and (
+            (current.get("baseUrl") == BASE and current.get("model") in (SENSE, QWEN))
+            or not (current["configured"] or current["apiKey"]["configured"]
+                    or current.get("baseUrl") or current.get("model"))):
+        payload = dict(openaiCompatible=dict(baseUrl=BASE, model=args.engine, apiKey=key))
         request(3006, path, bearer, json.dumps(payload).encode(), method="PUT")
     else:
         raise SystemExit("Hub binding absent or different. No provider has been overwritten.")
     audio = args.sample.read_bytes() if args.sample else sample()
-    text = transcribe(3006, bearer, audio, "m4a" if args.sample else "wav")
+    text = transcribe(3006, bearer, audio, "m4a" if args.sample else "wav", args.engine)
     if args.sample and not text.strip():
         raise SystemExit("Expected speech in sample")
-    print(f"Hub → SenseVoice OK ({len(text)} characters)")
+    print(f"Hub → {args.engine} OK ({len(text)} characters)")
 
 
 if __name__ == "__main__":

@@ -76,7 +76,7 @@ sudo python3 peak/voice/connect.py check --sample /path/to/synthetic.m4a
 
 ### 分段语音和反馈归档（peak.35 起）
 
-- peak.36 起普通聊天点对号只将最终转写填入可编辑草稿，再点箭头按原发送策略提交。录音时隐藏中间文字，问题卡片仅填入对应备注。小米输入法只提供文字。App 自带录音在 Peak 兼容服务下优先用 16 kHz 单声道 PCM，每约 2 秒向 /api/peak/voice 发送增量。服务器 voice_stream.py 对短暂停顿切段，累计稳定部分，滚动重识别尾段。最长 5 分钟。SenseVoice Small INT8 通过本机 Hub 在 CPU 上推理。录音期间持续处理，客户端只采用最后一次返回的完整文本。弱网时可能积压，分段失败回退为普通整段 WAV 上传，录音器不兼容时回退为 M4A。
+- peak.36 起普通聊天点对号只将最终转写填入可编辑草稿，再点箭头按原发送策略提交。录音时隐藏中间文字，问题卡片仅填入对应备注。小米输入法只提供文字。App 自带录音在 Peak 兼容服务下优先用 16 kHz 单声道 PCM，每约 2 秒向 /api/peak/voice 发送增量。服务器 voice_stream.py 对短暂停顿切段，累计稳定部分，滚动重识别尾段。最长 5 分钟。2026-12-23 起，线上由 Mac 的 Qwen3-ASR-1.7B 按常用词表识别。手机的整段重试仍由同一个模型处理。录音期间持续处理，客户端只采用最后一次返回的完整文本。弱网时可能积压，分段失败回退为普通整段 WAV 上传，录音器不兼容时回退为 M4A。
 - 旧服务器需将 server.py 与 voice_stream.py 同时放入 /opt/peak-hapi，维护窗口重启 peak-index。已有 /api/peak/ 反代无需改变。只对已配对默认命名空间开放，Mac 拉取和确认使用单独的 worker.key。生产检查仅使用合成录音。
 - 语音消息使用本次 App 进程内的消息 ID 和录音 ID 映射，约 30 分钟内评价。手机只在内存中暂存分段录音以便网络失败时整段重试。服务器 /var/lib/peak-index/voice 暂存原音、转写与分段位置。准确立即清理，未反馈约半小时清理。不准确会排队，Mac 离线时保留至确认。迁移备份要按私人录音的敏感程度保护该目录。系统听写、普通整段回退和没有关联消息的备注不会出现录音评价。
 - Mac 在配对后运行下列命令。登录后每 30 秒拉取，已写入的内容回读核对，确认后服务器删除。外接盘可能受 macOS 后台写入限制，默认使用用户目录。用 launchctl 查看 com.ypeak.peak-voice-archive，检查 ~/.hapi/peak/voice-archive.status 和实际文件。每条在日期与时间编号目录中保存 original.wav、transcript.txt、correction.txt。在最后一个文件中填写正确拼写，不改动原文，不自动训练模型。归档后可自行删除样本目录。
@@ -86,7 +86,16 @@ mkdir -p -m 700 "$HOME/Peak-Voice"
 /usr/bin/python3 peak/deploy/archive.py "$HOME/Peak-Voice"
 ```
 
-模型来源见 [固定版本](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) 和 [SenseVoice](https://github.com/QwenAudio/SenseVoice)。外部分发前核对模型许可。
+### Mac 千问听写
+
+共享语音入口继续校验原凭据。服务器解码到单声道 16 kHz PCM，通过仅限本机服务组的 Unix 套接字及 SSH 反向转发到 Mac 登录用户的私有套接字。两个 App 共享 18 个热词。Mac 不可达时返回 503，保留文字输入。无旧模型自动回退。分段缓存和明确反馈的归档规则不变。
+
+- 在外接盘 03-AI/Models/ASR/PeakVoice 建立 Python 3.12 的 env，使用 peak/voice/mac-asr.lock。放置 [固定权重](https://huggingface.co/mlx-community/Qwen3-ASR-1.7B-4bit/tree/78a389c776a5483b2d0d4ea5494e11012e0d6159) 到 Qwen3-ASR-1.7B-4bit，复制 mac_asr.py 与 hotwords.txt 到 PeakVoice。词表每行一项，改完重启 com.ypeak.qwen-asr 生效。
+- 复制 qwen_link.py 至登录用户的 ~/.hapi/peak，目录权限 700。用 setup_mac_asr.py 传入已有 SSH 目标和私钥路径，主机须已信任。当前转发要求目标可写 /run、切换套接字组为 peak-voice。使用 launchctl bootstrap 加载 com.ypeak.qwen-asr 和 com.ypeak.qwen-link 两个登录项。断线只回收已拒绝连接的旧套接字。不要把主机、密钥、生成的 plist 提交到仓库。
+- 基础安装脚本部署旧服务。迁移时同步 peak/server.py 并重启 peak-index。将 qwen_bridge.py 和 connect.py 放入 /opt/peak-voice，将 qwen.conf 放入 /etc/systemd/system/peak-voice.service.d/。先核对 Mac 转发和权限，执行 systemctl daemon-reload 和 systemctl restart peak-voice。用 python3 connect.py bind --engine qwen3-asr-1.7b 切换，再以 check 同参数验证。现网连接工具文件名为 connect_qwen.py。安装后勿重复运行基础安装脚本。
+- 离线测试在 peak/voice 下用已安装 av 和 numpy 的环境运行 python3 -B -m unittest test_qwen_bridge。线上只用合成 WAV 分段及 M4A 整段验证。紧急手动回滚需移走 qwen.conf、重载 systemd 并重启 peak-voice，再执行 python3 connect.py bind --engine sensevoice-small。
+
+旧版模型来源见 [固定版本](https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/tree/2365baeacb507f821a0c8120fcee3d484dba7a07) 和 [SenseVoice](https://github.com/QwenAudio/SenseVoice)。外部分发前核对模型许可。
 
 ### 单独检查 Nginx 模板
 

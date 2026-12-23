@@ -383,7 +383,7 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(n))
             if not mac and data.get("op") == "chunk":
                 config = json.loads(call(auth, "voice/transcription/credentials"))["openaiCompatible"]
-                if config.get("baseUrl") != "http://127.0.0.1:18752/v1" or config.get("model") != "sensevoice-small":
+                if config.get("baseUrl") != "http://127.0.0.1:18752/v1" or config.get("model") not in ("qwen3-asr-1.7b", "sensevoice-small"):
                     return self.send({}, 409)
             return self.send(stream.handle(data, auth, mac))
         except (ValueError, TypeError, KeyError):

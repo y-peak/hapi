@@ -202,3 +202,9 @@
 - 完成通知按会话保留，可手动清除。[聊天页](android/app/src/main/kotlin/app/hapi/companion/feature/chat/ChatScreen.kt) 进入前台且加载成功后仅清除对应会话的完成通知。点击通知后跳转失败不会提前清除。
 - 107 项相关单测通过。小米设备未连接，HyperOS 对更多通知的动态折叠和清理行为待真机验证。
 - 发布核验完成。功能提交 0e596966 已推送至 master 和 peak-android，0.37.3-peak.53（2265）实际更新入口下载 HTTP 200，签名、包名、版本与本地包逐字节比对均通过。APK SHA-256 为 0718e74b16642a6841b8b4d6c13d732b1a2e163725eaec9eb0da0cab4a4ccb87。
+
+### 2026-12-23　Mac 千问听写上线
+
+- Peak Remote 与峰境共享语音入口切到 Qwen3-ASR-1.7B，使用 18 项常用词。Mac 登录后常驻，离线手动输入。保留手机可编辑草稿和确认发送行为，未更改 APK。
+- 验证 Hub 绑定、Peak Remote 分段、峰境转写函数的 M4A 输入、断线清理和重连。合成录音中 GitHub、Codex、MCP、Obsidian、DeepSeek、Qwen 和 SQLite 正确，RAG 仍有误识为 Red 的情况。待真机验证个人口音。
+- 14 项索引和分段测试、3 项语音桥接测试通过。服务迁移及手动回滚见 peak/deploy/README.md。
