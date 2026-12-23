@@ -46,7 +46,11 @@ def display_path(path):
 
 
 def roots(call, disks, projects, desktop):
-    result = {"": (BASE, None, "Codex"), "home": (HOME, None, "个人文件夹")}
+    # Empty root is the initial catalog request. Opening Codex is explicit.
+    result = {}
+    if local(BASE, disks):
+        result["codex"] = (BASE, None, "Codex")
+    result["home"] = (HOME, None, "个人文件夹")
     for k, name in [("Documents", "文稿"), ("Desktop", "桌面"), ("Downloads", "下载")]:
         if local(HOME / k, disks):
             result[k] = (HOME / k, None, name)
@@ -119,6 +123,11 @@ def workspace(payload, call, attach):
     options = roots(call, disks, projects, desktop)
     root = payload.get("root", "")
     rel = payload.get("path", "")
+    catalog = op == "list" and not root and not rel
+    if not root:
+        # A catalog needs no listing permission on the default workspace.
+        # All explicit operations still require a validated workspace.
+        root = "home" if catalog else "codex"
     parts = rel.split("/") if rel else []
     if root not in options or not all(map(valid, parts)):
         return dict(ok=False, error="目录已变更，请刷新项目")
@@ -198,7 +207,7 @@ def workspace(payload, call, attach):
     elif op != "list":
         raise ValueError("operation")
     try:
-        names = children(path, disks) if op == "list" else []
+        names = children(path, disks) if op == "list" and not catalog else []
     except TimeoutError:
         return dict(ok=False, error="读取超时，请在 Mac 确认文件夹访问权限后重试")
     except PermissionError:

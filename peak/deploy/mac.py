@@ -21,6 +21,8 @@ def agent(name, args, **options):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("bridge", type=Path, help="bridge.sh output directory")
+    parser.add_argument("--source", type=Path, default=Path(sys.base_prefix),
+                        help="Relocatable CPython 3.12 prefix for the Mac index")
     parser.add_argument("--tunnel", help="optional SSH config alias for local web UI")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--activate", action="store_true")
@@ -51,6 +53,9 @@ def main():
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(args.bridge / binary, target.with_suffix(".new"))
     target.with_suffix(".new").replace(target)
+    # Validate the private interpreter before changing any launch agents.
+    command = [sys.executable, "-B", str(ROOT / "install_agent.py"), "--source", str(args.source)]
+    subprocess.run(command + ([] if args.activate else ["--stage", str(dest)]), check=True)
     agents = [agent("desktop", ["/bin/sh", str(dest / "start.sh")], RunAtLoad=True)]
     if args.tunnel:
         agents.append(agent("web", ["/usr/bin/ssh", "-NT", "-M", "-S", str(dest / "tunnel.sock"),
@@ -68,8 +73,6 @@ def main():
         if args.activate:
             subprocess.run(["launchctl", "bootout", service + "/" + spec["Label"]], check=False)
             subprocess.run(["launchctl", "bootstrap", service, str(path)], check=True)
-    if args.activate:
-        subprocess.run([sys.executable, str(ROOT / "install_agent.py")], check=True)
 
 
 if __name__ == "__main__":

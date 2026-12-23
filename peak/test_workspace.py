@@ -54,6 +54,28 @@ class WorkspaceTest(unittest.TestCase):
     def request(self, op, **kwargs):
         return mac.workspace(dict(op=op, key=str(uuid.uuid4()), **kwargs), self.call, lambda tid: dict(ok=True))
 
+    def test_initial_catalog_does_not_scan_protected_documents(self):
+        with patch.object(mac, "children", side_effect=PermissionError) as scan:
+            catalog = self.request("list")
+            self.assertTrue(catalog["ok"])
+            scan.assert_not_called()
+            key = next(row["id"] for row in catalog["locations"] if row["name"] == "Codex")
+            self.assertTrue(key)
+            self.assertFalse(self.request("list", root=key)["ok"])
+            scan.assert_called_once()
+        (self.base / "nested").mkdir()
+        self.assertEqual(self.request("list", root=key)["folders"], ["nested"])
+
+    def test_missing_default_cannot_block_catalog_or_bypass_validation(self):
+        self.base.rmdir()
+        catalog = self.request("list")
+        self.assertTrue(catalog["ok"])
+        self.assertNotIn("Codex", [row["name"] for row in catalog["locations"]])
+        self.assertFalse(catalog["selectable"])
+        self.assertFalse(self.request("start")["ok"])
+        self.assertFalse(self.request("list", path="test")["ok"])
+        self.assertFalse(self.request("list", root="codex")["ok"])
+
     def test_containment(self):
         (self.base / "link").symlink_to(mac.HOME)
         for path in ["..", "/tmp", "link", ".hidden", "child/../child"]:

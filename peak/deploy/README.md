@@ -51,18 +51,26 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ## Mac 部署
 
-Apple Silicon，安装 ChatGPT、Python 3.12 和 Bun 1.4.4。首次构建需要完整 Git 历史及依赖下载。Python 使用独立环境，避免依赖某个开发工具自带的解释器。
+Apple Silicon，安装 ChatGPT、Bun 1.4.4 和可迁移的独立 CPython 3.12（本机实测 3.12.16）。安装需要 Xcode 命令行工具、pip、完整 Git 历史和依赖下载。使用包含 bin/python3.12 和 lib/python3.12 的独立发行包，例如解包后的 python-build-standalone install_only。验证发行包的上游校验值。若安装命令使用其他 Python 3.12，可显式传 --source 指向独立发行包根目录。普通 venv 仍引用原解释器，不能代替独立运行目录。
 
 ```sh
-python3.12 -m venv "$HOME/.hapi/peak-runtime"
-source "$HOME/.hapi/peak-runtime/bin/activate"
 bash peak/deploy/bridge.sh "$HOME/.hapi/peak-build"
-python peak/deploy/mac.py "$HOME/.hapi/peak-build" --stage "$(mktemp -d)"
-# 已配对后，在维护窗口安装并重新加载用户启动项
-python peak/deploy/mac.py "$HOME/.hapi/peak-build" --activate
+stage=$(mktemp -d)
+python3.12 peak/deploy/mac.py "$HOME/.hapi/peak-build" --stage "$stage"
+# 在配对后和空闲时执行。先备份 ~/.hapi/peak 和用户索引启动项。
+python3.12 peak/deploy/mac.py "$HOME/.hapi/peak-build" --activate
+/usr/bin/python3 -B peak/install_agent.py --check
+launchctl print "gui/$(id -u)/com.ypeak.peak-index" | grep 'program ='
 ```
 
-可追加 --tunnel SSH别名，生成本机 43061 到远端回环 3006 的隧道，主机、用户和密钥由 ~/.ssh/config 指定。先确认别名可免交互连接且主机指纹已验证。未指定时不变更隧道。安装会更新桌面和索引启动项，不强停已有 Codex 会话。Mac 本地项目和原生会话仍位于 Mac。
+#### 仅迁移现有索引服务
+
+1. 保留已配对的 ~/.hapi/peak、原 com.ypeak.peak-index.plist 以及原 mac_workspace.py 的私有备份。确认没有正在进行的恢复或归档。同步本仓库的 mac_workspace.py 至 ~/.hapi/peak。已安装的 libs/websockets 需为 17.4。离线迁移可使用上面 stage 生成的 python-3.12 与 libs 目录。离线包须单独校验 SHA-256，不含任何配对文件。
+2. 用 `/usr/bin/python3 -B peak/install_agent.py --source "$stage/python-3.12"` 单独安装用户索引启动项。该脚本实际复制解释器、标准库和动态库，排除第三方 site-packages。用隔离模式检查导入和原生依赖，检查通过才切换。启动项固定使用 ~/.hapi/peak/python-3.12/bin/python3.12，禁用用户环境和 site 初始化。重跑会检查并复用，避免覆盖正在运行的程序。需要换 Python 时先停索引服务并移走旧 python-3.12 目录留作回退。
+3. 运行上述 --check 和 launchctl 进行检查。手机进入新建对话，选择项目，再分别点进 Codex 文件夹与外接盘。首次使用新路径时，macOS 可能分别询问对文稿和可移动宗卷的授权。只允许需要的目录。初次加载只返回项目和位置，显式点进文件夹才列目录。默认新对话的工作目录仍为 ~/Documents/Codex。
+4. 若 bootstrap 失败，脚本尝试恢复旧启动项。若启动后需人工回退，先用 launchctl bootout 卸载该索引任务，还原已备份的 plist 和 mac_workspace.py，核实原解释器仍有效，再用 launchctl bootstrap 加载。整个过程不停止 Codex 共享守护进程。运行 `cd peak && python3.12 -B -m unittest discover` 验证离线回归。
+
+完整部署时可在 mac.py 命令后追加 --tunnel SSH别名，生成本机 43061 到远端回环 3006 的隧道，主机、用户和密钥由 ~/.ssh/config 指定。先确认别名可免交互连接且主机指纹已验证。未指定时不变更隧道。安装会更新桌面和索引启动项，不强停已有 Codex 会话。Mac 本地项目和原生会话仍位于 Mac。
 
 ## 单独部署语音与自检
 
