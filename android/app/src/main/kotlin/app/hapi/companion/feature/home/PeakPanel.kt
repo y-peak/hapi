@@ -224,7 +224,7 @@ internal fun PeakPanel(
     }
     var managing by remember { mutableStateOf<MacThread?>(null) }
     managing?.let { row ->
-        ThreadMenu(row, sections, online && !busy,
+        ThreadMenu(row, sections, online && !busy, memoryRequest = api::peakMac,
             projectName = projects.firstOrNull { it.id == row.projectId }?.name,
             dismiss = { managing = null },
             remove = { managing = null; confirm = row },

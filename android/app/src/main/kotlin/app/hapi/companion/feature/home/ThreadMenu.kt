@@ -30,6 +30,7 @@ private enum class Pane { Actions, Name, Sections, NewSection, Fork }
 @Composable
 internal fun ThreadMenu(
     row: MacThread, sections: List<MacSection>, online: Boolean,
+    memoryRequest: app.hapi.companion.MemoryRequest,
     dismiss: () -> Unit, remove: () -> Unit, projectName: String? = null, submit: (String, String) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -84,6 +85,7 @@ internal fun ThreadMenu(
                                 submit("move", if (pinned) "" else pin.id)
                             }
                         }
+                        app.hapi.companion.MemoryEntry(memoryRequest, app.hapi.companion.MemoryTarget(tid = row.id), online)
                         ThreadOption(ActionGlyph.Sections, "移动到分区", online) { pane = Pane.Sections }
                         HorizontalDivider(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), color = colors.outlineVariant.copy(alpha = .5f))
                         val synced = row.sid.isNotBlank()
@@ -113,7 +115,7 @@ internal fun ThreadMenu(
                         val rename = pane == Pane.Name
                         val limit = if (rename) 80 else 40
                         if (fork) {
-                            Text("从当前对话创建独立分支，保留已有上下文。新分支将同步到手机，原会话保持不变。",
+                            Text("从当前对话创建独立分支，保留已有上下文。新分支继承当前记忆设置，之后可单独调整。原会话保持不变。",
                                 Modifier.padding(10.dp), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                         } else {
                             OutlinedTextField(name, { if (it.length <= limit) name = it },

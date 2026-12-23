@@ -39,6 +39,7 @@ internal enum class ActionGlyph(val path: String? = null) {
     Sections("M3 4H10V11H3ZM14 4H21V11H14ZM3 15H10V21H3ZM14 15H21V21H14Z"),
     Plus,
     Clock("M12 2.5A9.5 9.5 0 1 1 11.99 2.5ZM12 7V12L15.5 14"),
+    Memory("M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20M6 9L8 9.4M6 13L8 13.4M16 9.4L18 9"),
     Send,
 }
 

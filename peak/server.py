@@ -223,22 +223,52 @@ def tasks(auth, ids):
             commands.pop(op, None)
 
 
+MEMORY_MODES = ("all", "read", "write", "off", "default")
+
+
+def phone_mac(auth, claims, payload):
+    if not isinstance(payload, dict):
+        return dict(ok=False, error="无效请求")
+    if payload.get("op") in ("memory-get", "memory-set") or "memory" in payload:
+        if not desktop_owner(claims):
+            return dict(ok=False, error="请使用 Hub 主账号")
+        if "sid" in payload:
+            if "tid" in payload or not re.fullmatch("[0-9a-f-]{36}", str(payload["sid"])):
+                return dict(ok=False, error="无效会话")
+            sid = payload.pop("sid")
+            matches = [tid for tid, row in bindings(auth).items() if row["sid"] == sid]
+            if len(matches) != 1:
+                return dict(ok=False, error="未关联 Mac 原会话，请先恢复同步")
+            payload["tid"] = matches[0]
+    return mac(payload)
+
+
 def mac(payload):
     if (not isinstance(payload, dict) or not all(isinstance(v, str) for v in payload.values())
             or not re.fullmatch("[0-9a-f-]{36}", payload.get("key", ""))):
         return dict(ok=False, error="无效请求")
+    slot = "memory-read" if payload.get("op") == "memory-get" else "mac"
     with lock:
-        if payload.get("op") in ("rename", "move", "create-section", "fork"):
+        if payload.get("op") in ("memory-get", "memory-set"):
+            writing = payload["op"] == "memory-set"
+            fields = {"op", "key", "tid"} | ({"mode", "revision"} if writing else set())
+            if (set(payload) != fields or (payload["tid"] and payload["tid"] not in titles)
+                    or (writing and (payload["mode"] not in MEMORY_MODES
+                        or (not payload["tid"] and payload["mode"] == "default")
+                        or not re.fullmatch(r"[0-9]{1,18}-[0-9]{1,18}", payload["revision"])))):
+                return dict(ok=False, error="请刷新会话和记忆设置")
+        elif payload.get("op") in ("rename", "move", "create-section", "fork"):
             if (set(payload) != {"op", "key", "tid", "value", "from"}
                     or payload["tid"] not in titles or payload["tid"] in commands
                     or len(payload["value"]) > 80):
                 return dict(ok=False, error="会话已变更或请求无效")
-        elif (set(payload) != {"op", "root", "path", "name", "key"}
+        elif (set(payload) != ({"op", "root", "path", "name", "key"} |
+                ({"memory"} if payload.get("op") == "start" and payload.get("memory") in MEMORY_MODES else set()))
               or payload["op"] not in ("list", "folder", "project", "start")):
             return dict(ok=False, error="无效请求")
-        if not online() or "mac" in commands:
+        if not online() or slot in commands:
             return dict(ok=False, error="Mac 离线或正忙，请稍后重试")
-        if payload["op"] != "list":
+        if payload["op"] not in ("list", "memory-get"):
             now = time.monotonic()
             for key, at in list(recent_requests.items()):
                 if now - at > 300:
@@ -247,14 +277,14 @@ def mac(payload):
                 return dict(ok=False, error="请求已提交，请刷新列表")
             recent_requests[payload["key"]] = now
         cmd = dict(op="mac", key=uuid.uuid4().hex, event=threading.Event(), sent=False, payload=payload)
-        commands["mac"] = cmd
+        commands[slot] = cmd
     try:
         if cmd["event"].wait(48):
             return cmd["result"]
         return dict(ok=False, error="等待 Mac 超时，请先刷新确认结果")
     finally:
         with lock:
-            commands.pop("mac", None)
+            commands.pop(slot, None)
 
 
 def action(auth, op, tid, token=""):
@@ -448,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", 0))
             if not 0 < n <= 8192:
                 return self.send({}, 400)
-            return self.send(mac(json.loads(self.rfile.read(n))))
+            return self.send(phone_mac(auth, claims, json.loads(self.rfile.read(n))))
         match = re.fullmatch("/api/peak/(restore|repair|remove|release|erase-request|erase|archive-request|archive)/([a-f0-9-]{36})", path)
         if match and self.command == "POST":
             token = ""

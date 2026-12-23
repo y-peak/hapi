@@ -157,3 +157,10 @@ mkdir -p -m 700 "$HOME/Peak-Voice"
 ### 快速模式确认
 
 bridge.sh 同时复制 settings.ts 并应用 bridge-settings.patch。临时 CODEX_HOME 的独立 app-server 中创建 ephemeral 会话，交替写入 priority 与 null，核对 thread/settings/updated 分别返回 priority 与 default。重复选择相同档位可不产生事件。用 cli/src/codex/shared 下的 settings.test.ts 和 root.test.ts 验证匹配与重复选择。更新桥接程序后逐个重连，等旧进程释放锁再连接原绑定。
+
+### 会话记忆（安卓 peak.54 起）
+
+- 使用工作室 Peak Brain 工具仓库 1a8924d 或其后续版本、Skills 仓库 33514af 或后续版本。Mac 先部署工具与技能，合并工具仓库 codex-guidance.md 到用户 Codex 指引，保留其他条款。Mac 自带 Python 3 和 SQLite 即可执行策略工具。默认路径为 /Volumes/Mac数据盘/01-Workspace/MCP/peak-brain/session_policy.py，路径变更时通过 Mac worker 的 PEAK_MEMORY_POLICY 指定并同步调整技能和 Codex 指引。先用工具目录下的 /usr/bin/python3 -B session_policy.py current 验证。
+- 本机策略库位于工具目录下 .runtime/capture/memory.sqlite。与其他私人工作室状态一起离线备份，不能入 Git。迁移时先恢复策略再启用整理。共享 Basic Memory MCP 由技能按轮次核验策略，不能作为文件访问权限隔离。
+- Mac 部署 memory_policy.py、worker.py、mac_workspace.py、thread_actions.py 至 ~/.hapi/peak 并重启 com.ypeak.peak-index。Hub 仅更新 server.py 并重启 peak-index。沿用 /api/peak/mac 与原 worker 通道，仅主账号可配置记忆。先部署服务再发布 APK。回滚先保留策略库及采集过滤，旧 Hub 不支持带有 memory 的新建请求。
+- 在 peak 目录执行 python3 -B -m unittest test_workspace test_thread_actions test_index。用主账号读取 memory-get，tid 为空表示全局，实际会话使用 tid 或已绑定 sid。写入需要返回的 revision。用虚构会话测试首轮及分支，不能用真实会话试改。

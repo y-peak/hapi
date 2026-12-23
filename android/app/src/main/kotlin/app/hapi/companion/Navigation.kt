@@ -476,6 +476,7 @@ fun HapiNavigation() {
                 factory = viewModelFactory { SettingsViewModelHolder(graph, hubGraph, probeHealth = false) },
             )
             SettingsHubScreen(
+                memoryRequest = hubGraph.session.api::peakMac,
                 viewModel = holder.viewModel,
                 onOpenCategory = { route -> navController.navigate(route) },
                 onBack = { navController.popBackStack() },
@@ -633,6 +634,7 @@ fun HapiNavigation() {
                 onBack = closeChat,
             ) {
                 ChatHost(
+                    memoryRequest = hubGraph.session.api::peakMac,
                     viewModel = holder.viewModel,
                     media = remember(hubGraph, sessionId, appContext) {
                         ChatMedia(

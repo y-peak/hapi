@@ -31,6 +31,8 @@ internal fun SessionOverflowMenu(
     onReopen: () -> Unit,
     onDelete: () -> Unit,
     onOpenFiles: () -> Unit = {},
+    memoryRequest: app.hapi.companion.MemoryRequest? = null,
+    memorySession: String? = null,
     /** Entry-count suffix on the scratchlist row. */
     scratchlistCount: Int = 0,
     /** null ⇒ scratchlist row hidden (feature off / tests). */
@@ -80,6 +82,9 @@ internal fun SessionOverflowMenu(
                 }
             }
             MenuRule()
+            if (open && memoryRequest != null && !memorySession.isNullOrBlank()) {
+                app.hapi.companion.MemoryEntry(memoryRequest, app.hapi.companion.MemoryTarget(sid = memorySession))
+            }
             onOpenTerminal?.let {
                 MenuAction(ActionGlyph.Terminal, stringResource(R.string.chat_open_terminal), closeThen(it))
             }

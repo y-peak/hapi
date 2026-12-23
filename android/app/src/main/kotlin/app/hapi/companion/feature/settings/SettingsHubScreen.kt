@@ -42,12 +42,14 @@ import app.hapi.companion.R
  */
 @Composable
 fun SettingsHubScreen(
+    memoryRequest: app.hapi.companion.MemoryRequest? = null,
     viewModel: SettingsViewModel,
     onOpenCategory: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val isOwner by viewModel.isOwner.collectAsState()
     SettingsHubContent(
+        memoryRequest = if (isOwner) memoryRequest else null,
         entries = SettingsHubCatalog.visibleEntries(SettingsHubState(isOwner = isOwner)),
         onOpenCategory = onOpenCategory,
         onBack = onBack,
@@ -58,6 +60,7 @@ fun SettingsHubScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsHubContent(
+    memoryRequest: app.hapi.companion.MemoryRequest? = null,
     entries: List<SettingsHubEntry>,
     onOpenCategory: (String) -> Unit,
     onBack: () -> Unit,
@@ -84,6 +87,10 @@ internal fun SettingsHubContent(
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         ) {
+            if (memoryRequest != null) {
+                app.hapi.companion.MemoryEntry(memoryRequest, app.hapi.companion.MemoryTarget())
+                androidx.compose.foundation.layout.Spacer(Modifier.padding(5.dp))
+            }
             Surface(
                 shape = RoundedCornerShape(21.dp),
                 color = MaterialTheme.colorScheme.surface,

@@ -128,6 +128,7 @@ internal fun ChatScreen(
     dictation: DictationController? = null,
     /** Top-bar folder icon → session files browser (B-M4c). */
     onOpenFiles: () -> Unit = {},
+    memoryRequest: app.hapi.companion.MemoryRequest? = null,
     /** Markdown file citations → file viewer (full mode; optional line hint). */
     onOpenFile: (path: String, line: Int?) -> Unit = { _, _ -> },
     /** Markdown session citations → push that session's chat (web SessionPathAnchor parity). */
@@ -515,6 +516,7 @@ internal fun ChatScreen(
                     }
                     val inputTranslationAvailable by viewModel.inputTranslationAvailable.collectAsState()
                     SessionOverflowMenu(
+                        memoryRequest = memoryRequest, memorySession = viewModel.sessionId,
                         active = state.header.active,
                         onOpenFiles = onOpenFiles,
                         scratchlistCount = scratchlistCount,

@@ -52,6 +52,16 @@ class SidebarTest(unittest.TestCase):
         self.call.assert_called_once_with("thread/section/move", dict(threadId=self.tid, sectionId=PINNED))
         self.attach.assert_not_called()
 
+    def test_inheritance_failure_does_not_open_fork(self):
+        self.call.return_value = dict(thread=dict(id=self.child, forkedFromId=self.tid))
+        data = dict(op="fork", tid=self.tid, value="", revision="0-0")
+        data["from"] = ""
+        with patch("memory_policy.policy", return_value=dict(ok=False)) as persist:
+            self.assertFalse(organize(data, self.call, self.attach, None)["ok"])
+            payload = persist.call_args.args[0]
+            self.assertEqual((payload["op"], payload["source"], payload["tid"]), ("inherit",self.tid,self.child))
+        self.attach.assert_not_called()
+
     def test_fork_only_attaches_child(self):
         self.titles[self.child] = "Child"
         self.call.return_value = dict(thread=dict(id=self.child, forkedFromId=self.tid))

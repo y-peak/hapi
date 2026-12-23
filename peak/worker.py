@@ -2,6 +2,7 @@
 
 import json
 from mac_workspace import workspace
+from memory_policy import prepare
 from quota import read_quota
 from turn_questions import latest
 from thread_actions import OPERATIONS, organize, snapshot
@@ -275,8 +276,13 @@ def run():
                         result = read_quota(unix_connect, local.sock)
                     elif response["op"] == "mac":
                         rapid_until = time.monotonic() + 60
-                        result = restore(payload=response["payload"])
-                        previous = None
+                        prepared = prepare(response["payload"])
+                        if prepared is not None and "ok" in prepared:
+                            result = prepared
+                        else:
+                            result = restore(payload=prepared or response["payload"])
+                        if response["payload"]["op"] not in ("memory-get", "memory-set"):
+                            previous = None
                     elif response["op"] in ("erase", "archive"):
                         result = restore(tid=response["id"], removal=response["op"])
                     elif response["op"] == "release":

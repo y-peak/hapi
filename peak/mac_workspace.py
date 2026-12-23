@@ -175,6 +175,9 @@ def workspace(payload, call, attach):
         if thread.get("projectId") != project or Path(thread["cwd"]) != path:
             raise ValueError("workspace mismatch")
         tid = str(uuid.UUID(thread["id"]))
+        from memory_policy import initialize
+        if failure := initialize(payload, tid):
+            return failure
         # A fresh thread is readable while still lacking a resumable rollout.
         # Naming it persists the thread without a synthetic prompt or model call.
         label = (title if project else path.name)[:48]

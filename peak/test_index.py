@@ -34,6 +34,27 @@ class IndexTest(unittest.TestCase):
             owner.unlink()
             self.assertFalse(self.s.desktop_owner(dict(ns="default", uid=123)))
 
+    def test_memory_requires_owner_and_resolves_the_bound_thread(self):
+        s = self.s
+        request = dict(op="memory-get", sid=self.tid, key=self.tid)
+        self.assertFalse(s.phone_mac("", {}, request.copy())["ok"])
+        with patch.object(s, "desktop_owner", return_value=True), patch.object(
+            s, "bindings", return_value={self.tid: dict(sid=self.tid)}
+        ), patch.object(s, "mac", side_effect=lambda data: data):
+            result = s.phone_mac("", {}, request.copy())
+            self.assertEqual(result["tid"], self.tid)
+            self.assertNotIn("sid", result)
+            self.assertFalse(s.phone_mac("", {}, dict(request, tid=""))["ok"])
+            self.assertFalse(s.phone_mac("", {}, dict(request, sid=""))["ok"])
+
+    def test_reject_invalid_memory_without_dispatch(self):
+        for mode, tid, revision in [("default", "", "0-0"), ("unknown", self.tid, "0-0"),
+                                    ("off", "unknown", "0-0"), ("off", self.tid, "")]:
+            self.assertFalse(self.s.mac(dict(op="memory-set", key=self.tid, tid=tid,
+                                            mode=mode, revision=revision))["ok"])
+        self.assertFalse(self.s.mac(dict(op="start", key=self.tid, root="", path="", name="", memory="bad"))["ok"])
+        self.assertNotIn("mac", self.s.commands)
+
     def test_restore_only_selected_title(self):
         s = self.s
         self.assertFalse(s.action("fixture", "restore", "unknown")["ok"])

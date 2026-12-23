@@ -106,6 +106,9 @@ def organize(payload, call, attach, codex):
     cid = str(uuid.UUID(child["id"]))
     if cid == tid or child.get("forkedFromId") != tid:
         raise ValueError("fork identity")
+    from memory_policy import initialize
+    if failure := initialize(payload, cid):
+        return failure
     try:
         label = titles[tid][:64] + time.strftime(" · 分支 %H:%M:%S")
         call("thread/name/set", dict(threadId=cid, name=label))

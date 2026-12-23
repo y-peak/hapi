@@ -62,6 +62,20 @@ class WorkspaceTest(unittest.TestCase):
         self.assertFalse(self.request("start", root="stale")["ok"])
         self.assertEqual(self.request("list")["folders"], [])
 
+    def test_memory_is_confirmed_before_attach(self):
+        events = []
+        def persist(data):
+            events.append((data["op"], data["tid"], data["mode"]))
+            return dict(ok=True)
+        def attach(tid):
+            self.assertEqual(events, [("initialize", tid, "off")])
+            return dict(ok=True)
+        payload = dict(op="start", memory="off", revision="0-0")
+        with patch("memory_policy.policy", side_effect=persist):
+            self.assertTrue(mac.workspace(payload, self.call, attach)["ok"])
+        with patch("memory_policy.policy", return_value=dict(ok=False)):
+            self.assertFalse(mac.workspace(payload, self.call, lambda _: self.fail("attached"))["ok"])
+
     def test_create_and_start(self):
         self.assertTrue(self.request("folder", name="小说")["ok"])
         self.assertFalse(self.request("folder", name="小说")["ok"])

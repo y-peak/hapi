@@ -28,12 +28,26 @@ class ThreadMenuTest {
             HapiTheme {
                 var visible by remember { mutableStateOf(false) }
                 MacRow(item, online, false, false, { actions += "restore" }, {}, { actions += "open" }, { visible = true })
-                if (visible) ThreadMenu(item, listOf(pin, custom), online, { visible = false }, {}) { op, value ->
+                if (visible) ThreadMenu(item, listOf(pin, custom), online, { input ->
+                    val data = org.json.JSONObject(input)
+                    val mode = data.optString("mode", "default")
+                    if (data.getString("op") == "memory-set") actions += "memory:${data.getString("tid")}:$mode"
+                    """{"ok":true,"mode":"$mode","default":"all","revision":"0-1"}"""
+                }, { visible = false }, {}) { op, value ->
                     actions += "$op:$value"
                 }
             }
         }
         compose.onNodeWithText(item.title).performTouchInput { longClick() }
+    }
+
+    @Test fun changeMemoryWithoutRestoring() {
+        show(row)
+        compose.onNodeWithText("会话记忆").performClick()
+        compose.onNodeWithText("仅检索").performClick()
+        compose.onNodeWithText("保存到此会话").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("memory:a:read"), actions)
     }
 
     @Test fun localForkRequiresExplicitConfirmation() {

@@ -58,6 +58,7 @@ internal fun PeakWorkspace(
     var query by remember(picker) { mutableStateOf("") }
     var folder by remember { mutableStateOf<String?>(null) }
     var projectName by remember { mutableStateOf("") }
+    var memory by rememberSaveable { mutableStateOf(MemoryMode.Follow) }
     var message by rememberSaveable { mutableStateOf("") }
     var atRoots by remember { mutableStateOf(true) }
     val projects = remember(page) { page.rows("projects") }
@@ -72,6 +73,7 @@ internal fun PeakWorkspace(
         busy = true
         error = ""
         val input = JSONObject().put("op", op).put("root", place.root).put("path", place.path)
+            .apply { if (op == "start") put("memory", memory.wire) }
             .put("name", name.trim()).put("key", java.util.UUID.randomUUID().toString()).toString()
         scope.launch {
             try {
@@ -151,6 +153,10 @@ internal fun PeakWorkspace(
                         overflow = TextOverflow.Ellipsis, color = colors.onSurfaceVariant)
                 }
             }
+        }
+        if (ready) {
+            MemoryEntry(request, MemoryTarget(), newMode = memory, onChoose = { if (!busy) memory = it })
+            Spacer(Modifier.height(6.dp))
         }
         Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), color = colors.surface, shadowElevation = 2.dp,
             border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant), shape = RoundedCornerShape(24.dp)) {
