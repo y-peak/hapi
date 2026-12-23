@@ -5,7 +5,6 @@ import app.hapi.companion.ui.theme.Wash
 import androidx.activity.compose.BackHandler
 import app.hapi.companion.ui.components.ActionGlyph
 import app.hapi.companion.ui.components.ActionIcon
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,9 +42,19 @@ private fun JSONObject.rows(key: String): List<JSONObject> {
     return List(array.length()) { array.getJSONObject(it) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PeakWorkspace(
+    request: suspend (String) -> String, back: () -> Unit, advanced: () -> Unit, open: (String, String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
+        WorkspaceContent(request, back, advanced, open)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WorkspaceContent(
     request: suspend (String) -> String, back: () -> Unit, advanced: () -> Unit, open: (String, String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -119,7 +128,7 @@ internal fun PeakWorkspace(
     fun matches(text: String) = text.contains(query.trim(), ignoreCase = true)
     LaunchedEffect(Unit) { run("list") }
     BackHandler(enabled = busy) {}
-    Column(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding().imePadding().padding(horizontal = 14.dp)) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(enabled = !busy, onClick = back) { Glyph(R.drawable.ic_sym_close, "关闭") }
             Text("新建对话", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -155,7 +164,9 @@ internal fun PeakWorkspace(
             }
         }
         if (ready) {
-            MemoryEntry(request, MemoryTarget(), newMode = memory, onChoose = { if (!busy) memory = it })
+            MemoryEntry(request, MemoryTarget(), newMode = memory,
+                onRetrySuccess = { previous -> if (error == previous) error = "" },
+                onChoose = { if (!busy) memory = it })
             Spacer(Modifier.height(6.dp))
         }
         Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), color = colors.surface, shadowElevation = 2.dp,

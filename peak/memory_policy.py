@@ -13,9 +13,20 @@ def policy(data):
         result = subprocess.run(['/usr/bin/python3', '-I', '-B', str(tool), 'request'],
                                 input=json.dumps(data), text=True, capture_output=True,
                                 check=True, timeout=5)
-        return json.loads(result.stdout)
+        reply = json.loads(result.stdout)
+        if isinstance(reply, dict) and isinstance(reply.get("ok"), bool):
+            if reply["ok"] and data["op"] == "memory-get" and not isinstance(reply.get("revision"), str):
+                raise ValueError("missing policy revision")
+            return reply
+    except subprocess.TimeoutExpired:
+        hint = "请在 Mac 允许 python3.12 访问可移动宗卷后重试" if tool.is_relative_to("/Volumes") else "请检查 Mac 上的 Peak Brain 后重试"
+        return dict(ok=False, error="读取记忆设置超时，" + hint)
+    except subprocess.CalledProcessError as failure:
+        if any(code in (failure.stderr or "") for code in ("[Errno 1]", "[Errno 13]", "unable to open database file")):
+            return dict(ok=False, error="无法访问记忆设置，请检查 Mac 上的磁盘访问权限后重试")
     except (ValueError, OSError, subprocess.SubprocessError):
-        return dict(ok=False, error='Mac 记忆服务不可用，请检查 Peak Brain')
+        pass
+    return dict(ok=False, error="Mac 记忆服务不可用，请检查 Peak Brain")
 
 
 def prepare(payload):

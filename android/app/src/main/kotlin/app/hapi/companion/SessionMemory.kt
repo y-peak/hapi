@@ -67,6 +67,7 @@ internal fun MemoryEntry(
     target: MemoryTarget,
     enabled: Boolean = true,
     newMode: MemoryMode? = null,
+    onRetrySuccess: (String) -> Unit = {},
     onChoose: ((MemoryMode) -> Unit)? = null,
 ) {
     val global = target.global && newMode == null
@@ -82,6 +83,7 @@ internal fun MemoryEntry(
     suspend fun load(save: MemoryMode? = null) {
         if (busy) return
         busy = true
+        val previous = error
         error = null
         try {
             val result = JSONObject(request(target.payload(save, if (save != null) policy?.revision else null)))
@@ -95,6 +97,7 @@ internal fun MemoryEntry(
             policy = Policy(mode, fallback, result.getString("revision"))
             draft = newMode ?: mode
             if (save != null) open = false
+            if (previous != null) onRetrySuccess(previous)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (_: Exception) {
@@ -116,6 +119,7 @@ internal fun MemoryEntry(
             .clickable(enabled = enabled, role = Role.Button) {
                 draft = selected ?: MemoryMode.Follow
                 open = true
+                if (error != null) scope.launch { load() }
             }.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             TintTile(Wash.Sky, Modifier.size(38.dp)) { ActionIcon(ActionGlyph.Memory, Modifier.size(24.dp)) }

@@ -179,3 +179,7 @@ bridge.sh 同时复制 settings.ts 并应用 bridge-settings.patch。临时 CODE
 - 更新已有服务器时，先安装 peak/balance.py 至 /opt/peak-hapi，安装 peak/deploy/peak-balance.socket 和 peak-balance@.service 至 /etc/systemd/system，文件均为 root 所有、0644。执行 systemctl daemon-reload 和 systemctl enable --now peak-balance.socket。核对 /run/peak-balance.sock 所有者 peak-hapi、模式 0600。备份并替换 /opt/peak-hapi/server.py，重启 peak-index。无需新增反代端口。回退时先还原 server.py 并重启，再停用套接字。
 - 仅 Hub 主账号可 GET /api/peak/balance 或 /api/peak/balance/refresh。服务仅在请求时按固定地址查余额，不需要 Mac 在线。成功缓存 180 秒，失败缓存 30 秒，手动刷新最小间隔 10 秒。余额缓存仅在内存中。失败时 ok 为 false，snapshot 为上次成功值或空。不是记忆整理的专用预算，不估算剩余 Token。仅单人民币账户低于 5 元提示偏低，不跨币种合计。
 - 在 peak 目录运行 python3 -B -m unittest test_balance test_index。部署后从无登录状态验证拒绝访问，主账号核对两条路由的 ok、时间和币种，不记录金额、请求头及第三方响应。若未配置，客户端显示查询失败，其他功能照常。
+
+### 新建对话提示记忆读取超时
+
+从已登录主账号的手机打开「新建对话」，检查会话记忆能否读到默认值。若终端执行策略工具正常而手机超时，检查运行 com.ypeak.peak-index 的 Mac 登录桌面。独立 python3.12 首次读取外接盘上的 Peak Brain 和浏览文稿时，分别确认对应的系统提示。曾拒绝时在「系统设置 → 隐私与安全性 → 文件与文件夹」核对相关授权。无需关闭记忆策略或授予完全磁盘访问权限。授权后点会话记忆「重试」，分别验证外接盘项目目录和文稿目录。项目列表成功不代表有目录读取权限。仍超时则检查磁盘挂载和策略工具是否阻塞。升级时替换 ~/.hapi/peak/memory_policy.py 并重启该 LaunchAgent，Hub 接口不变。
