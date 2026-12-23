@@ -232,3 +232,4 @@
 ### 新建对话记忆读取与夜间显示 · peak.56（2268）
 - Mac 策略工具终端可读，独立 LaunchAgent 经 Hub 请求超时。已备份并部署 peak/memory_policy.py，区分超时和磁盘访问异常。保留创建前策略校验和首条消息保护。主账号实测能列出 4 个项目，外接盘、文稿目录和记忆读取仍待 Mac 系统授权后复测。
 - PeakWorkspace.kt 使用主题背景配套前景色，SessionMemory.kt 点重试直接读取，成功时清除相同旧错误。Mac 80 项，Android app 445 项及 API 53 项通过。未连接小米，待验明暗主题和真实新建对话。
+- 功能提交 e77998e4 已推送 master 和 peak-android。更新入口下载 HTTP 200，包名、版本、签名和逐字节比对通过，APK SHA-256 为 311af568fe3cff8b5fbfa0c3049bdde2cf3f510bd0a5b5d033829189b5c83665。
