@@ -111,6 +111,8 @@ class HubGraph(
         endpointRouter = endpointRouter,
     )
 
+    val deepSeekBalance = app.hapi.companion.DeepSeekBalance(session.api::peakBalance)
+
     /** Normalized primary origin (logical hub identity / persistence key). */
     val voiceSamples = app.hapi.companion.feature.chat.composer.VoiceSamples(scope, session.api::peakVoice)
     val hubUrl: String get() = session.hubUrl

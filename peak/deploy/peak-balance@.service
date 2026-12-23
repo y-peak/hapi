@@ -1,0 +1,17 @@
+[Unit]
+Description=Peak DeepSeek balance lookup
+[Service]
+DynamicUser=yes
+EnvironmentFile=-/root/daily-radar/.env
+EnvironmentFile=-/etc/peak-balance.env
+ExecStart=/usr/bin/python3 -I -B /opt/peak-hapi/balance.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+RuntimeMaxSec=9
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

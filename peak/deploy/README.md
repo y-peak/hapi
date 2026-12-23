@@ -164,3 +164,10 @@ bridge.sh 同时复制 settings.ts 并应用 bridge-settings.patch。临时 CODE
 - 本机策略库位于工具目录下 .runtime/capture/memory.sqlite。与其他私人工作室状态一起离线备份，不能入 Git。迁移时先恢复策略再启用整理。共享 Basic Memory MCP 由技能按轮次核验策略，不能作为文件访问权限隔离。
 - Mac 部署 memory_policy.py、worker.py、mac_workspace.py、thread_actions.py 至 ~/.hapi/peak 并重启 com.ypeak.peak-index。Hub 仅更新 server.py 并重启 peak-index。沿用 /api/peak/mac 与原 worker 通道，仅主账号可配置记忆。先部署服务再发布 APK。回滚先保留策略库及采集过滤，旧 Hub 不支持带有 memory 的新建请求。
 - 在 peak 目录执行 python3 -B -m unittest test_workspace test_thread_actions test_index。用主账号读取 memory-get，tid 为空表示全局，实际会话使用 tid 或已绑定 sid。写入需要返回的 revision。用虚构会话测试首轮及分支，不能用真实会话试改。
+
+### DeepSeek 余额（peak.55）
+
+- 服务器沿用 Ubuntu 24.04、systemd 255 和系统 Python 3 标准库。查询使用 [官方账户余额接口](https://api-docs.deepseek.com/zh-cn/api/get-user-balance/)。与记忆整理共用服务器端 RADAR_LLM_KEY。systemd 读取 /root/daily-radar/.env，也可由仅 root 可读的 /etc/peak-balance.env 提供该字段。不要提交或打包这些文件。手机和 Mac 不配置密钥。
+- 更新已有服务器时，先安装 peak/balance.py 至 /opt/peak-hapi，安装 peak/deploy/peak-balance.socket 和 peak-balance@.service 至 /etc/systemd/system，文件均为 root 所有、0644。执行 systemctl daemon-reload 和 systemctl enable --now peak-balance.socket。核对 /run/peak-balance.sock 所有者 peak-hapi、模式 0600。备份并替换 /opt/peak-hapi/server.py，重启 peak-index。无需新增反代端口。回退时先还原 server.py 并重启，再停用套接字。
+- 仅 Hub 主账号可 GET /api/peak/balance 或 /api/peak/balance/refresh。服务仅在请求时按固定地址查余额，不需要 Mac 在线。成功缓存 180 秒，失败缓存 30 秒，手动刷新最小间隔 10 秒。余额缓存仅在内存中。失败时 ok 为 false，snapshot 为上次成功值或空。不是记忆整理的专用预算，不估算剩余 Token。仅单人民币账户低于 5 元提示偏低，不跨币种合计。
+- 在 peak 目录运行 python3 -B -m unittest test_balance test_index。部署后从无登录状态验证拒绝访问，主账号核对两条路由的 ok、时间和币种，不记录金额、请求头及第三方响应。若未配置，客户端显示查询失败，其他功能照常。

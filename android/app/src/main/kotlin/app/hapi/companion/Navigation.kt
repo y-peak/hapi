@@ -477,6 +477,7 @@ fun HapiNavigation() {
             )
             SettingsHubScreen(
                 memoryRequest = hubGraph.session.api::peakMac,
+                balance = hubGraph.deepSeekBalance,
                 viewModel = holder.viewModel,
                 onOpenCategory = { route -> navController.navigate(route) },
                 onBack = { navController.popBackStack() },
@@ -635,6 +636,7 @@ fun HapiNavigation() {
             ) {
                 ChatHost(
                     memoryRequest = hubGraph.session.api::peakMac,
+                    balance = hubGraph.deepSeekBalance,
                     viewModel = holder.viewModel,
                     media = remember(hubGraph, sessionId, appContext) {
                         ChatMedia(

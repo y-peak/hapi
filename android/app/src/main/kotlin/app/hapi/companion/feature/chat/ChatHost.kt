@@ -59,6 +59,7 @@ internal fun ChatHost(
     dictation: DictationController?,
     onOpenFiles: () -> Unit,
     memoryRequest: app.hapi.companion.MemoryRequest? = null,
+    balance: app.hapi.companion.DeepSeekBalance? = null,
     onOpenFile: (String, Int?) -> Unit,
     onOpenSession: (String) -> Unit,
     onOpenScratchlist: (() -> Unit)?,
@@ -180,7 +181,7 @@ internal fun ChatHost(
                 PeakNavHost(navigation, startDestination = "thread") {
                     composable("thread") {
                         ChatScreen(
-                            viewModel, media, onBack, memoryRequest = memoryRequest, snackbarHostState = snackbar,
+                            viewModel, media, onBack, memoryRequest = memoryRequest, balance = balance, snackbarHostState = snackbar,
                             dictation = dictation, onOpenFiles = { pauseReading(); onOpenFiles() }, onOpenFile = openFile,
                             onOpenSession = openCitation,
                             onOpenScratchlist = onOpenScratchlist?.let { open -> { pauseReading(); open() } },

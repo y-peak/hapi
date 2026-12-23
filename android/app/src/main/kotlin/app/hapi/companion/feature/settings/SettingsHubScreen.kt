@@ -43,6 +43,7 @@ import app.hapi.companion.R
 @Composable
 fun SettingsHubScreen(
     memoryRequest: app.hapi.companion.MemoryRequest? = null,
+    balance: app.hapi.companion.DeepSeekBalance? = null,
     viewModel: SettingsViewModel,
     onOpenCategory: (String) -> Unit,
     onBack: () -> Unit,
@@ -50,6 +51,7 @@ fun SettingsHubScreen(
     val isOwner by viewModel.isOwner.collectAsState()
     SettingsHubContent(
         memoryRequest = if (isOwner) memoryRequest else null,
+        balance = if (isOwner) balance else null,
         entries = SettingsHubCatalog.visibleEntries(SettingsHubState(isOwner = isOwner)),
         onOpenCategory = onOpenCategory,
         onBack = onBack,
@@ -61,6 +63,7 @@ fun SettingsHubScreen(
 @Composable
 internal fun SettingsHubContent(
     memoryRequest: app.hapi.companion.MemoryRequest? = null,
+    balance: app.hapi.companion.DeepSeekBalance? = null,
     entries: List<SettingsHubEntry>,
     onOpenCategory: (String) -> Unit,
     onBack: () -> Unit,
@@ -88,7 +91,17 @@ internal fun SettingsHubContent(
                 .padding(16.dp),
         ) {
             if (memoryRequest != null) {
-                app.hapi.companion.MemoryEntry(memoryRequest, app.hapi.companion.MemoryTarget())
+                Text("长期记忆", Modifier.padding(start = 6.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Surface(shape = RoundedCornerShape(21.dp), color = MaterialTheme.colorScheme.surface) {
+                    Column {
+                        app.hapi.companion.MemoryEntry(memoryRequest, app.hapi.companion.MemoryTarget())
+                        if (balance != null) {
+                            SettingsHubDivider()
+                            app.hapi.companion.BalanceRow(balance)
+                        }
+                    }
+                }
                 androidx.compose.foundation.layout.Spacer(Modifier.padding(5.dp))
             }
             Surface(

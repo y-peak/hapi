@@ -2,6 +2,7 @@
 
 import base64
 from voice_stream import VoiceStream
+from balance import BalanceCache
 from remote import DesktopRelay
 import hmac
 import hashlib
@@ -20,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 P = pathlib.Path
 root = P.cwd()
 desktop = DesktopRelay()
+balance = BalanceCache()
 owner_file = P("/var/lib/peak-hapi/owner-id.json")
 
 
@@ -444,6 +446,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
         except Exception:
             return self.send({}, 401)
+        if self.command == "GET" and path in ("/api/peak/balance", "/api/peak/balance/refresh"):
+            if not desktop_owner(claims):
+                return self.send({}, 403)
+            return self.send(balance.get(refresh=path.endswith("/refresh")))
         if path == "/api/peak/desktop" and self.command == "POST":
             if not desktop_owner(claims):
                 return self.send({}, 403)

@@ -34,6 +34,25 @@ class IndexTest(unittest.TestCase):
             owner.unlink()
             self.assertFalse(self.s.desktop_owner(dict(ns="default", uid=123)))
 
+    def test_balance_requires_authenticated_owner_even_for_refresh(self):
+        import base64
+        from unittest.mock import Mock
+        token = base64.urlsafe_b64encode(b'{"ns":"default","uid":7}').decode()
+        handler = Mock(command="GET", path="/api/peak/balance/refresh",
+                       headers={"Authorization": "Bearer a."+token+".b"})
+        with patch.object(self.s, "call"), patch.object(self.s, "desktop_owner") as owner, \
+             patch.object(self.s.balance, "get") as get:
+            owner.return_value = False
+            self.s.Handler.handle_request(handler)
+            handler.send.assert_called_once_with({}, 403)
+            get.assert_not_called()
+            owner.return_value = True
+            self.s.Handler.handle_request(handler)
+            get.assert_called_once_with(refresh=True)
+            handler.path = "/api/peak/balance"
+            self.s.Handler.handle_request(handler)
+            get.assert_called_with(refresh=False)
+
     def test_memory_requires_owner_and_resolves_the_bound_thread(self):
         s = self.s
         request = dict(op="memory-get", sid=self.tid, key=self.tid)

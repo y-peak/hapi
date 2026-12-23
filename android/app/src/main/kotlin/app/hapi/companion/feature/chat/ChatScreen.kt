@@ -129,6 +129,7 @@ internal fun ChatScreen(
     /** Top-bar folder icon → session files browser (B-M4c). */
     onOpenFiles: () -> Unit = {},
     memoryRequest: app.hapi.companion.MemoryRequest? = null,
+    balance: app.hapi.companion.DeepSeekBalance? = null,
     /** Markdown file citations → file viewer (full mode; optional line hint). */
     onOpenFile: (path: String, line: Int?) -> Unit = { _, _ -> },
     /** Markdown session citations → push that session's chat (web SessionPathAnchor parity). */
@@ -512,7 +513,7 @@ internal fun ChatScreen(
                         }
                     }
                     if (configState.flavor == "codex") {
-                        TokenMeters(state.contextUsage, viewModel.loadPeakQuota, foreground)
+                        TokenMeters(state.contextUsage, viewModel.loadPeakQuota, foreground, balance)
                     }
                     val inputTranslationAvailable by viewModel.inputTranslationAvailable.collectAsState()
                     SessionOverflowMenu(

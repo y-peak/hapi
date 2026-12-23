@@ -215,3 +215,9 @@
 - Hub 校验账号、会话绑定和请求字段。Mac 调用 Peak Brain 本地策略，按修订号拒绝旧写入。工具仓库 1a8924d，技能 33514af。部署和边界见 [部署说明](peak/deploy/README.md)。
 - 439 项安卓测试、66 项 Peak 服务测试、26 项记忆测试通过，另用隔离目录验证了 Mac worker 适配器、初始化和继承。Android 35 模拟环境覆盖明暗主题四入口，未连接小米手机。
 - 功能提交 a784c335 已推送至 master 和 peak-android。已部署 Mac worker 与 Hub 索引服务，线上全局、原会话和手机绑定 ID 读取成功。未更改实际偏好。0.37.3-peak.54（2266）实际更新入口下载 HTTP 200，签名、包名、版本和逐字节比对通过。APK SHA-256 为 15b548a8878b93d5382b6825f3657d8b72ad6553bfffec0fb92fe3e01bfba435。
+
+### Android 0.37.3-peak.55（2267）DeepSeek 账号余额
+
+- 设置的长期记忆分组、聊天顶部账号额度面板共用 [余额组件](android/app/src/main/kotlin/app/hapi/companion/DeepSeekBalance.kt)。详情展示随昼夜变化的山景、充值余额、赠金、更新时间，低余额和不可用区分展示，失败不把缓存当作实时金额。
+- 服务器端 [balance.py](peak/balance.py) 通过本地套接字按需查询。Hub 主账号鉴权、缓存与回退见 [部署说明](peak/deploy/README.md)。本版不含项目成本统计。
+- Android 应用 445 项、数据层 53 项、服务端 70 项测试通过，包含明暗主题、刷新失败后恢复和主账号校验。服务器独立查询已验证，未连接小米真机。

@@ -61,6 +61,18 @@ class HapiApiTest {
     }
 
     @Test
+    fun peakBalanceUsesOwnerSessionAndSeparateRefreshRoute() = runBlocking {
+        for (refresh in listOf(false, true)) {
+            server.enqueue(MockResponse().setBody("{}"))
+            session.api.peakBalance(refresh)
+            val req = server.takeRequest()
+            assertEquals(if (refresh) "/api/peak/balance/refresh" else "/api/peak/balance", req.path)
+            assertEquals("GET", req.method)
+            assertEquals("Bearer $jwt", req.getHeader("Authorization"))
+        }
+    }
+
+    @Test
     fun peakArchiveHasSeparateConfirmationAndRequiresToken() = runBlocking {
         val token = "a".repeat(32)
         assertFailsWith<IllegalArgumentException> { session.api.peakAction("archive", "one") }

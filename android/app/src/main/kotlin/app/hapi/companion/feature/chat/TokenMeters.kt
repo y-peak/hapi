@@ -3,6 +3,8 @@ package app.hapi.companion.feature.chat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,8 +79,11 @@ private fun meterColor(remaining: Double?, account: Boolean): Color {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> String)?, foreground: Boolean) {
+internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> String)?, foreground: Boolean,
+    balance: app.hapi.companion.DeepSeekBalance? = null,
+) {
     var windows by remember(fetch) { mutableStateOf(emptyList<QuotaWindow>()) }
     var loading by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
@@ -115,34 +120,52 @@ internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> St
             Meter(true, quotaTint, quota, quota?.let(::percent),
                 "账号额度" + (quota?.let { "，剩余 " + percent(it) } ?: "，暂无数据")) { panel = "quota" }
         }
-        DropdownMenu(expanded = panel.isNotEmpty(), onDismissRequest = { panel = "" },
+        DropdownMenu(expanded = panel == "context", onDismissRequest = { panel = "" },
             modifier = Modifier.width(278.dp), shape = RoundedCornerShape(22.dp),
             containerColor = colors.surface, shadowElevation = 5.dp) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 19.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val isAccount = panel == "quota"
-                Text(if (isAccount) "Codex 账号额度" else "对话上下文",
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                if (!isAccount) {
-                    if (context != null) {
-                        Readout("剩余 " + count(free!!) + " tokens", context, contextTint)
-                        Hint("已用 " + count(usage.usedTokens!!) + "  /  总量 " + count(usage.windowTokens!!))
-                        Hint(if (usage.estimated) "按模型窗口估算，压缩后余量会变化。" else "按最近一次上报计算，压缩后余量会变化。")
-                    } else {
-                        Hint(if (usage == null) "等待这段对话的用量数据。" else "已用 ${usage.used} tokens，暂未上报上下文上限。")
-                    }
-                } else if (windows.isEmpty()) {
-                    Hint(if (loading) "正在读取 Mac 上的额度…" else "暂时无法读取额度，请确认 Mac 在线。")
-                    if (!loading && fetch != null) TextButton(onClick = { reload++ }) { Text("重新读取") }
+                Text("对话上下文", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                if (context != null) {
+                    Readout("剩余 " + count(free!!) + " tokens", context, contextTint)
+                    Hint("已用 " + count(usage.usedTokens!!) + "  /  总量 " + count(usage.windowTokens!!))
+                    Hint(if (usage.estimated) "按模型窗口估算，压缩后余量会变化。" else "按最近一次上报计算，压缩后余量会变化。")
                 } else {
-                    windows.forEach { item ->
-                        Readout(item.label, item.free, meterColor(item.free, true))
-                        if (item.reset > 0) {
-                            val time = SimpleDateFormat("M 月 d 日 HH:mm", Locale.CHINA).format(Date(item.reset * 1000))
-                            Hint("$time 重置 · 手机当地时间")
+                    Hint(if (usage == null) "等待这段对话的用量数据。" else "已用 ${usage.used} tokens，暂未上报上下文上限。")
+                }
+            }
+        }
+        if (panel == "quota") {
+            ModalBottomSheet(onDismissRequest = { panel = "" },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = colors.surfaceContainerLow) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
+                    .navigationBarsPadding().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Codex 账号额度", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Surface(shape = RoundedCornerShape(20.dp), color = colors.surface) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (windows.isEmpty()) {
+                                Hint(if (loading) "正在读取 Mac 上的额度…" else "暂时无法读取额度，请确认 Mac 在线。")
+                                if (!loading && fetch != null) TextButton(onClick = { reload++ }) { Text("重新读取") }
+                            } else {
+                                windows.forEach { item ->
+                                    Readout(item.label, item.free, meterColor(item.free, true))
+                                    if (item.reset > 0) {
+                                        val time = SimpleDateFormat("M 月 d 日 HH:mm", Locale.CHINA).format(Date(item.reset * 1000))
+                                        Hint("$time 重置 · 手机当地时间")
+                                    }
+                                }
+                                Hint(if (windows.size > 1) "顶部显示剩余比例最低的额度。" else "按账号周期计算，显示剩余比例。")
+                            }
                         }
                     }
-                    Hint(if (windows.size > 1) "顶部显示剩余比例最低的额度。" else "按账号周期计算，显示剩余比例。")
+                    if (balance != null) {
+                        Text("长期记忆", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                        Surface(shape = RoundedCornerShape(20.dp), color = colors.surface) {
+                            app.hapi.companion.BalanceRow(balance)
+                        }
+                        Hint("记忆整理使用 DeepSeek API，单独计费。")
+                    }
                 }
             }
         }

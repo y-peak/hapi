@@ -223,6 +223,12 @@ class HapiApi internal constructor(
         tier = CallTimeoutTier.ARCHIVE,
     )
 
+    suspend fun peakBalance(refresh: Boolean): String {
+        val endpoint = url("api", "peak", "balance")
+        if (refresh) endpoint.addPathSegment("refresh")
+        return requestText("GET", endpoint.build(), tier = CallTimeoutTier.ARCHIVE)
+    }
+
     suspend fun peakQuota(): String = requestText("GET", url("api", "peak", "quota").build(), tier = CallTimeoutTier.ARCHIVE)
 
     suspend fun peakAction(action: String, id: String, token: String = ""): String {
