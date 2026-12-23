@@ -1,0 +1,140 @@
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+
+from reconnect import Recovery, eligible, connections
+
+
+class RecoveryTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.path = self.base / "reconnect.json"
+        self.tid, self.sid = str(uuid.uuid4()), str(uuid.uuid4())
+        self.live = {self.tid: self.sid}
+
+    def test_restart_recovers_only_previously_attached(self):
+        state = Recovery(self.path)
+        state.observe(1, self.live, 0)
+        self.assertIsNone(state.next(1))
+        state.observe(2, {}, 2)
+        self.assertEqual(state.next(3), (self.tid, self.sid))
+        state = Recovery(self.path)
+        state.observe(2, {}, 4)
+        self.assertEqual(state.next(4), (self.tid, self.sid))
+        state.observe(2, self.live, 5)
+        self.assertIsNone(state.next(6))
+
+    def test_release_and_unsynced_do_not_reconnect(self):
+        state = Recovery(self.path)
+        state.observe(1, self.live, 0)
+        state.forget(self.tid)
+        state.observe(2, {}, 3)
+        self.assertIsNone(state.next(4))
+        state.observe(2, self.live, 5)
+        state.observe(2, {}, 10)
+        self.assertIsNone(state.next(11))
+        state.observe(2, {}, 50)
+        state.observe(3, {}, 51)
+        self.assertIsNone(state.next(52))
+
+    def test_old_socket_disappears_before_new_socket(self):
+        state = Recovery(self.path)
+        state.observe(1, self.live, 0)
+        state.observe(1, {}, 3)
+        state.observe(2, {}, 6)
+        self.assertEqual(state.next(7), (self.tid, self.sid))
+        for now in (7, 100, 200):
+            state.failed(self.tid, now)
+            self.assertIsNone(state.next(now))
+        self.assertIsNone(state.next(500))
+
+    def test_confirm_local_process_and_session(self):
+        folder = self.base / self.tid
+        view = folder / uuid.uuid4().hex
+        view.mkdir(parents=True)
+        (folder / 'current').write_text(view.name)
+        (folder / 'session').write_text(self.sid)
+        (view / 'connect.log').write_text('Attached HAPI session: ' + self.sid + '\n')
+        self.assertEqual(connections(self.base, [self.tid]), self.live)
+        self.assertEqual(connections(self.base, []), {})
+        (folder / 'session').write_text(str(uuid.uuid4()))
+        self.assertEqual(connections(self.base, [self.tid]), {})
+
+    def test_refuse_changed_or_busy_session(self):
+        session = dict(active=False, metadata=dict(codexSessionId=self.tid, codexRuntime=dict(kind='attached', state='unavailable')))
+        self.assertTrue(eligible(session, self.tid))
+        for key in ('active', 'thinking', 'pendingRequestsCount', 'attachedJob'):
+            self.assertFalse(eligible(dict(session, **{key: True}), self.tid))
+        self.assertFalse(eligible(session, str(uuid.uuid4())))
+        session['metadata']['conversationHistoryDiverged'] = True
+        self.assertFalse(eligible(session, self.tid))
+
+    def test_new_socket_while_old_bridge_is_exiting(self):
+        state = Recovery(self.path)
+        state.observe(1, self.live, 0)
+        state.observe(2, self.live, 2)
+        self.assertIsNone(state.next(2))
+        state.observe(2, {}, 6)
+        self.assertEqual(state.next(6), (self.tid, self.sid))
+
+    def test_worker_stays_online_and_services_reads_during_replay(self):
+        import importlib.util
+        import sys
+        import threading
+        import time
+        from unittest.mock import Mock, patch
+
+        class Done(BaseException):
+            pass
+
+        (self.base / 'worker.key').write_text('x' * 64)
+        source = Path(__file__).with_name("worker.py")
+        spec = importlib.util.spec_from_file_location("fixture_worker", source)
+        worker = importlib.util.module_from_spec(spec)
+        local = Mock(base=self.base)
+        local.sock.stat.return_value.st_ino = 1
+        modules = {'api': Mock(), 'select_session': local, 'websockets.sync.client': Mock()}
+        with patch.dict(sys.modules, modules), patch.object(Path, "resolve", return_value=self.base / "worker.py"), patch.object(sys, 'path', list(sys.path)):
+            spec.loader.exec_module(worker)
+        worker.snapshot = lambda _: ({self.tid: "Fixture"}, {})
+        worker.prepare = lambda _: dict(ok=True)
+        started, finish = threading.Event(), threading.Event()
+        polls = []
+        reads = []
+
+        def restore(tid, expected_sid, repair_sid):
+            started.set()
+            if not finish.wait(3):
+                raise TimeoutError()
+            return dict(ok=True, sid=self.sid)
+
+        def post(data):
+            polls.append(data)
+            if len(polls) == 1:
+                local.sock.stat.return_value.st_ino = 2
+            if len(polls) == 3:
+                if not started.wait(1):
+                    raise Done()
+                return dict(key="read", op="mac", payload=dict(op="memory-get"))
+            if data.get("key") == "read":
+                reads.append(data["result"])
+            if len(polls) == 7:
+                finish.set()
+            if len(polls) == 11:
+                raise Done()
+            return {}
+
+        worker.post = post
+        worker.restore = Mock(side_effect=restore)
+        worker.time = Mock()
+        worker.time.monotonic.side_effect = lambda: len(polls) * 5
+        worker.time.sleep.side_effect = lambda _: time.sleep(0.005)
+        with patch("reconnect.running", return_value=[]), patch("reconnect.connections", side_effect=lambda *_: self.live if not polls else {}):
+            with self.assertRaises(Done):
+                worker.run()
+        self.assertEqual(len(polls), 11)
+        self.assertEqual(reads, [dict(ok=True)])
+        worker.restore.assert_called_once_with(self.tid, expected_sid=self.sid, repair_sid=None)

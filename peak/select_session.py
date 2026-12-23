@@ -45,7 +45,7 @@ def save_binding(path, sid):
     tmp.replace(path)
 
 
-def connect(row, repair_sid=None):
+def connect(row, repair_sid=None, expected_sid=None):
     tid = str(uuid.UUID(row["threadId"]))
     root = base / tid
     root.mkdir(mode=0o700, exist_ok=True)
@@ -54,7 +54,10 @@ def connect(row, repair_sid=None):
     if repair_sid is not None and (not current.exists() or not sidfile.exists()
                                    or sidfile.read_text().strip() != repair_sid):
         raise ValueError("stale repair")
-    if current.exists():
+    if expected_sid is not None:
+        if not current.exists() or sidfile.read_text().strip() != expected_sid:
+            raise ValueError("changed reconnect binding")
+    elif current.exists():
         # A long replay can finish after the worker or phone timed out. Follow
         # only an explicit supersession chain in this thread's private runtime.
         view = root / uuid.UUID(current.read_text()).hex
@@ -103,6 +106,10 @@ def connect(row, repair_sid=None):
             s = api("sessions/" + sid)["session"]
             if s["metadata"].get("codexSessionId", tid) != tid:
                 raise ValueError("session identity mismatch")
+            if expected_sid is not None:
+                from reconnect import eligible
+                if sid != expected_sid or not eligible(s, tid):
+                    raise ValueError("session no longer reconnectable")
             if repair_sid is not None:
                 meta = s["metadata"]
                 runtime = meta.get("codexRuntime") or {}
@@ -112,11 +119,13 @@ def connect(row, repair_sid=None):
                     raise ValueError("not a frozen binding")
             if s["active"]:
                 return "这段对话已连接，直接在手机上打开即可。"
-        elif status == "404" and repair_sid is None:
+        elif status == "404" and repair_sid is None and expected_sid is None:
             current.unlink(missing_ok=True)
             sidfile.unlink()
         else:
             raise ValueError(status)
+    if expected_sid is not None and (not current.exists() or not sidfile.exists()):
+        raise ValueError("missing reconnect binding")
     if not current.exists():
         new = root / uuid.uuid4().hex
         new.mkdir(mode=0o700)

@@ -1,6 +1,9 @@
 """Mac-only bridge. Workspace selections are validated against local roots."""
 
 import json
+from contextlib import nullcontext
+from concurrent.futures import ThreadPoolExecutor
+import reconnect
 from mac_workspace import workspace
 from memory_policy import prepare
 from quota import read_quota
@@ -65,23 +68,34 @@ class ForkDependency(Exception):
     """Codex prevented deletion to preserve another thread's history."""
 
 
-def restore(tid=None, payload=None, removal=None, repair_sid=None):
+def restore(tid=None, payload=None, removal=None, repair_sid=None, expected_sid=None):
     if payload is None and tid not in catalogue():
         raise ValueError()
-    with open(local.base / "lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    listing = payload is not None and payload["op"] == "list"
+    with (nullcontext() if listing else open(local.base / "lock", "w")) as lock:
+        if lock is not None:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         api.bearer = api.api("auth", "POST", dict(accessToken=api.cfg["cliApiToken"]))[
             "token"
         ]
         local.bearer = api.bearer
+        if expected_sid is not None:
+            row = next((r for r in api.api("peak/status")["threads"] if r["id"] == tid), None)
+            if (not row or row.get("sid") != expected_sid or row.get("frozen")
+                    or (local.base / tid / "session").read_text().strip() != expected_sid):
+                return dict(ok=False, skip=True)
+            if row.get("active") or tid in reconnect.running(local.hapi, local.sock):
+                return dict(ok=False)
+            if not reconnect.eligible(api.api("sessions/" + expected_sid)["session"], tid):
+                return dict(ok=False, skip=True)
         with unix_connect(
-            str(local.sock), max_size=128 * 1024 * 1024, open_timeout=4
+            str(local.sock), max_size=128 * 1024 * 1024, open_timeout=4, close_timeout=1
         ) as ws:
 
             def call(method, params):
                 ws.send(json.dumps(dict(id=1, method=method, params=params)))
                 while True:
-                    obj = json.loads(ws.recv(timeout=12))
+                    obj = json.loads(ws.recv(timeout=60 if method == "thread/resume" else 12))
                     if obj.get("id") == 1:
                         if "error" in obj:
                             err = obj["error"]
@@ -136,11 +150,11 @@ def restore(tid=None, payload=None, removal=None, repair_sid=None):
                 result = call("thread/resume", dict(threadId=tid))
                 if result["thread"]["id"] != tid:
                     raise ValueError()
-            return attach(tid, repair_sid)
+            return attach(tid, repair_sid, expected_sid)
 
 
-def attach(tid, repair_sid=None):
-    message = local.connect(dict(threadId=tid), repair_sid=repair_sid)
+def attach(tid, repair_sid=None, expected_sid=None):
+    message = local.connect(dict(threadId=tid), repair_sid=repair_sid, expected_sid=expected_sid)
     if message.startswith("暂时"):
         return dict(ok=False, error="连接未完成，已保留原会话，请刷新后重试")
     sid = (local.base / tid / "session").read_text().strip()
@@ -249,7 +263,21 @@ def task_states(ids, inspect_questions=False):
     return dict(ok=True, now=int(time.time()), states=states)
 
 
+def reconnect_one(tid, sid=None, repair_sid=None):
+    try:
+        return restore(tid, expected_sid=sid, repair_sid=repair_sid)
+    except ActiveWriter:
+        return dict(ok=False, error="Mac 正在独立使用，请完全退出并重新打开 ChatGPT 后再恢复")
+    except Exception as exc:
+        print("reconnect", type(exc).__name__, flush=True)
+        return dict(ok=False, error="恢复未完成，请稍后刷新并检查 Mac 连接")
+
+
 def run():
+    recovery = reconnect.Recovery(here / "reconnect.json")
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="peak-attach")
+    job = None
+    next_scan = 0
     rapid_until = 0
     previous = None
     delay = 1
@@ -264,6 +292,31 @@ def run():
             current = (list(titles.items()), sidebar)
             if current != previous:
                 body.update(titles=titles, sidebar=sidebar)
+            now = time.monotonic()
+            if now >= next_scan:
+                try:
+                    stamp = local.sock.stat()
+                    generation = (stamp.st_ino, stamp.st_ctime_ns)
+                    live = reconnect.connections(local.base, reconnect.running(local.hapi, local.sock))
+                    recovery.observe(generation, live, now)
+                    next_scan = now + 4
+                except (OSError, subprocess.SubprocessError) as exc:
+                    print("reconnect scan", type(exc).__name__, flush=True)
+            if job and job[0].done() and "key" not in body:
+                future, tid, key = job
+                job = None
+                result = future.result()
+                if key:
+                    body.update(key=key, result=result)
+                if result.get("ok"):
+                    recovery.confirm(tid, result["sid"])
+                    if not key:
+                        print("reconnect confirmed", flush=True)
+                elif result.get("skip"):
+                    recovery.forget(tid)
+                elif not key:
+                    recovery.failed(tid, now)
+                next_scan = 0
             response = post(body)
             previous = current if response.get("index", True) else None
             body = {}
@@ -274,6 +327,12 @@ def run():
                         result = task_states(response["payload"], response["op"] == "questions")
                     elif response["op"] == "quota":
                         result = read_quota(unix_connect, local.sock)
+                    elif job and (
+                        response["op"] in ("release", "erase", "archive")
+                        or (response["op"] == "mac"
+                            and response["payload"]["op"] not in ("memory-get", "memory-set", "list"))
+                    ):
+                        result = dict(ok=False, error="正在恢复会话，请稍后重试")
                     elif response["op"] == "mac":
                         rapid_until = time.monotonic() + 60
                         prepared = prepare(response["payload"])
@@ -287,11 +346,16 @@ def run():
                         result = restore(tid=response["id"], removal=response["op"])
                     elif response["op"] == "release":
                         result = release(response["id"])
-                    elif response["op"] == "repair":
-                        sid = str(uuid.UUID(response["payload"]["sid"]))
-                        result = restore(response["id"], repair_sid=sid)
-                    elif response["op"] == "restore":
-                        result = restore(response["id"])
+                        if result.get("ok"):
+                            recovery.forget(response["id"])
+                    elif response["op"] in ("restore", "repair"):
+                        if job:
+                            result = dict(ok=False, error="会话正在恢复，请稍后刷新")
+                        else:
+                            tid = response["id"]
+                            repair = str(uuid.UUID(response["payload"]["sid"])) if response["op"] == "repair" else None
+                            job = (pool.submit(reconnect_one, tid, repair_sid=repair), tid, response["key"])
+                            continue
                     else:
                         result = dict(ok=False, error="无法识别的操作，请更新 Mac 服务")
                 except ForkDependency:
@@ -307,7 +371,10 @@ def run():
                         result = dict(ok=False, error="操作未完成，请刷新并检查 Mac 上的 Codex 共享模式")
                 body = dict(key=response["key"], result=result)
                 continue
-            time.sleep(0.65 if time.monotonic() < rapid_until else 4)
+            if not job and next_scan and (candidate := recovery.next(time.monotonic())):
+                tid, sid = candidate
+                job = (pool.submit(reconnect_one, tid, sid), tid, None)
+            time.sleep(0.65 if job or recovery.pending or time.monotonic() < rapid_until else 4)
         except Exception as e:
             print("retry", type(e).__name__, flush=True)
             previous = None

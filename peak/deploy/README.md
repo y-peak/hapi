@@ -183,3 +183,10 @@ bridge.sh 同时复制 settings.ts 并应用 bridge-settings.patch。临时 CODE
 ### 新建对话提示记忆读取超时
 
 从已登录主账号的手机打开「新建对话」，检查会话记忆能否读到默认值。若终端执行策略工具正常而手机超时，检查运行 com.ypeak.peak-index 的 Mac 登录桌面。独立 python3.12 首次读取外接盘上的 Peak Brain 和浏览文稿时，分别确认对应的系统提示。曾拒绝时在「系统设置 → 隐私与安全性 → 文件与文件夹」核对相关授权。无需关闭记忆策略或授予完全磁盘访问权限。授权后点会话记忆「重试」，分别验证外接盘项目目录和文稿目录。项目列表成功不代表有目录读取权限。仍超时则检查磁盘挂载和策略工具是否阻塞。升级时替换 ~/.hapi/peak/memory_policy.py 并重启该 LaunchAgent，Hub 接口不变。
+
+### Codex 后台重启后的会话重连
+
+- 运行环境沿用 Mac 索引服务的 CPython 3.12、websockets 17.4 和系统自带的 pgrep、ps。用本目录 mac.py 部署，已有环境可一起备份和替换 ~/.hapi/peak 下的 reconnect.py、select_session.py、worker.py，再运行 `launchctl kickstart -k gui/$(id -u)/com.ypeak.peak-index`。无需重启 Codex 或更换 Hub 和安卓包。
+- ~/.hapi/peak/reconnect.json 仅在绑定变化时原子写入会话 ID 对，权限 0600。首次升级前若已有在线连接，在项目 peak 目录用独立解释器执行 `~/.hapi/peak/python-3.12/bin/python3.12 -B -c 'import reconnect as r, select_session as l; p=l.base/"reconnect.json"; assert not p.exists(); r.Recovery(p).observe(1,r.connections(l.base,r.running(l.hapi,l.sock)),0)'` 初始化。该文件仅留在本机。回退先恢复之前的两个脚本并重启索引，另存重连清单以免再次升级误用旧状态。
+- 恢复依据为上次确认连接的进程、当前目录和原 Hub 绑定。控制套接字更换或索引服务启动时逐一核对。旧进程退出与新套接字出现允许相差 15 秒。临时失败最多尝试三次，间隔 10、20 秒。已移除、已冻结、身份不符或有待处理请求的副本不自动重建。显式释放成功时立即移出清单。
+- 验证用 `cd peak && ~/.hapi/peak/python-3.12/bin/python3.12 -B -m unittest discover`。模拟新套接字与长会话，确认轮询没有停顿，并确认移除后不会重建。部署后核对 Hub 在线状态、活跃绑定与清单，检查手机项目列表和记忆设置。长会话的单次手动恢复请求仍受 Hub 23 秒等待限制，超时后可刷新查看后台结果。仅用隔离的 CODEX_HOME、测试 Hub 和虚构会话演练中断。

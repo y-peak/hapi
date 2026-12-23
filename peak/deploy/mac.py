@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ("api.py", "memory_policy.py", "mac_workspace.py", "project_sidebar.py", "quota.py",
-         "select_session.py", "start.sh", "thread_actions.py", "turn_questions.py", "worker.py")
+         "reconnect.py", "select_session.py", "start.sh", "thread_actions.py", "turn_questions.py", "worker.py")
 
 
 def agent(name, args, **options):

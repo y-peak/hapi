@@ -86,6 +86,24 @@ class RepairTest(unittest.TestCase):
         self.assertFalse(self.s.action("auth", "repair", self.tid, self.old)["ok"])
         self.assertNotIn("key", self.s.agent({}))
 
+    def test_auto_reconnect_cannot_recreate_removed_view_or_attach_frozen_copy(self):
+        fake = Mock(cfg={"apiUrl": "https://fixture.invalid"}, bearer="fixture")
+        with patch.dict(sys.modules, {"api": fake}), patch.object(Path, "home", return_value=self.root):
+            local = load("select_session")
+        root = local.base / self.tid
+        view = root / uuid.uuid4().hex
+        view.mkdir(parents=True)
+        (root / "current").write_text(view.name)
+        (root / "session").write_text(self.old)
+        local.api = lambda path: json.loads(self.call(None, path))
+        for status in (b"404", b"200"):
+            local.sp.check_output.return_value = status
+            with self.assertRaises(ValueError):
+                local.connect(dict(threadId=self.tid), expected_sid=self.old)
+            self.assertEqual((root / "session").read_text(), self.old)
+            self.assertEqual((root / "current").read_text(), view.name)
+        local.sp.Popen.assert_not_called()
+
     def test_only_frozen_repair_uses_new_view_and_verifies_identity_before_switch(self):
         fake = Mock(cfg={"apiUrl": "https://fixture.invalid"}, bearer="fixture")
         with patch.dict(sys.modules, {"api": fake}), patch.object(Path, "home", return_value=self.root):
