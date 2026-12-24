@@ -27,6 +27,8 @@ import androidx.compose.foundation.combinedClickable
 import app.hapi.companion.ui.theme.hapi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -289,6 +291,7 @@ fun SessionListScreen(
                 } else {
                     SessionRows(
                         rows = hubRows,
+                        floatingActions = onNewSession != null || peak != null,
                         peak = peak,
                         grouped = state.grouped && !state.isSearching,
                         closed = closed,
@@ -313,25 +316,9 @@ fun SessionListScreen(
                     )
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-            ) {
-                if (peak != null) UpdateDock()
-                onNewSession?.let { openNewSession ->
-                    FloatingActionButton(
-                        onClick = openNewSession,
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.size(52.dp),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_sym_add),
-                            contentDescription = stringResource(R.string.new_session_fab), modifier = Modifier.size(28.dp))
-                    }
-                }
-            }
+        }
+        SessionActions(onNewSession) {
+            if (peakApi != null) UpdateDock()
         }
         PeakSnackbarHost(
             hostState = snackbarHostState,
@@ -452,8 +439,39 @@ private fun SessionCard(content: @Composable () -> Unit) {
     ) { Column { content() } }
 }
 
+// Keep the list viewport full height. Only the button and a visible update strip handle input.
+@Composable
+internal fun BoxScope.SessionActions(
+    onNewSession: (() -> Unit)?,
+    update: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+    ) {
+        update()
+        onNewSession?.let { openNewSession ->
+            FloatingActionButton(
+                onClick = openNewSession,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier.size(52.dp),
+            ) {
+                Icon(painterResource(R.drawable.ic_sym_add),
+                    contentDescription = stringResource(R.string.new_session_fab), modifier = Modifier.size(28.dp))
+            }
+        }
+    }
+}
+
+// Scrollable end space lets the last row clear the floating controls.
+internal val sessionActionsClearance = 72.dp
+
 @Composable
 private fun SessionRows(
+    floatingActions: Boolean = false,
     peak: HomeFeed? = null,
     rows: List<SessionRowUi>,
     grouped: Boolean = true,
@@ -485,7 +503,7 @@ private fun SessionRows(
         }
     }
     LazyColumn(modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 8.dp)) {
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = if (floatingActions) sessionActionsClearance else 8.dp)) {
         if (peak != null) {
             peak.groups.forEach { group ->
                 val expanded = !group.project || group.key !in closed
