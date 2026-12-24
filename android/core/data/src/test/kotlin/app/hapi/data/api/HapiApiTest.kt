@@ -38,6 +38,27 @@ class HapiApiTest {
     private val jwt = fakeJwt(expSeconds = 4_000_000_000)
 
     @Test
+    fun peakMonitorDrainsSegmentedResponseAwayFromTheCallingThread() = runBlocking {
+        // A UI coroutine resumes on its caller after OkHttp delivers the headers.
+        val caller = Thread.currentThread()
+        val reads = java.util.concurrent.CopyOnWriteArrayList<Thread>()
+        val client = session.apiClient.newBuilder().eventListener(object : okhttp3.EventListener() {
+            override fun responseBodyStart(call: okhttp3.Call) {
+                reads.add(Thread.currentThread())
+            }
+        }).build()
+        val api = HapiApi(baseUrl = server.url("/"), client = client)
+        val body = """{"ok":true,"sessions":[],"padding":"${"a".repeat(48 * 1024)}"}"""
+        server.enqueue(MockResponse().setBody(body).throttleBody(4096, 10, java.util.concurrent.TimeUnit.MILLISECONDS))
+        assertEquals(body, api.peakMonitor())
+        val req = server.takeRequest()
+        assertEquals("/api/peak/monitor", req.path)
+        assertEquals("Bearer $jwt", req.getHeader("Authorization"))
+        assertTrue(reads.isNotEmpty())
+        assertTrue(reads.none { it === caller }, "Monitor response read on the UI caller")
+    }
+
+    @Test
     fun peakQuestionsRequestsOnlyTheSelectedSessionIds() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"ok":true,"states":{}}"""))
         session.api.peakQuestions(listOf("one", "two"))

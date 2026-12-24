@@ -33,6 +33,17 @@ class MonitorTest {
         {"sid":"two","title":"情报系统开发与维护","state":"permission","report":{}}
         ]}""")
 
+    @Test fun failuresDoNotMisreportHubOutageOrRevealBody() {
+        val server = monitorFailure(app.hapi.data.api.ApiError(502, body = "sensitive"))
+        assertEquals("监控服务返回错误（HTTP 502）", server)
+        assertEquals("请重新登录 Hub", monitorFailure(app.hapi.data.api.ApiError(401)))
+        assertEquals("监控数据格式异常", monitorFailure(org.json.JSONException("sensitive")))
+        assertEquals("监控请求超时", monitorFailure(java.net.SocketTimeoutException()))
+        assertEquals("监控请求超时", monitorFailure(app.hapi.data.api.RequestTimedOutException(20)))
+        assertEquals("无法连接 Hub", monitorFailure(java.net.ConnectException()))
+        assertEquals("读取监控数据失败", monitorFailure(IllegalStateException("sensitive")))
+    }
+
     @Test fun scopedAmountsAndModes() {
         val day = Usage(data.rows("sessions"), 1, now)
         assertEquals(18300L, day.sum.total)

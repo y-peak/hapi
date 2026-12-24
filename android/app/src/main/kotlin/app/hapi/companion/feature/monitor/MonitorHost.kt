@@ -13,8 +13,26 @@ import app.hapi.companion.di.HubGraph
 import app.hapi.companion.feature.chat.quotaWindows
 import app.hapi.companion.feature.chat.subscriptionPeriod
 import app.hapi.data.api.ApiError
+import app.hapi.data.api.RequestTimedOutException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import org.json.JSONException
 import kotlinx.coroutines.*
 import org.json.JSONObject
+
+internal fun monitorFailure(error: Exception): String = when (error) {
+    is ApiError -> when (error.status) {
+        401 -> "请重新登录 Hub"
+        403 -> "仅 Hub 主账号可查看监控"
+        404 -> "当前 Hub 暂不支持监控"
+        else -> "监控服务返回错误（HTTP " + error.status + "）"
+    }
+    is SocketTimeoutException, is RequestTimedOutException -> "监控请求超时"
+    is ConnectException, is UnknownHostException -> "无法连接 Hub"
+    is JSONException -> "监控数据格式异常"
+    else -> "读取监控数据失败"
+}
 
 internal val LocalMonitor = staticCompositionLocalOf<MonitorController?> { null }
 
@@ -93,16 +111,18 @@ internal fun MonitorHost(hub: HubGraph?, content: @Composable () -> Unit) {
                     delay((90 - (now-checked))*1000)
                     continue
                 }
+                var connectionFailed = false
                 val snapshot = try {
                     val raw = api.peakMonitor()
                     withContext(Dispatchers.Default) { JSONObject(raw) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (e is ApiError && e.status in listOf(403, 404)) {
+                    c.notice = monitorFailure(e)
+                    connectionFailed = e is ConnectException || e is UnknownHostException
+                    if (e is ApiError && e.status in listOf(401, 403, 404)) {
                         unavailable = true
                         c.data = null
-                        c.notice = if (e.status == 403) "仅 Hub 主账号可查看监控" else "当前 Hub 暂不支持监控"
                         break
                     }
                     null
@@ -110,14 +130,13 @@ internal fun MonitorHost(hub: HubGraph?, content: @Composable () -> Unit) {
                 checked = if (snapshot?.optBoolean("loading") == true) now - 87 else now
                 unavailable = false
                 if (snapshot?.optBoolean("ok") == true) c.data = snapshot
-                c.notice = when {
-                    snapshot == null -> "无法连接 Hub"
+                if (snapshot != null) c.notice = when {
                     snapshot.optBoolean("offline") -> "Mac 已离线"
                     snapshot.optBoolean("loading") -> "正在汇总 Mac 数据…"
                     !snapshot.optBoolean("ok") -> "未收到 Mac 的统计数据"
                     else -> ""
                 }
-                failures = if (snapshot == null) failures+1 else 0
+                failures = if (connectionFailed) failures+1 else 0
                 if (snapshot != null && !snapshot.optBoolean("loading") && !fetching && now-accountsAt !in 0..74) {
                     fetching = true
                     launch {

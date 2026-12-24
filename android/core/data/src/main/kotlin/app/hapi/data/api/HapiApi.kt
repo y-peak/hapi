@@ -95,6 +95,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -391,7 +393,10 @@ class HapiApi internal constructor(
         body: RequestBody? = null,
         client: OkHttpClient = this.client,
         tier: CallTimeoutTier = CallTimeoutTier.DEFAULT,
-    ): String = executeRaw(method, url, body, client, tier)
+    ): String = withContext(Dispatchers.IO) {
+        // await() resumes after headers. Draining a segmented body still does socket I/O.
+        executeRaw(method, url, body, client, tier)
+    }
 
     /** URL builder; each segment is percent-encoded (`encodeURIComponent` twin). */
     private fun url(vararg segments: String): HttpUrl.Builder =
