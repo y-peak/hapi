@@ -88,6 +88,50 @@ class HapiApiTest {
     }
 
     @Test
+    fun segmentedFileAndBinaryResponsesNeverReadOnCaller() = runBlocking {
+        val caller = Thread.currentThread()
+        val reads = java.util.concurrent.CopyOnWriteArrayList<Thread>()
+        val client = session.apiClient.newBuilder().eventListener(object : okhttp3.EventListener() {
+            override fun responseBodyStart(call: okhttp3.Call) { reads.add(Thread.currentThread()) }
+        }).build()
+        val api = HapiApi(baseUrl = server.url("/"), client = client)
+        val body = """{"success":true,"content":"${"x".repeat(16384)}"}"""
+        repeat(3) {
+            server.enqueue(MockResponse().setBody(body).throttleBody(2048, 5, java.util.concurrent.TimeUnit.MILLISECONDS))
+        }
+        api.readSessionFile("s", "a.txt")
+        api.getGeneratedImage("s", "a")
+        api.getScratchlistAttachment("s", "b")
+        assertEquals(3, reads.size)
+        assertTrue(reads.none { it === caller })
+    }
+
+    @Test
+    fun desktopStreamReadsFramedBatchesAndRejectsOversize() = runBlocking {
+        val stream = okio.Buffer().writeInt(3).writeUtf8("one").writeInt(3).writeUtf8("two").writeInt(0)
+        server.enqueue(MockResponse().setBody(stream).throttleBody(3, 10, java.util.concurrent.TimeUnit.MILLISECONDS))
+        val frames = mutableListOf<String>()
+        session.api.peakVideo("{}").collect { frames.add(it) }
+        assertEquals(listOf("one", "two"), frames)
+        assertEquals("/api/peak/desktop/video", server.takeRequest().path)
+        server.enqueue(MockResponse().setBody(okio.Buffer().writeInt(Int.MAX_VALUE)))
+        assertFailsWith<java.io.IOException> { session.api.peakVideo("{}").collect { error("bad frame") } }
+        Unit
+    }
+
+    @Test
+    fun peakMacPollsReceiptWithoutResendingWrite() = runBlocking {
+        val key = java.util.UUID.randomUUID().toString()
+        server.enqueue(MockResponse().setBody("""{"pending":true}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        assertEquals("""{"ok":true}""", session.api.peakMac("""{"op":"start","key":"$key"}"""))
+        assertEquals("/api/peak/mac", server.takeRequest().path)
+        val poll = server.takeRequest()
+        assertEquals("/api/peak/mac/result", poll.path)
+        assertEquals(key, poll.body.readUtf8())
+    }
+
+    @Test
     fun peakQuestionsRequestsOnlyTheSelectedSessionIds() = runBlocking {
         server.enqueue(MockResponse().setBody("""{"ok":true,"states":{}}"""))
         session.api.peakQuestions(listOf("one", "two"))
@@ -133,6 +177,7 @@ class HapiApiTest {
         session.api.peakAction("archive", "one", token)
         val req = server.takeRequest()
         assertEquals("/api/peak/archive/one", req.path)
+        assertEquals(36, req.getHeader("X-Peak-Operation")?.length)
         assertEquals("""{"token":"$token"}""", req.body.readUtf8())
     }
 
@@ -1000,11 +1045,12 @@ class HapiApiTest {
     fun `early external call cancellation does not masquerade as RequestTimedOutException`() {
         server.enqueue(
             MockResponse()
-                .setHeadersDelay(5, java.util.concurrent.TimeUnit.SECONDS)
+                .setHeadersDelay(1, java.util.concurrent.TimeUnit.SECONDS)
                 .setBody("""{"ok":true}"""),
         )
         val canceller = Thread {
-            Thread.sleep(60)
+            // Cancel a real in-flight call without racing MockWebServer's 5s shutdown budget.
+            server.takeRequest(2, java.util.concurrent.TimeUnit.SECONDS)
             session.apiClient.dispatcher.cancelAll()
         }
         canceller.start()

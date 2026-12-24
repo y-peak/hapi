@@ -1,5 +1,6 @@
 """Stage Mac runtime files. Only --activate changes LaunchAgents."""
 import argparse
+import hashlib
 import json
 import os
 import plistlib
@@ -44,6 +45,10 @@ def main():
     binary = Path("bun-darwin-arm64/hapi")
     if not (args.bridge / binary).is_file():
         parser.error("Build bridge.sh first")
+    manifest = args.bridge / "bridge-manifest.txt"
+    expected = hashlib.sha256((args.bridge / binary).read_bytes()).hexdigest() + "  " + str(binary)
+    if not manifest.is_file() or expected not in manifest.read_text().splitlines():
+        parser.error("Bridge manifest missing or executable changed. Rebuild with bridge.sh")
     dest.mkdir(parents=True, exist_ok=True)
     subprocess.run([sys.executable, "-m", "pip", "install", "--target", str(dest / "libs"),
                     "--upgrade", "websockets==17.4"], check=True)
@@ -53,6 +58,7 @@ def main():
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(args.bridge / binary, target.with_suffix(".new"))
     target.with_suffix(".new").replace(target)
+    shutil.copy2(manifest, dest / "cli" / manifest.name)
     # Validate the private interpreter before changing any launch agents.
     command = [sys.executable, "-B", str(ROOT / "install_agent.py"), "--source", str(args.source)]
     subprocess.run(command + ([] if args.activate else ["--stage", str(dest)]), check=True)

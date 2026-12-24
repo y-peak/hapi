@@ -156,6 +156,75 @@ class IndexTest(unittest.TestCase):
         self.assertFalse(self.s.mac(dict(op="start", key=self.tid, root="", path="", name="", memory="bad"))["ok"])
         self.assertNotIn("mac", self.s.commands)
 
+    def test_mac_receipt_is_bound_and_heartbeat_cannot_steal_work(self):
+        s = self.s
+        user = dict(uid=1)
+        payload = dict(op="start", key=self.tid, root="", path="", name="")
+        submit = lambda: s.phone_mac("", user, {**payload, "async": "1"})
+        self.assertTrue(submit()["pending"])
+        self.assertEqual(s.agent(dict(heartbeat=True)), dict(ok=True))
+        cmd = s.agent({})
+        self.assertEqual(cmd["payload"], payload)
+        self.assertFalse(s.mac_result(dict(uid=2), self.tid)["ok"])
+        self.assertTrue(submit()["pending"])
+        self.assertNotIn("key", s.agent({}))
+        result = dict(ok=True, sid="new")
+        s.agent(dict(key=cmd["key"], result=result))
+        self.assertEqual(submit(), result)
+        self.assertEqual(s.mac_result(user, self.tid), result)
+        self.assertFalse(s.commands)
+
+    def test_long_session_action_can_be_polled_but_not_replayed(self):
+        s = self.s
+        payload = ("fixture", {"uid": 1}, self.tid, "restore", self.tid, "")
+        with patch.object(s, "action", return_value=dict(ok=True, sid="attached")) as execute:
+            s.submit_action(*payload)
+            self.assertEqual(s.mac_result({"uid":1}, self.tid), dict(ok=True, sid="attached"))
+            self.assertEqual(s.submit_action(*payload), dict(ok=True, sid="attached"))
+            self.assertFalse(s.submit_action(*payload[:3], "erase", self.tid, "bad")["ok"])
+            execute.assert_called_once()
+
+    def test_unclaimed_operation_expires_before_dispatch(self):
+        s = self.s
+        payload = dict(op="start", key=self.tid, root="", path="", name="")
+        s.mac(payload, 1, True)
+        with patch.object(s.time, "monotonic", return_value=s.seen+27):
+            self.assertNotIn("key", s.agent({}))
+            self.assertFalse(s.mac_result(dict(uid=1), self.tid)["ok"])
+
+    def test_overlapping_status_queries_are_scoped_even_after_dispatch(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import time, uuid
+        s = self.s
+        t, u, a, b = [str(uuid.uuid4()) for _ in range(4)]
+        s.agent(dict(titles={t:"A", u:"B"}))
+        mapping = {t:dict(sid=a,active=True), u:dict(sid=b,active=True)}
+        def until(test):
+            for _ in range(500):
+                with s.lock:
+                    if test():
+                        return
+                time.sleep(.002)
+            self.fail("task registration timeout")
+        with patch.object(s,"bindings",return_value=mapping), ThreadPoolExecutor(3) as pool:
+            for dispatched in [False, True]:
+                one = pool.submit(s.tasks, "user", [a])
+                until(lambda: "tasks" in s.commands)
+                if dispatched:
+                    cmd = s.agent({})
+                two = pool.submit(s.tasks, "user", [b])
+                again = pool.submit(s.tasks, "user", [a])
+                until(lambda: sum(c["waiters"] for c in s.commands.values()) == 3)
+                if not dispatched:
+                    cmd = s.agent({})
+                self.assertEqual(len(s.commands), 2 if dispatched else 1)
+                while "key" in cmd:
+                    cmd = s.agent(dict(key=cmd["key"],result=dict(ok=True,now=1,
+                        states={x:dict(status="running") for x in cmd["payload"]})))
+                for fut,sid in [(one,a),(two,b),(again,a)]:
+                    self.assertEqual(list(fut.result(2)["states"]), [sid])
+                self.assertFalse(s.commands)
+
     def test_restore_only_selected_title(self):
         s = self.s
         self.assertFalse(s.action("fixture", "restore", "unknown")["ok"])

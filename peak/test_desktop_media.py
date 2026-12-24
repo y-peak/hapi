@@ -17,6 +17,21 @@ class MediaTest(unittest.TestCase):
     def mac(self, **kw):
         return self.r.mac({**self.client, **self.host, **kw})
 
+    def test_stream_only_for_current_relay_without_renewal(self):
+        key = "d"*32
+        reply = self.phone("read", offerKey=key, avc=True, stream=True)
+        self.assertTrue(reply["stream"])
+        req = dict(self.client, relayKey=key, window="")
+        stream = self.r.video_stream(req)
+        for i in range(2):
+            frame = str(i)*32
+            self.assertTrue(self.mac(op="avc", frame=frame, video="AAAAAQE=", key=i==0, relayKey=key)["ok"])
+            self.assertEqual([p["id"] for p in next(stream)["video"]], [frame])
+        self.assertEqual(list(self.r.video_stream(dict(req, client="e"*32))), [])
+        self.assertNotIn("video", self.phone("read", offerKey=key, avc=True, stream=True))
+        self.phone("leave")
+        self.assertEqual(list(stream), [])
+
     def test_direct_requires_current_viewer_and_fallback(self):
         self.phone('read', offer='v=0', direct=True)
         reply = self.mac(answer='v=0')

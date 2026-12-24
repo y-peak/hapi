@@ -6,6 +6,22 @@ import subprocess
 import uuid
 
 
+def process_usage(hapi, socket, selected):
+    """Aggregate exact attach processes only; no command lines leave the Mac."""
+    result = {}
+    args = subprocess.check_output(["/bin/ps", "-awwxo", "rss=,%cpu=,args="], text=True, errors="replace", timeout=2)
+    pattern = re.escape(hapi) + r" attach ([a-f0-9-]{36}) --socket " + re.escape(str(socket)) + r"(?: --new-view)?"
+    for line in args.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) != 3 or not (m := re.fullmatch(pattern, parts[2])) or m[1] not in selected:
+            continue
+        row = result.setdefault(m[1], dict(count=0, rssKiB=0, cpu=0.0))
+        row["count"] += 1
+        row["rssKiB"] += int(parts[0])
+        row["cpu"] = round(row["cpu"] + float(parts[1]), 1)
+    return result
+
+
 def running(hapi, socket):
     # Match only this installation's attach commands, never desktop-owned threads.
     output = subprocess.run(["/usr/bin/pgrep", "-x", "hapi"], capture_output=True, text=True)

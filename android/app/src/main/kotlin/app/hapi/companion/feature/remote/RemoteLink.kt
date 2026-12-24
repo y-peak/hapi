@@ -115,7 +115,37 @@ internal class RemoteLink(
     private val sentVideo = linkedMapOf<String, Long>()
     var renderVideo: ((String) -> Unit)? = null
 
+    private var videoJob: Job? = null
+    private fun stopVideo() {
+        videoJob?.cancel()
+        videoJob = null
+    }
+
+    private fun subscribe(expected: Int) {
+        if (videoJob?.isActive == true) return
+        val key = offerKey
+        videoJob = scope.launch {
+            while (isActive && connected && avc && !direct && epoch == expected && key == offerKey) {
+                val request = payload("video").put("relayKey", key).put("window", window)
+                    .put("afterVideo", afterVideo)
+                try {
+                    api.peakVideo(request.toString()).collect { line ->
+                        val batch = withContext(Dispatchers.Default) { JSONObject(line) }
+                        if (epoch == expected && !switching && peerCurrent) renderBatch(batch, expected)
+                    }
+                    delay(40)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // The authenticated control loop decides when to stop or rejoin.
+                    delay(450)
+                }
+            }
+        }
+    }
+
     fun allowRelay(supported: Boolean) {
+        stopVideo()
         avc = supported
         sentVideo.clear()
         afterVideo = ""
@@ -198,6 +228,7 @@ internal class RemoteLink(
         }
         lastFrame = SystemClock.elapsedRealtime()
         directAt = lastFrame
+        if (!direct) stopVideo()
         direct = true
     }
 
@@ -252,6 +283,9 @@ internal class RemoteLink(
         check(connected && current == generation && reply.optBoolean("ok"))
         return reply
     }
+
+    suspend fun confirmedQuestions(sid: String): Set<String> =
+        app.hapi.companion.feature.sessions.lookupQuestions(listOf(sid), api::peakQuestions)[sid].orEmpty()
 
     suspend fun taskStatus(sid: String): String = withContext(Dispatchers.IO) {
         val state = JSONObject(api.peakTasks(listOf(sid))).optJSONObject("states")?.optJSONObject(sid)
@@ -315,6 +349,7 @@ internal class RemoteLink(
     }
 
     private fun invalidateFrame() {
+        stopVideo()
         epoch++
         peerCurrent = false
         route = ""
@@ -419,7 +454,7 @@ internal class RemoteLink(
                         val update = post(payload("read").put("after", frame?.id.orEmpty())
                             .put("offer", offer).put("offerKey", offerKey)
                             .put("window", window).put("direct", direct)
-                            .put("avc", avc && !direct).put("afterVideo", afterVideo))
+                            .put("stream", true).put("avc", avc && !direct).put("afterVideo", afterVideo))
                         if (expectedEpoch != epoch || switching) { delay(80); continue }
                         ensureActive()
                         if (!update.optBoolean("ok")) {
@@ -442,7 +477,8 @@ internal class RemoteLink(
                         }
                         peerCurrent = true
                         if (firstPacket > 0 && SystemClock.elapsedRealtime() - firstPacket > 2800) allowRelay(false)
-                        renderBatch(update, expectedEpoch)
+                        if (avc && !direct && update.optBoolean("stream")) subscribe(expectedEpoch)
+                        else stopVideo()
                         if (epoch != expectedEpoch) continue
                         if (update.has("image") && !direct) {
                             val image = withContext(Dispatchers.Default) { decode(update) }
@@ -472,8 +508,8 @@ internal class RemoteLink(
                         failureStart = null
                         resolveCommand(update)
                         delay(when {
-                            !direct && avc && afterVideo.isNotEmpty() -> if (update.has("video")) 20 else 65
                             busy -> 110
+                            videoJob?.isActive == true -> 350
                             direct -> 450
                             else -> 250
                         })

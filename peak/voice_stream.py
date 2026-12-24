@@ -157,7 +157,9 @@ class VoiceStream:
                 prefix = (prefix + ' ' + self.decode(auth, tail[:cut])).strip()
                 start += cut
                 tail = tail[cut:]
-            text = (prefix + ' ' + self.decode(auth, tail)).strip()
+            # Recording clients only display the final text. Keep the unfinished
+            # phrase as PCM until a pause, the segment limit or the final chunk.
+            text = (prefix + ' ' + self.decode(auth, tail)).strip() if final and tail else prefix
             atomic(state, json.dumps(dict(start=start, prefix=prefix, end=end, offset=offset,
                                           text=text, time=int(time.time()), done=final)).encode())
             return dict(ok=True, text=text)

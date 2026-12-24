@@ -75,7 +75,6 @@ import app.hapi.protocol.chat.buildConversationOutline
 import app.hapi.protocol.chat.buildVisibleChatBlocks
 import app.hapi.protocol.chat.buildSessionStatusData
 import app.hapi.protocol.chat.findLatestCompletedBoundaryKey
-import app.hapi.protocol.chat.getInputStringAny
 import app.hapi.protocol.chat.normalizeDecryptedMessage
 import app.hapi.protocol.chat.reduceChatBlocks
 import app.hapi.protocol.chat.toTeamRosterModel
@@ -86,7 +85,6 @@ import app.hapi.protocol.window.OlderLoadOutcome
 import app.hapi.protocol.window.WindowMessage
 import app.hapi.protocol.window.asWindowMessage
 import app.hapi.protocol.wire.AgentState
-import app.hapi.protocol.wire.ApprovePermissionRequest
 import app.hapi.protocol.wire.AttachmentMetadata
 import app.hapi.protocol.wire.CodexModelSummary
 import app.hapi.protocol.wire.GrokReasoningEffortOption
@@ -148,12 +146,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /** Chat top-bar model: title cascade + status + meta line. */
 data class ChatHeaderUi(
@@ -3047,47 +3040,6 @@ class ChatViewModel(
         return hasServerEcho && !queuedOpPending.value
     }
 
-    private class QueuedPreview(val text: String, val attachmentNames: List<String>)
-
-    private fun queuedPreview(row: WindowMessage): QueuedPreview {
-        val normalized = normalizeDecryptedMessage(row.wire) as? NormalizedMessage.User
-            ?: return QueuedPreview("", emptyList())
-        return QueuedPreview(
-            text = normalized.text.trim(),
-            attachmentNames = normalized.attachments?.map { it.filename } ?: emptyList(),
-        )
-    }
-
-    private fun buildQueuedRows(
-        window: MessageWindowState,
-        opPending: Boolean,
-        thinking: Boolean,
-    ): List<QueuedRowUi> {
-        val queued = window.messages.filter { it.isQueuedForInvocation }
-        // Web `sortQueuedMessages`: immediate first (submission order), then
-        // scheduled by fire time.
-        val sorted = queued.sortedWith(
-            compareBy<WindowMessage> { it.wire.scheduledAt != null }
-                .thenBy { it.wire.scheduledAt ?: it.createdAt },
-        )
-        return sorted.map { row ->
-            val preview = queuedPreview(row)
-            val hasServerEcho = row.localId == null || row.id != row.localId
-            val canAct = hasServerEcho && !opPending
-            QueuedRowUi(
-                id = row.id,
-                localId = row.localId,
-                text = preview.text,
-                attachmentNames = preview.attachmentNames,
-                scheduledAt = row.wire.scheduledAt,
-                canAct = canAct,
-                canSteer = canAct && thinking && row.wire.scheduledAt == null
-                    && row.status != MessageStatus.Indeterminate,
-                indeterminate = row.status == MessageStatus.Indeterminate,
-            )
-        }
-    }
-
     // ---------------------------------------------------------- permissions --
 
     /**
@@ -3107,7 +3059,7 @@ class ChatViewModel(
                         api.denyPermission(sessionId, requestId, decision = "abort")
                         bridgedEventId.value = null
                     }
-                    else -> api.approvePermission(sessionId, requestId, approveBody(requestId, action))
+                    else -> api.approvePermission(sessionId, requestId, approveBody(requestId, action, currentFlavor(), currentDetail()))
                 }
                 // Success: stay `Resolving`; the agentState patch clears the
                 // pending request and the pipeline prunes the override.
@@ -3128,61 +3080,6 @@ class ChatViewModel(
                     runCatching { sessionStore.loadSessionDetail(sessionId) }
                 }
             }
-        }
-    }
-
-    private fun approveBody(requestId: String, action: PermissionAction): ApprovePermissionRequest {
-        val flavor = currentFlavor()
-        val request = currentDetail()?.agentState?.requests?.get(requestId)
-        val toolName = request?.tool
-        val codexUx = isCodexPermissionUx(flavor, toolName)
-        return when (action) {
-            PermissionAction.Allow ->
-                if (codexUx) ApprovePermissionRequest(decision = "approved")
-                else ApprovePermissionRequest()
-
-            PermissionAction.AllowForSession ->
-                if (flavor == "claude") {
-                    val command = if (toolName == "Bash") {
-                        getInputStringAny(request?.arguments, listOf("command", "cmd"))
-                    } else {
-                        null
-                    }
-                    val toolIdentifier = if (toolName == "Bash" && command != null) {
-                        "Bash($command)"
-                    } else {
-                        toolName ?: ""
-                    }
-                    ApprovePermissionRequest(allowTools = listOf(toolIdentifier))
-                } else {
-                    ApprovePermissionRequest(decision = "approved_for_session")
-                }
-
-            PermissionAction.AllowAllEdits -> ApprovePermissionRequest(mode = "acceptEdits")
-
-            is PermissionAction.FlatAnswers -> ApprovePermissionRequest(
-                answers = buildJsonObject {
-                    action.answers.forEach { (key, values) ->
-                        put(key, JsonArray(values.map(::JsonPrimitive)))
-                    }
-                },
-            )
-
-            is PermissionAction.NestedAnswers -> ApprovePermissionRequest(
-                answers = buildJsonObject {
-                    action.answers.forEach { (key, values) ->
-                        put(
-                            key,
-                            buildJsonObject {
-                                put("answers", buildJsonArray { values.forEach { add(JsonPrimitive(it)) } })
-                            },
-                        )
-                    }
-                },
-            )
-
-            PermissionAction.Deny, PermissionAction.Abort ->
-                error("deny actions do not build approve bodies")
         }
     }
 

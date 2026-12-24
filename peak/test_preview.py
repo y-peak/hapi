@@ -32,6 +32,16 @@ class PreviewTest(unittest.TestCase):
         with self.log.open("a") as f:
             print(json.dumps(dict(type=kind, payload=payload)), file=f)
 
+    def test_capture_before_first_phone_request(self):
+        self.store.follow([self.tid])
+        self.add("event_msg", dict(type="item_completed", thread_id=self.tid, turn_id="a",
+                                   item=dict(type="ImageView", id="next", path=self.png.as_uri())))
+        self.store.follow([self.tid])
+        self.png.write_bytes(self.data + b"changed")
+        key = hashlib.sha256((self.tid+":a:next:viewed_image").encode()).hexdigest()
+        result = PreviewStore(self.root, self.cache).read(self.tid, "image", key)
+        self.assertEqual(base64.b64decode(result["body"]), self.data)
+
     def test_image_id_and_restart(self):
         self.assertRaises(ValueError, self.store.read, self.tid, "image", "0"*64)
         found = self.store.read(self.tid, "image", self.image)

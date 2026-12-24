@@ -111,7 +111,13 @@ class TaskSyncService : Service() {
             val states = mutableMapOf<String, SyncLine>()
             try {
                 for (ids in tasks.ids.chunked(16)) {
-                    val response = JSONObject(hub.session.api.peakTasks(ids))
+                    val inspectQuestions = ids.any { id ->
+                        summaries[id]?.pendingRequests?.any {
+                            app.hapi.companion.feature.sessions.isAsyncQuestion(it.id)
+                        } == true
+                    }
+                    val api = hub.session.api
+                    val response = JSONObject(if (inspectQuestions) api.peakQuestions(ids) else api.peakTasks(ids))
                     currentCoroutineContext().ensureActive()
                     if (graph.activeHubGraph.value !== hub) return stopSelf()
                     check(response.getBoolean("ok"))

@@ -25,6 +25,13 @@ final class ScreenVideo: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked 
         if Task.isCancelled { try? await stream.stopCapture() }
     }
 
+    func resize(_ config: SCStreamConfiguration, width: Int, height: Int) async throws {
+        guard let capture else { throw CancellationError() }
+        config.width = max(2, width & ~1)
+        config.height = max(2, height & ~1)
+        try await capture.updateConfiguration(config)
+    }
+
     func stop() {
         capture?.stopCapture(completionHandler:nil)
         capture = nil

@@ -84,7 +84,7 @@ private fun clock(seconds: Long) = when {
                 Spacer(Modifier.width(8.dp))
                 Title(if (sid != null) "本次会话统计" else "运行监控")
                 Spacer(Modifier.weight(1f))
-                if (now > 0) Hint(stamp(now) + " 更新")
+                if (now > 0 && c.notice.isEmpty() && (sid != null || c.tab != 2)) Hint(stamp(now) + " 更新")
                 IconButton(onClick = c::back) {
                     Icon(painterResource(R.drawable.ic_sym_close), "关闭", Modifier.size(23.dp))
                 }
@@ -93,9 +93,9 @@ private fun clock(seconds: Long) = when {
             key(c.tab, sid) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (c.notice.isNotEmpty()) {
+                    if (c.notice.isNotEmpty() && (sid != null || c.tab != 2)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(c.notice + if (data != null) " · 显示上次结果" else "",
+                            Text(if (data == null) c.notice else c.notice + " · " + stamp(now) + " 快照",
                                 Modifier.weight(1f), color = colors.onSurfaceVariant, style = type.bodySmall)
                             TextButton(onClick = { c.retry++ }) { Text("重试") }
                         }
@@ -153,13 +153,19 @@ private fun JSONObject.status() = when (label("state")) {
         Hint(if (row.waiting()) "请在会话中处理" else if (t != null && t.isNull("end"))
             "本轮输出 " + count(t.optLong("output")) + " tokens" else "等待本轮统计")
     }
-    Block {
+    if (c.data?.has("mac") == true || c.data?.has("hub") == true || rows.any { it.has("process") }) Block {
         Title("连接与设备")
         for ((key, name) in listOf("mac" to "Mac", "hub" to "Hub")) {
             val node = c.data?.optJSONObject(key) ?: continue
             Split(name, "负载 " + node.optDouble("load") + " / " + node.optInt("cores") + " 核  ·  可用 " + node.optLong("disk") + " GiB")
         }
-        Hint("显示最近一分钟的平均负载和剩余磁盘空间。")
+        val processes = rows.mapNotNull { it.optJSONObject("process") }
+        if (processes.isNotEmpty()) {
+            val total = processes.sumOf { it.optInt("count") }
+            Split("Mac 会话进程", "$total 个 · CPU " + decimal(processes.sumOf { it.optDouble("cpu") }) + "%")
+            val duplicates = processes.count { it.optInt("count") > 1 }
+            if (duplicates > 0) Hint("$duplicates 条会话有多个连接进程")
+        }
     }
 }
 
@@ -171,13 +177,16 @@ private fun describe(t: JSONObject) = listOf(t.label("model"), effort(t.label("e
     val t = row.latest()
     val values = t?.speeds().orEmpty()
     val lag = meter.lag(row.label("sid"), System.currentTimeMillis())
+    if (action != null && values.isEmpty() && lag == null) return
     Block(action) {
         if (action != null) Split(row.label("title"), row.status(), colors.primary)
-        Hint(if (t?.isNull("end") == true && row.busy()) "本轮最近响应速度 · 估算" else "最近一轮响应速度 · 估算")
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(values.lastOrNull()?.let(::decimal) ?: "—", style = type.headlineLarge,
-                fontWeight = FontWeight.SemiBold, color = colors.primary)
-            Hint("tok/s")
+        values.lastOrNull()?.let { speed ->
+            Hint(if (t?.isNull("end") == true && row.busy()) "本轮速度 · 估算" else "最近一轮 · 估算")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(decimal(speed), style = type.headlineLarge,
+                    fontWeight = FontWeight.SemiBold, color = colors.primary)
+                Hint("tok/s")
+            }
         }
         if (values.size > 1) Chart(values, false)
         if (t != null) {
@@ -190,11 +199,14 @@ private fun describe(t: JSONObject) = listOf(t.label("model"), effort(t.label("e
                     Split("等待你操作", clock(now-row.optLong("since")/1000))
                 Split("本轮输出", count(t.optLong("output"))+" tokens")
             }
-            Split("模型首个 Token 等待", if (t.isNull("first")) "—" else count(t.optLong("first")) + " ms")
+            if (!t.isNull("first")) Split("首个 Token", count(t.optLong("first")) + " ms")
         }
         if (action == null && !row.isNull("queued")) Split("排队消息", row.optInt("queued").toString() + " 条")
-        Split("Hub 至手机 · 最近传输", lag?.let { "≈ $it ms" } ?: "—")
-        Hint("每次响应取一个样本，输出含推理，耗时扣除已记录的工具执行时间。传输估算受设备时钟影响。")
+        if (lag != null) Split("Hub 至手机", "≈ $lag ms")
+        if (action == null) row.optJSONObject("process")?.let { process ->
+            Split("Mac 会话进程", "CPU " + decimal(process.optDouble("cpu")) +
+                "% · RSS " + (process.optLong("rssKiB") / 1024) + " MiB")
+        }
     }
 }
 
@@ -272,9 +284,8 @@ private fun describe(t: JSONObject) = listOf(t.label("model"), effort(t.label("e
             }
         }
     }
-    Block {
+    if (usage.comparison.isNotEmpty()) Block {
         Title("快速与标准 · 近 7 天")
-        if (usage.comparison.isEmpty()) Hint("还没有同一模型、相同推理强度的两种模式样本。")
         for ((name, pair) in usage.comparison) {
             Title(name)
             if (pair.first.size >= 3 && pair.second.size >= 3 && median(pair.second) > 0) {
@@ -304,8 +315,7 @@ private fun describe(t: JSONObject) = listOf(t.label("model"), effort(t.label("e
             if (w.reset > 0) Hint(stamp(w.reset,"M 月 d 日 HH:mm") + " 重置")
             if (w.minutes == 10080 && w.reset > 0) {
                 val predicted = c.forecast
-                Hint(if (predicted == null) "连续记录满 24 小时后估算重置前余量。"
-                    else "按最近最多 3 天的消耗估算，重置前约剩 " + decimal(predicted) + "%。")
+                if (predicted != null) Hint("预计重置前剩余 " + decimal(predicted) + "%")
             }
         }
     }

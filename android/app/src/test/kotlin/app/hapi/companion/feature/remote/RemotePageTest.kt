@@ -58,7 +58,8 @@ class RemotePageTest {
             }
         }
         compose.waitUntil(5000) { compose.onAllNodesWithText("Mac 已锁屏").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("限时只读查看", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("解锁 Mac", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("限时只读查看", substring = true).assertDoesNotExist()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/remote-locked.png")
         compose.runOnIdle { reason = "permission"; dark = true }
         compose.onNodeWithText("连接").performClick()
@@ -167,10 +168,19 @@ class RemotePageTest {
             val obj = JSONObject(buf.readUtf8())
             val response = JSONObject().put("ok",true).put("online",true).put("share","demo")
             if (obj.optString("op") == "read" && obj.optBoolean("avc") && obj.optString("window").isEmpty()) {
-                response.put("control",true).put("relayKey",obj.optString("offerKey"))
+                assertTrue(obj.getBoolean("stream"))
+                response.put("control",true).put("stream",true)
+            } else if (obj.optString("op") == "video") {
+                assertEquals("/api/peak/desktop/video", request.url.encodedPath)
+                val wire = okio.Buffer()
                 if (obj.optString("afterVideo").isEmpty()) {
+                    response.put("relayKey", obj.getString("relayKey"))
                     response.put("video",org.json.JSONArray().put(JSONObject().put("id",id)))
+                    val bytes = response.toString().toByteArray()
+                    wire.writeInt(bytes.size).write(bytes)
                 }
+                return@addInterceptor Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("ok").body(wire.writeInt(0).readByteArray().toResponseBody()).build()
             } else if (obj.optString("op") == "read") response.put("window",obj.optString("window"))
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("ok")
                 .body(response.toString().toResponseBody()).build()

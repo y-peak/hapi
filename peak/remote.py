@@ -34,6 +34,7 @@ class DesktopRelay:
     def __init__(self, clock=time.monotonic):
         self.clock = clock
         self.lock = threading.Lock()
+        self.ready = threading.Condition(self.lock)
         self.reset()
 
     def reset(self):
@@ -90,6 +91,7 @@ class DesktopRelay:
             elif not self.video or len(self.video) >= 16 or sum(len(p["data"]) for p in self.video)+len(packet) > 1500000:
                 return dict(ok=False)
             self.video.append(dict(id=frame,key=key,data=packet))
+            self.ready.notify_all()
             self.frames[frame] = self.clock()
             self.frame = None
             return dict(ok=True)
@@ -272,6 +274,27 @@ class DesktopRelay:
             self.command = None  # Never replay a lost response.
             return self.decorate(reply, True)
 
+    def video_stream(self, data, seconds=7):
+        """A read-only subscription. Only control reads renew the viewer lease."""
+        end = time.monotonic() + seconds
+        after = data.get("afterVideo")
+        while time.monotonic() < end:
+            with self.ready:
+                self.expire()
+                if (not self.client or data.get("client") != self.client
+                        or not self.share or data.get("share") != self.share or self.direct
+                        or not self.relay_key or data.get("relayKey") != self.relay_key
+                        or data.get("window") != self.window):
+                    return
+                start = next((i+1 for i, p in enumerate(self.video) if p["id"] == after), 0)
+                batch = self.video[start:]
+                if not batch:
+                    self.ready.wait(.3)
+                    continue
+                after = batch[-1]["id"]
+                packet = dict(video=batch, relayKey=self.relay_key)
+            yield packet
+
     def phone(self, data, *, owner=False):
         with self.lock:
             self.expire()
@@ -349,7 +372,9 @@ class DesktopRelay:
                 self.video.clear()
                 self.relay_key = relay
             reply = dict(ok=True, control=self.control and not self.window)
-            if self.relay_key and self.video:
+            if self.relay_key and data.get("stream") is True:
+                reply["stream"] = True
+            elif self.relay_key and self.video:
                 after = data.get("afterVideo")
                 start = next((i+1 for i,p in enumerate(self.video) if p["id"] == after), 0)
                 if start < len(self.video):

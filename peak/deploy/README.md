@@ -7,7 +7,7 @@
 | 安卓 | android/，签名及升级流程见 [发布更新](../README.md#发布更新) |
 | Mac 会话共享 | peak/ 下的 Python 脚本、start.sh、install_agent.py、deploy/mac.py |
 | Mac 私有 CLI | deploy/bridge.sh 固定 0.37.3 基线，叠加 bridge-timeouts.patch 和 e5fd2042 的 Codex 进度补丁 |
-| Hub | 官方 Linux 0.37.3 二进制，配套 peak/server.py、两个 systemd 单元和 Nginx 路由 |
+| Hub | 官方 Linux 0.37.3 二进制，配套 peak/server.py、独立的 peak-index、peak-desktop 单元和 Nginx 路由 |
 | 语音 | [服务源码](../voice/voice.py)、模型锁定文件、安装和 Hub 绑定脚本 |
 
 ## 准备服务器安装包
@@ -19,7 +19,7 @@ bash peak/deploy/bundle.sh /path/to/offline
 bash peak/deploy/verify.sh /path/to/offline
 ```
 
-已有包时跳过下载。包内只有 hapi、model.int8.onnx、tokens.txt 和 wheels/。在新主机复制仓库和此目录即可离线安装这三个服务。可从可信的 HF_ENDPOINT 和 PIP_INDEX_URL 下载，模型固定到特定提交，二进制、模型、词表和 Python 包都校验 SHA-256。升级版本需同时更新锁定值。其他架构需重新选择二进制和 wheel。
+已有包时跳过下载。包内只有 hapi、model.int8.onnx、tokens.txt 和 wheels/。在新主机复制仓库和此目录即可离线安装上述服务。可从可信的 HF_ENDPOINT 和 PIP_INDEX_URL 下载，模型固定到特定提交，二进制、模型、词表和 Python 包都校验 SHA-256。升级版本需同时更新锁定值。其他架构需重新选择二进制和 wheel。
 
 ## 全新服务器
 
@@ -27,11 +27,11 @@ bash peak/deploy/verify.sh /path/to/offline
 
 ```sh
 sudo bash peak/deploy/server.sh https://hub.example.com /path/to/offline
-sudo systemctl is-active peak-hapi peak-index peak-voice
+sudo systemctl is-active peak-hapi peak-index peak-desktop peak-voice
 sudo python3 peak/voice/connect.py check
 ```
 
-首次启动会创建新的 Hub 身份、索引配对密钥和语音凭据。三项服务分别只监听本机 3006、3016、18752。脚本不会接管已有网站、签发证书或修改防火墙。将 peak-map.conf 安装至 Nginx 的 http 上下文，将 peak-routes.conf 放入对应 HTTPS server 块。使用专用域名，未匹配的路径返回 404。当前配置只放行 App 需要的接口，Web 管理通过 SSH 隧道访问。已有共享站点应沿用其私有请求头清理规则，避免透传其他站点凭据。
+首次启动会创建新的 Hub 身份、索引配对密钥和语音凭据。四项服务分别只监听本机 3006、3016、3017、18752。脚本不会接管已有网站、签发证书或修改防火墙。将 peak-map.conf 安装至 Nginx 的 http 上下文，将 peak-routes.conf 放入对应 HTTPS server 块。使用专用域名，未匹配的路径返回 404。当前配置只放行 App 需要的接口，Web 管理通过 SSH 隧道访问。已有共享站点应沿用其私有请求头清理规则，避免透传其他站点凭据。
 
 ```sh
 sudo install -m 644 peak/deploy/peak-map.conf /etc/nginx/conf.d/peak-map.conf
@@ -44,10 +44,10 @@ sudo nginx -t && sudo systemctl reload nginx
 
 ## 保留历史的换机
 
-1. 先在新机校验安装包。安排空闲窗口，暂停写入，停止旧机 peak-index、peak-hapi 和 peak-voice。保留旧机作为回退，不让两个 Hub 同时写入。
+1. 先在新机校验安装包。安排空闲窗口，暂停写入，停止旧机 peak-index、peak-desktop、peak-hapi 和 peak-voice。保留旧机作为回退，不让两个 Hub 同时写入。
 2. 通过加密通道完整备份 /var/lib/peak-hapi、/var/lib/peak-index、/opt/peak-voice/token 和 /opt/peak-hapi/releases。包含数据库及 WAL、附件、Hub 身份、凭据、索引配对、更新包和清单。不要把这些数据混入通用离线包。保留 Mac 的 ~/.codex、~/.hapi、源码目录和原安卓签名材料。
-3. 在空白新机按上节安装，暂不开放公网。停止三项服务，分别将刚生成的目录和 token 移到受限的临时备份位置，再把旧数据恢复到原路径。两个 /var/lib 目录归新机 peak-hapi 用户与组，语音 token 归 root 且权限 0600，发布目录保持服务可读。确认 /etc/peak-hapi.env 的地址。旧 Hub 凭据和旧语音 token 必须配套。
-4. 启动三项服务，执行下方自检。恢复 TLS 和域名。如果地址变化，更新 Mac 和手机连接地址。手机验证登录、Mac 在线、项目索引、合成语音和更新下载，确认 APK 的版本、摘要和原签名。失败时停止新机服务，恢复旧地址和旧服务。切换期间避免产生两套新记录。
+3. 在空白新机按上节安装，暂不开放公网。停止四项服务，分别将刚生成的目录和 token 移到受限的临时备份位置，再把旧数据恢复到原路径。两个 /var/lib 目录归新机 peak-hapi 用户与组，语音 token 归 root 且权限 0600，发布目录保持服务可读。确认 /etc/peak-hapi.env 的地址。旧 Hub 凭据和旧语音 token 必须配套。
+4. 启动四项服务，执行下方自检。恢复 TLS 和域名。如果地址变化，更新 Mac 和手机连接地址。手机验证登录、Mac 在线、项目索引、合成语音和更新下载，确认 APK 的版本、摘要和原签名。失败时停止新机服务，恢复旧地址和旧服务。切换期间避免产生两套新记录。
 
 ## Mac 部署
 
@@ -226,3 +226,39 @@ bridge.sh 复制仓库中的 cli/src/codex/shared/projection.ts，使用原有�
 3. 在 peak 目录执行 `~/.hapi/peak/python-3.12/bin/python3.12 -B -m unittest discover`。在 android 目录执行 `gradle :app:testDebugUnitTest --tests '*PreviewTest' :core:data:testDebugUnitTest --tests '*HapiApiTest'`。检查主账号打开原图、同名覆盖提示、失败重试、会话 HTML 卡片、文件页预览及源码切换。不要把真实会话、图片、网页或令牌写进测试夹具。
 4. 安卓先走原图片接口，失败时用主账号 POST /api/peak/preview 请求当前同步会话的图片编号。Hub 核对绑定，Mac 从对应会话的 ImageView 等事件按编号定位路径，只读取匹配的图片。恢复单图上限 10 MiB。取回时发现文件比原事件明显更新会标注。Mac 私有目录 ~/.hapi/peak/preview-cache 存放首次成功取回的图片，限 128 MiB，超过 7 天的快照不再复用，启动和写入时清理。安卓同一聊天内复用最多 16 MiB 的恢复数据。原文件已删除且尚无快照时无法恢复。
 5. 点击 HTML 卡片才读取文件。支持会话工作目录及该会话助手明确引用的 Codex visualizations、下载和临时目录 HTML。主文件 UTF-8，最多 3 MiB。静态引用的同目录、子目录 CSS、JS、图片及字体按白名单打包，资源和页面总计最多 10 MiB。Hub 按一次请求临时接收分片，Mac 上传单片最多 1 MiB，沿用原代理设置。内嵌 HTML 直接在手机处理。每次预览使用独立离线域名，无原生脚本桥接。外部资源、动态请求、远程接口及依赖本地服务器的页面功能会受限。
+
+## peak.67 起的部署与验证
+
+本节取代旧版本中关于单个索引进程兼管远控、H.264 手机轮询和语音每次重识别尾段的说明。Hub 仍为官方 0.37.3，Mac 和服务端仍用 Python 3.12，无新增模型或三方依赖。
+
+### 现有服务器
+
+1. 确认没有正在执行的恢复、移除、录音和桌面共享。备份现有服务文件和反向代理配置。新机仍执行 server.sh。已有安装在 Linux 完整仓库运行下列命令，将路径换成实际 HTTPS 站点的 Peak 路由片段。脚本只插入远控路由，不替换其他站点规则。备份位置在输出中，切换失败自动恢复。
+
+   ```sh
+   (cd peak && python3 -B -m unittest discover)
+   sudo bash peak/deploy/upgrade-services.sh /etc/nginx/snippets/peak-routes.conf
+   sudo systemctl is-active peak-hapi peak-index peak-desktop peak-voice
+   ```
+
+2. 3016 负责索引、操作、预览、语音和更新。3017 只接收 /api/peak/desktop 前缀下的 Mac 与主账号请求，均仅监听回环。Nginx 关闭视频缓冲。后续只调整索引时单独重启 peak-index 即可。回滚时先恢复备份中的源文件和 site.conf，再重启原服务并检查 nginx -t 后重载。回滚到单进程版本时停用 peak-desktop。
+3. 操作编号按 Hub 用户隔离。新手机提交 Mac 操作后通过 POST /api/peak/mac/result 查回结果，断线后仅重试查询。索引进程内保留编号 5 分钟。超时、重启或编号失效时，核对原会话和实际结果后再操作，不自动重放。验证同一编号只执行一次，归档和删除仍分别要求二次确认。首页、通知与远控共用按会话授权筛选的状态批次，待回复只认当前轮次。
+4. 手机录音继续分块上传，服务端只在停顿、分段上限和收尾时送识别器。验证 60 秒样本累计送识别的 PCM 仍为 60 秒。只将标为不准确的录音送往 Mac 归档。
+
+### Mac
+
+1. 用 Bun 1.4.4 和 Node 运行 bridge.sh。脚本在固定基线中组装配套的 registry、runtime、设置和投影代码，执行 5 组回归，再编译、校验签名、生成 bridge-manifest.txt。mac.py 安装前复核二进制摘要。现有安装先备份，用同一目录的临时文件原子替换 ~/.hapi/peak/cli/bun-darwin-arm64/hapi，清单复制到 ~/.hapi/peak/cli/。运行中的 attach 下次连接加载新版。保留未结束任务。
+2. 备份并同步 worker.py、preview.py、reconnect.py 至 ~/.hapi/peak/，运行 `launchctl kickstart -k gui/$(id -u)/com.ypeak.peak-index`。比较切换前后活跃绑定。登录后检查项目清单、并发任务状态和监控页。RSS 可能含共享页，不能作为独占内存。对活跃绑定约每 4 秒增量检查图片事件，保留已有 7 天、128 MiB 缓存限制。捕获前被覆盖的文件无法保证还原原始版本。
+3. 用 peak/desktop/build.sh 构建 Peak Desktop 1.6.0，保留签名身份与原路径。临时签名升级后 macOS 可能要重新确认录屏和辅助功能。可在装有 Chrome、Node 和 Playwright 的 Mac 运行 `bash peak/desktop/tests/check-peer.sh` 检查合成帧。实际测试覆盖直连、弱网中继、窗口切换和退出。视频订阅按 7 秒周期续验，4 字节大端长度后跟 JSON 帧批次，零长度结束。切换窗口、断开及失去权限后停止旧订阅，视频请求不能续期控制权限。
+
+### Android
+
+先部署服务，再从 android/ 执行 README 中的单元及设备测试。验证黑白主题、授权、重连、附件和 HTML 刷新。用原签名显式指定递增的 peakVersionCode 与 hapiVersionName 构建 release。以下命令从项目根目录运行，依赖 Android Build Tools 的 apksigner 和 aapt。
+
+```sh
+python3 peak/deploy/android-release.py prepare /path/to/previous.apk /path/to/2279.apk '更新说明'
+# 将数字命名的 APK 和同目录生成的 candidate.json 传到服务器私有暂存目录。服务器运行
+sudo python3 peak/deploy/android-release.py publish /path/to/stage
+```
+
+previous.apk 应为登录后从当前更新入口下载并核对过的版本。脚本核对包名、证书、版本、旧摘要和新包内容，防止覆盖已发布文件。发布后再次通过手机使用的授权接口下载并与原包逐字节比较。回滚清单用 latest.before-版本码.json，已安装新版的手机需要更高版本码的新包。

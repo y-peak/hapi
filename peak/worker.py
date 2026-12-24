@@ -1,6 +1,7 @@
 """Mac-only bridge. Workspace selections are validated against local roots."""
 
 import json
+import threading
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 import reconnect
@@ -295,13 +296,37 @@ def upload_preview(store, task, allowed):
         print("preview upload", type(exc).__name__, flush=True)
 
 
+last_contact = 0.0
+
+
+def heartbeat():
+    # Only add traffic if the normal command loop is busy. Never consume a command here.
+    while True:
+        time.sleep(5)
+        if last_contact and 6 < time.monotonic() - last_contact < 120 and local.sock.is_socket():
+            try:
+                post(dict(heartbeat=True))
+            except Exception as error:
+                print("heartbeat", type(error).__name__, flush=True)
+
+
+def mac_operation(payload):
+    prepared = prepare(payload)
+    if prepared is not None and "ok" in prepared:
+        return prepared
+    return restore(payload=prepared or payload)
+
+
 def run():
+    global last_contact
     store = PreviewStore(codex, here / "preview-cache")
     transfers = ThreadPoolExecutor(max_workers=3, thread_name_prefix="peak-preview")
     monitor = Monitor(codex / "sessions")
     recovery = reconnect.Recovery(here / "reconnect.json")
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="peak-attach")
     job = None
+    operation = None
+    capture = None
     next_scan = 0
     rapid_until = 0
     previous = None
@@ -324,6 +349,8 @@ def run():
                     generation = (stamp.st_ino, stamp.st_ctime_ns)
                     live = reconnect.connections(local.base, reconnect.running(local.hapi, local.sock))
                     recovery.observe(generation, live, now)
+                    if capture is None or capture.done():
+                        capture = transfers.submit(store.follow, set(live) & set(titles))
                     next_scan = now + 4
                 except (OSError, subprocess.SubprocessError) as exc:
                     print("reconnect scan", type(exc).__name__, flush=True)
@@ -342,7 +369,18 @@ def run():
                 elif not key:
                     recovery.failed(tid, now)
                 next_scan = 0
+            if operation and operation[0].done() and "key" not in body:
+                future, key = operation
+                operation = None
+                try:
+                    result = future.result()
+                except Exception as exc:
+                    print("mac operation", type(exc).__name__, flush=True)
+                    result = dict(ok=False, error="操作未完成，请刷新核对")
+                body.update(key=key, result=result)
+                previous = None
             response = post(body)
+            last_contact = time.monotonic()
             if response.get("previews"):
                 rapid_until = time.monotonic() + 15
                 for task in response["previews"]:
@@ -359,6 +397,11 @@ def run():
                         ids = set(response["payload"]) & set(titles)
                         result = monitor.collect(ids)
                         if result.get("ok"):
+                            try:
+                                result = dict(result, processes=reconnect.process_usage(local.hapi, local.sock, ids))
+                            except (OSError, ValueError, subprocess.SubprocessError):
+                                pass
+                        if result.get("ok"):
                             pending = [t for t in ids if response["payload"][t]]
                             if pending:
                                 try:
@@ -370,6 +413,8 @@ def run():
                                 result = dict(ok=False)
                     elif response["op"] == "quota":
                         result = read_quota(unix_connect, local.sock)
+                    elif operation and response["op"] in ("release", "erase", "archive", "restore", "repair", "mac"):
+                        result = dict(ok=False, error="Mac 正在处理上一项操作")
                     elif job and (
                         response["op"] in ("release", "erase", "archive")
                         or (response["op"] == "mac"
@@ -378,13 +423,11 @@ def run():
                         result = dict(ok=False, error="正在恢复会话，请稍后重试")
                     elif response["op"] == "mac":
                         rapid_until = time.monotonic() + 60
-                        prepared = prepare(response["payload"])
-                        if prepared is not None and "ok" in prepared:
-                            result = prepared
+                        if response["payload"]["op"] in ("memory-get", "memory-set"):
+                            result = mac_operation(response["payload"])
                         else:
-                            result = restore(payload=prepared or response["payload"])
-                        if response["payload"]["op"] not in ("memory-get", "memory-set"):
-                            previous = None
+                            operation = (pool.submit(mac_operation, response["payload"]), response["key"])
+                            continue
                     elif response["op"] in ("erase", "archive"):
                         result = restore(tid=response["id"], removal=response["op"])
                     elif response["op"] == "release":
@@ -414,10 +457,10 @@ def run():
                         result = dict(ok=False, error="操作未完成，请刷新并检查 Mac 上的 Codex 共享模式")
                 body = dict(key=response["key"], result=result)
                 continue
-            if not job and next_scan and (candidate := recovery.next(time.monotonic())):
+            if not job and not operation and next_scan and (candidate := recovery.next(time.monotonic())):
                 tid, sid = candidate
                 job = (pool.submit(reconnect_one, tid, sid), tid, None)
-            time.sleep(0.65 if job or recovery.pending or time.monotonic() < rapid_until else 4)
+            time.sleep(0.65 if operation or job or recovery.pending or time.monotonic() < rapid_until else 4)
         except Exception as e:
             print("retry", type(e).__name__, flush=True)
             previous = None
@@ -426,4 +469,5 @@ def run():
 
 
 if __name__ == "__main__":
+    threading.Thread(target=heartbeat, daemon=True, name="peak-heartbeat").start()
     run()

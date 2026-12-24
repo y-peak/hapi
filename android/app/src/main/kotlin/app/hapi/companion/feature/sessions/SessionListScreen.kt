@@ -251,7 +251,7 @@ fun SessionListScreen(
                         val meta = row.summary.metadata
                         row.id to meta?.agentSessionId?.takeIf { meta.flavor == "codex" }
                     },
-                        state.searchQuery, state.hasActiveFilters, indexOwner = viewModel,
+                        state.searchQuery, state.hasActiveFilters, hubOffline = state.isOffline, indexOwner = viewModel,
                         sessions = if (state.lastRefreshedAt != null && !state.isOffline)
                             state.rows.associateBy { it.id } else emptyMap(),
                     ) { viewModel.refresh(false) }
@@ -262,7 +262,7 @@ fun SessionListScreen(
                 peak == null || peak.hiddenCopies.isEmpty() -> state.rows
                 else -> state.rows.filterNot { it.id in peak.hiddenCopies }
             }
-            if (state.isOffline) {
+            if (state.isOffline && (peak == null || state.searchQuery.isNotBlank())) {
                 OfflineNotice(lastRefreshedAt = state.lastRefreshedAt, onRetry = viewModel::refresh)
             }
             PullToRefreshBox(

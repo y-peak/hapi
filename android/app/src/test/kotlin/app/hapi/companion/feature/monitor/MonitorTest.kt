@@ -22,8 +22,8 @@ import kotlin.test.assertTrue
 class MonitorTest {
     @get:Rule val compose = createComposeRule()
     private val now = 1798156800L
-    private val data = JSONObject("""{"ok":true,"at":1798156800,"sessions":[
-        {"sid":"one","title":"App 开发与产品优化","state":"running","project":"Peak Remote",
+    private val data = JSONObject("""{"ok":true,"at":1798156800,"mac":{"cores":10,"load":1.8,"disk":150},"hub":{"cores":4,"load":0.4,"disk":50},"sessions":[
+        {"sid":"one","process":{"count":1,"rssKiB":102400,"cpu":0.7},"title":"App 开发与产品优化","state":"running","project":"Peak Remote",
         "report":{"latest":{"start":1798156500,"last":1798156799,"samples":[20,29,24,38,36,42,30,35.4],
         "output":5360,"model":"GPT-6.3-Astra","effort":"high","mode":"fast","tools":38},
         "days":[{"day":"2026-12-25","counts":[13000,12000,5300,3000,35],"model":"sample","turns":3},

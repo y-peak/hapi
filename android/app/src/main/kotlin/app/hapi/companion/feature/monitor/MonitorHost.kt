@@ -132,7 +132,7 @@ internal fun MonitorHost(hub: HubGraph?, content: @Composable () -> Unit) {
                 if (snapshot?.optBoolean("ok") == true) c.data = snapshot
                 if (snapshot != null) c.notice = when {
                     snapshot.optBoolean("offline") -> "Mac 已离线"
-                    snapshot.optBoolean("loading") -> "正在汇总 Mac 数据…"
+                    snapshot.optBoolean("loading") -> ""
                     !snapshot.optBoolean("ok") -> "未收到 Mac 的统计数据"
                     else -> ""
                 }

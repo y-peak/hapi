@@ -137,18 +137,16 @@ internal fun RemotePage(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("连接 Mac 主屏幕", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     val hint = when (link.stopReason) {
-                        "permission", "capture" -> "Mac 打开「系统设置 → 隐私与安全性 → 屏幕与系统音频录制」，允许 Peak Desktop。若已勾选仍无画面，移除旧条目并添加当前应用。重开应用后点「开始共享」。"
-                        "accessibility" -> "只看画面可取消「允许手机操作电脑」。要操作电脑，请先在 Mac 的「隐私与安全性 → 辅助功能」里允许 Peak Desktop。"
-                        "locked", "sleep" -> "请在 Mac 上解锁，打开 Peak Desktop，点「开始共享」。需要长时间查看时可先勾选「限时只读查看」。"
-                        "expired", "stopped" -> "请在 Mac 的 Peak Desktop 重新点「开始共享」，再点下方「连接」。"
-                        "offline" -> "请确认 Mac 联网且 Peak Desktop 仍在共享，然后点「连接」。"
-                        else -> "仅给 Codex 发任务可直接用下方输入区。查看桌面时，在 Mac 打开 Peak Desktop，按需勾选操作权限，再点「开始共享」。"
+                        "permission", "capture" -> "在 Mac「屏幕与系统音频录制」中允许 Peak Desktop，然后重开应用。"
+                        "accessibility" -> "在 Mac 辅助功能中允许 Peak Desktop 操作电脑。"
+                        "locked", "sleep" -> "解锁 Mac 后重新共享。"
+                        "offline" -> "请确认 Mac 已联网并开启共享。"
+                        else -> "在 Mac 的 Peak Desktop 点「开始共享」。"
                     }
-                    Text(hint,
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("使用已配对的 Hub 账号", Modifier.weight(1f),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(hint, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(onClick = { focus.clearFocus(); if (link.joining) link.disconnect() else link.connect() }) {
                             Text(if (link.joining) "取消" else "连接")
                         }
@@ -195,18 +193,15 @@ internal fun RemotePage(
                     FilterChip(controlMode, { controlMode = true; link.notice = "" }, { Text("控制 Mac") }, enabled = editable)
                 }
                 if (controlMode) {
-                    Text(if (link.control) "可说「切换到浏览器然后向下滚动」。逐步确认，输入后需单独回车。"
-                        else "直接操作桌面。请先连接 Mac 并开启操作权限。", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!link.control) Text("连接主屏幕并开启操作权限后可用",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (link.control && draft.isBlank()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Codex", "浏览器", "切换应用", "向上滚动", "向下滚动", "刷新", "保存", "按 Esc", "回车").forEach { label ->
                             AssistChip(onClick = { drafts = drafts + (slot to label) }, label = { Text(label) },
                                 enabled = editable && link.control && draft.isBlank())
                         }
                     }
                 } else {
-                    Text("把需求发给所选会话，忙时排队。无需连接桌面。", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val selected = rows.firstOrNull { it.id == target?.sid }
                     var outcome by remember(selected?.id, selected?.summary?.contentRevision) { mutableStateOf<String?>(null) }
                     LaunchedEffect(selected?.id, selected?.summary?.contentRevision, selected?.summary?.thinking) {
@@ -217,8 +212,18 @@ internal fun RemotePage(
                         }
                     }
                     if (selected != null) {
+                        val candidates = selected.summary.pendingRequests.map { it.id }
+                            .filter { app.hapi.companion.feature.sessions.isAsyncQuestion(it) }
+                        var confirmed by remember(selected.id, candidates, selected.summary.thinking) {
+                            mutableStateOf(emptySet<String>())
+                        }
+                        LaunchedEffect(selected.id, candidates, selected.summary.thinking) {
+                            if (candidates.isNotEmpty() && selected.summary.thinking) {
+                                confirmed = link.confirmedQuestions(selected.id)
+                            }
+                        }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            selected.turnBadge(outcome)?.let { TurnLabel(it) }
+                            selected.turnBadge(outcome, confirmed)?.let { TurnLabel(it) }
                             Spacer(Modifier.weight(1f))
                             if (onOpenSession != null) {
                                 TextButton({ onOpenSession(selected.id) }, enabled = editable && !link.speaking) {

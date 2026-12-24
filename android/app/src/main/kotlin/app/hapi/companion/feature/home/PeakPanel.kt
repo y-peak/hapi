@@ -52,6 +52,7 @@ internal class HomeFeed(
 internal fun PeakPanel(
     api: HapiApi, open: (String) -> Unit, onRemoved: (String) -> Unit, visible: Map<String, String?>,
     query: String, filters: Boolean,
+    hubOffline: Boolean = false,
     indexOwner: app.hapi.companion.feature.sessions.SessionListViewModel? = null,
     sessions: Map<String, app.hapi.companion.feature.sessions.SessionRowUi> = emptyMap(),
     selection: HomeTabSelection = indexOwner?.homeTab ?: remember(api) { HomeTabSelection() },
@@ -63,12 +64,6 @@ internal fun PeakPanel(
     val scope = rememberCoroutineScope()
     var state by remember(api) { mutableStateOf(indexOwner?.peakSidebar?.let(::JSONObject)) }
     val firstScreen = app.hapi.companion.LocalFirstScreen.current
-    var fallback by remember(api) { mutableStateOf(false) }
-    if (state == null) LaunchedEffect(api) {
-        // A slow index should not prevent access to the ordinary Hub rows.
-        delay(1600)
-        fallback = true
-    }
     LaunchedEffect(state) { indexOwner?.peakSidebar = state?.toString() }
     var failed by remember { mutableStateOf(false) }
     var challenge by remember { mutableStateOf<Pair<MacThread, String>?>(null) }
@@ -153,9 +148,9 @@ internal fun PeakPanel(
         }
     }
     if (state != null || failed) SideEffect { firstScreen?.complete(Unit) }
-    val online = !failed && state?.optBoolean("online") == true
+    val online = !failed && !hubOffline && state?.optBoolean("online") == true
     val status = when {
-        failed -> "网络重连中"
+        failed || hubOffline -> "网络重连中"
         state == null -> "正在连接"
         online -> "Mac 在线"
         else -> "Mac 离线"
@@ -272,11 +267,11 @@ internal fun PeakPanel(
     FeedTabs(feed, tab) { selection.current = it }
     if (busy && restoring == null && updates?.offer == null) LinearProgressIndicator(Modifier.fillMaxWidth())
     val empty = when {
-        failed -> "暂时连不上服务器，正在重试…"
-        state == null -> "正在读取会话…"
+        failed -> "下拉刷新会话"
+        state == null -> ""
         query.isNotBlank() -> "没有找到匹配的会话"
         filters && tab != FeedTab.Local -> "没有符合筛选条件的会话"
-        tab == FeedTab.Synced -> "还没有同步的会话。可在「仅本地」中选择恢复。"
+        tab == FeedTab.Synced -> "暂无已同步会话"
         tab == FeedTab.Local -> "没有待恢复的本地会话"
         !online -> "Mac 离线，暂时没有可显示的会话"
         else -> "在 Mac 上新建 Codex 对话后，标题会显示在这里。"
@@ -318,7 +313,7 @@ internal fun PeakPanel(
     val revealed = remember(api, tab, query, filters, busy, failed) { mutableStateOf<String?>(null) }
     fun badge(item: MacThread) = if (online) sessions[item.sid]?.turnBadge(
         outcomes[item.sid to idle[item.sid]], confirmed[item.sid].orEmpty()) else null
-    return HomeFeed(feed, tab, empty, { reload++ }, hidden, state == null && !failed && !fallback, groups, ::badge) { item ->
+    return HomeFeed(feed, tab, empty, { reload++ }, hidden, state == null && !failed, groups, ::badge) { item ->
         MacRow(item, online, busy, failed,
             restore = { if (item.frozen) action(item, "repair", item.sid) else action(item, "restore") },
             remove = { confirm = item },

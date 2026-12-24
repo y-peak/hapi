@@ -13,6 +13,7 @@ import pathlib
 import re
 import shutil
 import sqlite3
+import sys
 import threading
 import time
 import urllib.request
@@ -48,6 +49,37 @@ lock = threading.RLock()
 commands = {}
 confirmations = {}
 recent_requests = {}
+operations = {}
+
+
+def prune_operations():
+    """Under lock. Retain receipts across HTTP disconnects. Never replay a write."""
+    now = time.monotonic()
+    for key, (created, slot, cmd) in list(operations.items()):
+        if not cmd["event"].is_set() and now - created > (120 if cmd["sent"] else 25):
+            cmd["result"] = dict(ok=False, error="未确认执行结果，请刷新核对" if cmd["sent"] else "Mac 未接收操作")
+            cmd["event"].set()
+        if slot is not None and cmd["event"].is_set() and commands.get(slot) is cmd:
+            del commands[slot]
+        if now - created > 300:
+            del operations[key]
+
+
+def receipt(cmd, timeout):
+    if cmd["event"].wait(timeout):
+        return cmd["result"]
+    return dict(ok=False, pending=True, error="Mac 仍在处理，请稍后刷新")
+
+
+def mac_result(claims, key):
+    with lock:
+        prune_operations()
+        entry = operations.get((claims.get("uid"), key))
+        if not entry or (entry[2].get("owner_only") and not desktop_owner(claims)):
+            return dict(ok=False, error="未找到操作，请刷新核对")
+        cmd = entry[2]
+    return receipt(cmd, 7)
+
 hub = "http://127.0.0.1:3006/api/"
 release = P("/opt/peak-hapi/releases")
 
@@ -139,6 +171,9 @@ def online():
 def agent(data):
     global titles, seen, sidebar
     with lock:
+        if data.get("heartbeat") is True:
+            seen = time.monotonic()
+            return dict(ok=True)
         if "titles" in data:
             sidebar = data.get("sidebar")
             new = {str(uuid.UUID(k)): str(v)[:100] for k, v in data["titles"].items()}
@@ -154,6 +189,7 @@ def agent(data):
                 cmd["result"] = data["result"]
                 cmd["event"].set()
                 break
+        prune_operations()
         for tid, cmd in commands.items():
             if not cmd["sent"]:
                 cmd["sent"] = True
@@ -263,7 +299,7 @@ def monitor_status(auth):
                          "question" if pending and active else "tool" if active and latest.get("working")
                          else "running" if active else "idle")
                 rows.append(dict(sid=sid, title=titles[tid], project=projects.get(project, "未分组"),
-                                 state=state, report=report, queued=queues.get(sid), since=since))
+                                 state=state, report=report, process=result.get("processes", {}).get(tid), queued=queues.get(sid), since=since))
             return dict(ok=True, at=result["at"], sessions=rows, hub=health,
                         mac={k: result[k] for k in ("load", "cores", "disk")})
     finally:
@@ -285,11 +321,27 @@ def tasks(auth, ids):
                    if tid in titles and v["active"] and v["sid"] in ids}
         if not mapping:
             return dict(ok=True, states={})
-        if not online() or op in commands:
-            return dict(ok=False)
-        cmd = dict(op=op, key=uuid.uuid4().hex, event=threading.Event(),
-                   sent=False, payload=list(mapping))
-        commands[op] = cmd
+        if not online():
+            return dict(ok=False, offline=True)
+        # Coalesce before dispatch. Once sent, join only a covering batch.
+        # Each waiter filters the result through its own authorized binding.
+        for slot, cmd in commands.items():
+            if cmd["op"] != op or cmd["event"].is_set():
+                continue
+            union = list(dict.fromkeys([*cmd["payload"], *mapping]))
+            if set(mapping).issubset(cmd["payload"]):
+                break
+            if not cmd["sent"] and len(union) <= 16:
+                cmd["payload"] = union
+                break
+        else:
+            if sum(c["op"] == op for c in commands.values()) >= 16:
+                return dict(ok=False, busy=True)
+            slot = op if op not in commands else op + "-" + uuid.uuid4().hex
+            cmd = dict(op=op, key=uuid.uuid4().hex, event=threading.Event(),
+                       sent=False, payload=list(mapping), waiters=0)
+            commands[slot] = cmd
+        cmd["waiters"] += 1
     try:
         if not cmd["event"].wait(12) or not cmd["result"].get("ok"):
             return dict(ok=False)
@@ -298,7 +350,9 @@ def tasks(auth, ids):
                     states={mapping[t]: v for t, v in result["states"].items() if t in mapping})
     finally:
         with lock:
-            commands.pop(op, None)
+            cmd["waiters"] -= 1
+            if not cmd["waiters"]:
+                commands.pop(slot, None)
 
 
 MEMORY_MODES = ("all", "read", "write", "off", "default")
@@ -318,10 +372,12 @@ def phone_mac(auth, claims, payload):
             if len(matches) != 1:
                 return dict(ok=False, error="未关联 Mac 原会话，请先恢复同步")
             payload["tid"] = matches[0]
+    if payload.pop("async", None) == "1":
+        return mac(payload, claims.get("uid"), asynchronous=True)
     return mac(payload)
 
 
-def mac(payload):
+def mac(payload, uid=None, asynchronous=False):
     if (not isinstance(payload, dict) or not all(isinstance(v, str) for v in payload.values())
             or not re.fullmatch("[0-9a-f-]{36}", payload.get("key", ""))):
         return dict(ok=False, error="无效请求")
@@ -344,8 +400,15 @@ def mac(payload):
                 ({"memory"} if payload.get("op") == "start" and payload.get("memory") in MEMORY_MODES else set()))
               or payload["op"] not in ("list", "folder", "project", "start")):
             return dict(ok=False, error="无效请求")
+        prune_operations()
+        identity = (uid, payload["key"])
+        if identity in operations:
+            existing = operations[identity][2]
+            if existing.get("payload") != payload:
+                return dict(ok=False, error="请求编号冲突")
+            return receipt(existing, 0)
         if not online() or slot in commands:
-            return dict(ok=False, error="Mac 离线或正忙，请稍后重试")
+            return dict(ok=False, error="Mac 正忙，请稍后重试" if online() else "Mac 离线")
         if payload["op"] not in ("list", "memory-get"):
             now = time.monotonic()
             for key, at in list(recent_requests.items()):
@@ -355,17 +418,45 @@ def mac(payload):
                 return dict(ok=False, error="请求已提交，请刷新列表")
             recent_requests[payload["key"]] = now
         cmd = dict(op="mac", key=uuid.uuid4().hex, event=threading.Event(), sent=False, payload=payload)
+        cmd["owner_only"] = payload["op"].startswith("memory-") or "memory" in payload
+        operations[identity] = (time.monotonic(), slot, cmd)
         commands[slot] = cmd
-    try:
-        if cmd["event"].wait(48):
-            return cmd["result"]
-        return dict(ok=False, error="等待 Mac 超时，请先刷新确认结果")
-    finally:
+    return receipt(cmd, 0 if asynchronous else 23)
+
+
+def submit_action(auth, claims, key, op, tid, token):
+    """Run long Mac/Hub operations outside the proxy request deadline."""
+    if not re.fullmatch("[a-f0-9-]{36}", key):
+        return dict(ok=False, error="无效的操作编号")
+    identity = (claims.get("uid"), key)
+    fingerprint = (op, tid, hashlib.sha256(str(token).encode()).digest())
+    with lock:
+        prune_operations()
+        if identity in operations:
+            existing = operations[identity][2]
+            if existing.get("fingerprint") != fingerprint:
+                return dict(ok=False, error="请求编号冲突")
+            return receipt(existing, 0)
+        if sum(not c["event"].is_set() for _, _, c in operations.values()) >= 16:
+            return dict(ok=False, error="请等待当前操作完成")
+        cmd = dict(sent=True, event=threading.Event(), fingerprint=fingerprint)
+        operations[identity] = (time.monotonic(), None, cmd)
+
+    def execute():
+        try:
+            result = action(auth, op, tid, token, background=True)
+        except Exception as exc:
+            print("session action", type(exc).__name__, flush=True)
+            result = dict(ok=False, error="未确认操作结果，请刷新核对")
         with lock:
-            commands.pop(slot, None)
+            cmd["result"] = result
+            cmd["event"].set()
+
+    threading.Thread(target=execute, daemon=True, name="peak-action").start()
+    return receipt(cmd, 0)
 
 
-def action(auth, op, tid, token=""):
+def action(auth, op, tid, token="", *, background=False):
     requester = hashlib.sha256(auth.encode()).digest()
     with lock:
         for key, entry in list(confirmations.items()):
@@ -418,7 +509,7 @@ def action(auth, op, tid, token=""):
                 return dict(ok=False, error="Mac 当前离线")
             with lock:
                 cmd["sent"] = False
-            if not cmd["event"].wait(23):
+            if not cmd["event"].wait(80 if background else 23):
                 return dict(ok=False, error="Mac 未确认，请刷新检查会话")
             if not cmd["result"].get("ok"):
                 return cmd["result"]
@@ -443,8 +534,8 @@ def action(auth, op, tid, token=""):
             return dict(ok=tid not in bindings(auth))
         if not online():
             return dict(ok=False, error="Mac 当前离线")
-        # Return before the 40s reverse-proxy deadline. A long replay can finish later.
-        if not cmd["event"].wait(30 if op == "repair" else 23):
+        # The background job survives HTTP disconnects; legacy inline callers have a 40s proxy deadline.
+        if not cmd["event"].wait(85 if background else 30 if op == "repair" else 23):
             return dict(ok=False, error="等待 Mac 超时，请稍后刷新")
         if op == "repair" and cmd["result"].get("ok"):
             current = bindings(auth).get(tid)
@@ -470,6 +561,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def video_request(self):
+        n = int(self.headers.get("Content-Length", 0))
+        if not 0 < n <= 1024:
+            return self.send({}, 400)
+        data = json.loads(self.rfile.read(n))
+        if not isinstance(data, dict):
+            return self.send({}, 400)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        self.connection.settimeout(3)
+        for frame in desktop.video_stream(data):
+            body = json.dumps(frame, separators=(",", ":")).encode()
+            self.wfile.write(len(body).to_bytes(4, "big") + body)
+        self.wfile.write(bytes(4))
 
     def desktop_request(self, mac=False, owner=False):
         try:
@@ -560,6 +669,8 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < n <= 2097152:
                 return self.send({}, 400)
             reply = agent(json.loads(self.rfile.read(n)))
+            if reply.get("ok"):
+                return self.send(reply)
             jobs = previews.take()
             if jobs:
                 reply["previews"] = jobs
@@ -581,10 +692,10 @@ class Handler(BaseHTTPRequestHandler):
             if not desktop_owner(claims):
                 return self.send({}, 403)
             return self.send(balance.get(refresh=path.endswith("/refresh")))
-        if path == "/api/peak/desktop" and self.command == "POST":
+        if path in ("/api/peak/desktop", "/api/peak/desktop/video") and self.command == "POST":
             if not desktop_owner(claims):
                 return self.send({}, 403)
-            return self.desktop_request(owner=True)
+            return self.video_request() if path.endswith("/video") else self.desktop_request(owner=True)
         if path == "/api/peak/voice" and self.command == "POST":
             return self.voice_request(auth)
         if self.command == "GET":
@@ -611,6 +722,11 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < n <= 1024:
                 return self.send({}, 400)
             return self.send(tasks(auth, json.loads(self.rfile.read(n))))
+        if path == "/api/peak/mac/result" and self.command == "POST":
+            n = int(self.headers.get("Content-Length", 0))
+            if n != 36:
+                return self.send({}, 400)
+            return self.send(mac_result(claims, self.rfile.read(n).decode("ascii")))
         if path == "/api/peak/mac" and self.command == "POST":
             n = int(self.headers.get("Content-Length", 0))
             if not 0 < n <= 8192:
@@ -624,19 +740,33 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < n <= 256:
                     return self.send({}, 400)
                 token = json.loads(self.rfile.read(n)).get("sid" if match.group(1) == "repair" else "token")
+            key = self.headers.get("X-Peak-Operation")
+            if key and not match.group(1).endswith("-request"):
+                return self.send(submit_action(auth, claims, key, *match.groups(), token))
             return self.send(action(auth, *match.groups(), token))
         self.send({}, 404)
 
     def do_GET(self):
         try:
             self.handle_request()
-        except Exception:
-            self.send(dict(ok=False, error="服务暂忙，请刷新后重试"), 503)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as exc:
+            print("peak request failed", type(exc).__name__, flush=True)
+            try:
+                self.send(dict(ok=False, error="服务暂忙，请刷新后重试"), 503)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
     do_POST = do_GET
 
 
 if __name__ == "__main__":
-    threading.Thread(target=desktop.sweep, daemon=True).start()
-    threading.Thread(target=stream.sweep, daemon=True).start()
-    ThreadingHTTPServer(("127.0.0.1", 3016), Handler).serve_forever()
+    media = "--desktop" in sys.argv
+    threading.Thread(target=desktop.sweep if media else stream.sweep, daemon=True).start()
+    class RoutedHandler(Handler):
+        def handle_request(self):
+            if self.path.startswith("/api/peak/desktop") != media:
+                return self.send({}, 404)
+            super().handle_request()
+    ThreadingHTTPServer(("127.0.0.1", 3017 if media else 3016), RoutedHandler).serve_forever()

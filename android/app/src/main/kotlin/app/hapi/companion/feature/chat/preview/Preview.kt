@@ -150,19 +150,25 @@ internal suspend fun readPage(page: Page, fetch: PreviewFetch): Document = withC
 @Composable internal fun PreviewDialog(page: Page, fetch: PreviewFetch, close: () -> Unit) {
     var reload by remember(page) { mutableIntStateOf(0) }
     var source by remember(page) { mutableStateOf(false) }
-    var data by remember(page, reload) { mutableStateOf<Document?>(null) }
+    var data by remember(page) { mutableStateOf<Document?>(null) }
+    var revision by remember(page) { mutableIntStateOf(0) }
+    var loading by remember(page, reload) { mutableStateOf(true) }
     var error by remember(page, reload) { mutableStateOf<String?>(null) }
     LaunchedEffect(page, reload) {
         try {
             data = readPage(page, fetch)
+            revision++
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
-            error = when ((e as? ApiError)?.status) {
+            val code = (e as? ApiError)?.status
+            if (code in listOf(401, 403, 404)) data = null
+            error = when (code) {
+                401 -> "请重新登录 Hub"
                 403 -> "请使用 Hub 主账号查看"
                 503, 504 -> "Mac 暂未响应，请稍后重试"
-                else -> "无法打开 HTML，请检查文件是否还在原位置或超出预览范围。"
+                else -> "无法打开预览，请检查源文件"
             }
-        }
+        } finally { loading = false }
     }
     Dialog(onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -172,12 +178,15 @@ internal suspend fun readPage(page: Page, fetch: PreviewFetch): Document = withC
                     IconButton(onClick = close) { Icon(painterResource(R.drawable.ic_sym_close), "关闭") }
                     Text(page.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium)
-                    TextButton(onClick = { source = !source }, enabled = data != null) { Text(if (source) "预览" else "源码") }
-                    IconButton(onClick = { reload++ }) { Icon(painterResource(R.drawable.ic_sym_refresh), "重新加载") }
+                    if (data != null) TextButton(onClick = { source = !source }) { Text(if (source) "预览" else "源码") }
+                    IconButton(onClick = { reload++ }, enabled = !loading) { Icon(painterResource(R.drawable.ic_sym_refresh), "重新加载") }
                 }
                 val doc = data
+                if (doc != null && error != null) Text("刷新失败 · 保留上次预览",
+                    Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
+                if (loading && doc != null) LinearProgressIndicator(Modifier.fillMaxWidth())
                 when {
-                    error != null -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    error != null && doc == null -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(error!!)
                         TextButton(onClick = { reload++ }) { Text("重试") }
                     }
@@ -187,10 +196,10 @@ internal suspend fun readPage(page: Page, fetch: PreviewFetch): Document = withC
                             fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                     }
                     else -> {
-                        if (doc.missing > 0) Text("离线预览 · 部分外部或缺失资源未加载",
+                        if (doc.missing > 0) Text("部分资源未加载",
                             Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OfflinePage(doc)
+                        key(page, revision) { OfflinePage(doc) }
                     }
                 }
             }

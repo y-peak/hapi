@@ -16,8 +16,23 @@ patch -s -d "$tmp" -p1 < peak/bridge-current-turn.patch
 cp cli/src/codex/shared/projection.ts "$tmp/cli/src/codex/shared/projection.ts"
 cp cli/src/codex/shared/settings.ts "$tmp/cli/src/codex/shared/settings.ts"
 patch -s -d "$tmp" -p1 < peak/bridge-settings.patch
+# Ownership checks and the callers that identify fresh allocations are a unit.
+cp cli/src/codex/shared/{registry,runtime}.ts "$tmp/cli/src/codex/shared/"
+# Exercise the assembled tree, including the same regressions as the private checkout.
+for suite in attachedHistory projection registry root settings; do
+    cp "cli/src/codex/shared/$suite.test.ts" "$tmp/cli/src/codex/shared/"
+done
+revision=$(git rev-parse HEAD)
 cd "$tmp"
 bun install --frozen-lockfile --ignore-scripts --filter ./cli
 cd cli
+bun run vitest run src/codex/shared/{attachedHistory,projection,registry,root,settings}.test.ts
 bun run scripts/build-executable.ts --outdir "$out"
-"$out/bun-darwin-arm64/hapi" --version
+binary="$out/bun-darwin-arm64/hapi"
+"$binary" --version
+codesign -v "$binary"
+{
+    printf 'base=%s\ncheckout=%s\n' "$base" "$revision"
+    shasum -a 256 src/codex/shared/{attachedHistory,projection,registry,root,runtime,settings}.ts
+    (cd "$out" && shasum -a 256 bun-darwin-arm64/hapi)
+} >"$out/bridge-manifest.txt"

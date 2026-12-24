@@ -15,6 +15,14 @@ class RecoveryTest(unittest.TestCase):
         self.tid, self.sid = str(uuid.uuid4()), str(uuid.uuid4())
         self.live = {self.tid: self.sid}
 
+    def test_process_usage_aggregates_exact_attachments_without_arguments(self):
+        from reconnect import process_usage
+        from unittest.mock import patch
+        row = f"  8192  1.5 /fixture/hapi attach {self.tid} --socket /fixture/a"
+        with patch("subprocess.check_output",return_value=row+"\n"+row+" --new-view\n"+row+" other"):
+            self.assertEqual(process_usage("/fixture/hapi", "/fixture/a", [self.tid]),
+                             {self.tid: dict(count=2,rssKiB=16384,cpu=3.0)})
+
     def test_restart_recovers_only_previously_attached(self):
         state = Recovery(self.path)
         state.observe(1, self.live, 0)

@@ -106,6 +106,32 @@ class PreviewTest {
         assertEquals(text, block.text)
     }
 
+    @Test fun reloadKeepsExistingPageOnlyForTemporaryFailures() {
+        val count = java.util.concurrent.atomic.AtomicInteger()
+        compose.setContent {
+            HapiTheme {
+                PreviewDialog(Page("测试", "index.html"), { _, _ ->
+                    when (count.incrementAndGet()) {
+                        2 -> throw java.io.IOException("offline")
+                        3 -> throw app.hapi.data.api.ApiError(403)
+                        else -> """{"ok":true,"html":"<html>原稿</html>","assets":[]}"""
+                    }
+                }) {}
+            }
+        }
+        fun waitFor(text: String) = compose.waitUntil(4000) {
+            compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        waitFor("源码")
+        compose.onNodeWithText("源码").performClick()
+        compose.onNodeWithContentDescription("重新加载").performClick()
+        waitFor("刷新失败")
+        compose.onNodeWithText("原稿", substring = true).assertExists()
+        compose.onNodeWithContentDescription("重新加载").performClick()
+        waitFor("请使用 Hub 主账号")
+        compose.onNodeWithText("原稿", substring = true).assertDoesNotExist()
+    }
+
     @Test fun fetchAndRenderSource() {
         val doc = kotlinx.coroutines.runBlocking {
             readPage(Page("mock", "index.html")) { _, _ ->

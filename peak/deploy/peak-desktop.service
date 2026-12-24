@@ -1,0 +1,16 @@
+[Unit]
+Description=Peak desktop relay
+After=peak-hapi.service
+[Service]
+User=peak-hapi
+WorkingDirectory=/var/lib/peak-index
+ExecStart=/usr/bin/python3 /opt/peak-hapi/server.py --desktop
+Restart=always
+UMask=0077
+ProtectSystem=strict
+ReadOnlyPaths=/var/lib/peak-index
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target

@@ -420,18 +420,27 @@ struct ViewRequest {
             do {
                 let (filter, config) = try await plan(selected,compact:false)
                 try await capture.start(filter,config)
+                let fullWidth = config.width, fullHeight = config.height
+                var reduced = false
                 let display = CGMainDisplayID(), bounds = CGDisplayBounds(display)
                 let started = Date()
                 while share == id && viewer == client && !Task.isCancelled && generation == captureGeneration {
                     guard unlocked(), Date() < until else { stop(reason: Date() >= until ? "expired" : "locked"); return }
                     guard CGMainDisplayID() == display, CGDisplayBounds(display) == bounds else { return }
+                    let reduce = !direct && relayKey != nil && encoder.compact
+                    if reduced != reduce && relayTask == nil {
+                        let scale = reduce ? min(1.0, 1024.0 / Double(max(fullWidth, fullHeight))) : 1.0
+                        try await capture.resize(config, width:Int(Double(fullWidth)*scale), height:Int(Double(fullHeight)*scale))
+                        reduced = reduce
+                        continue
+                    }
                     if let pixel = try capture.take(), let front = NSWorkspace.shared.frontmostApplication {
                         peer?.publish(pixel)
                         let frame = Snapshot(id:token(),time:Date(),pid:front.processIdentifier,display:display,bounds:bounds)
                         lastVideo = frame
                         // One in flight. Capture continues during network delays and drops obsolete frames.
                         if let key = relayKey, !direct, relayTask == nil, Date() >= nextSend {
-                            nextSend = Date().addingTimeInterval(0.083)
+                            nextSend = Date().addingTimeInterval(encoder.interval)
                             relayTask = Task {
                                 defer { if generation == captureGeneration { relayTask = nil } }
                                 do {
@@ -443,7 +452,10 @@ struct ViewRequest {
                                         "window":selected,"relayKey":key,"frame":frame.id,
                                         "video":packet.base64EncodedString(),"key":isKey])
                                     guard !Task.isCancelled, generation == captureGeneration else { return }
-                                    if reply["ok"] as? Bool == true { lastRelay = Date() }
+                                    if reply["ok"] as? Bool == true {
+                                        lastRelay = Date()
+                                        encoder.observe(Date().timeIntervalSince(frame.time))
+                                    }
                                     else { encoder.refresh() }
                                 } catch { encoder.refresh() }
                             }

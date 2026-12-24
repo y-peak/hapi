@@ -7,6 +7,20 @@ final class RelayEncoder {
     private var width = 0, height = 0
     private var lastKey = -Double.infinity
     private var force = true
+    private var pressure = 0
+    private(set) var compact = false
+    var interval: TimeInterval { compact ? 0.166 : 0.083 }
+
+    // Use separate enter/exit thresholds so one late frame cannot cause flapping.
+    func observe(_ elapsed: TimeInterval) {
+        if compact {
+            pressure = elapsed < 0.12 ? pressure + 1 : 0
+            if pressure >= 18 { compact = false; pressure = 0; refresh() }
+        } else {
+            pressure = elapsed > 0.24 ? pressure + 1 : 0
+            if pressure >= 4 { compact = true; pressure = 0; refresh() }
+        }
+    }
     func refresh() { force = true }
     deinit { if let session { VTCompressionSessionInvalidate(session) } }
 
@@ -24,8 +38,8 @@ final class RelayEncoder {
             kVTCompressionPropertyKey_RealTime:true,
             kVTCompressionPropertyKey_AllowFrameReordering:false,
             kVTCompressionPropertyKey_ProfileLevel:kVTProfileLevel_H264_Baseline_AutoLevel,
-            kVTCompressionPropertyKey_AverageBitRate:1_900_000,
-            kVTCompressionPropertyKey_ExpectedFrameRate:12,
+            kVTCompressionPropertyKey_AverageBitRate:compact ? 780_000 : 1_900_000,
+            kVTCompressionPropertyKey_ExpectedFrameRate:compact ? 6 : 12,
             kVTCompressionPropertyKey_MaxKeyFrameInterval:12,
         ]
         guard VTSessionSetProperties(codec,propertyDictionary:properties as CFDictionary) == noErr else {

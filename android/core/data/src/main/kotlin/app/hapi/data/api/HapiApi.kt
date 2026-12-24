@@ -96,6 +96,8 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -197,13 +199,62 @@ class HapiApi internal constructor(
 
     /** Normalized hub origin this instance talks to. */
     val hubUrl: String = baseUrl.toString().removeSuffix("/")
-    suspend fun peakMac(payload: String): String = requestText(
-        "POST", url("api", "peak", "mac").build(), payload.toRequestBody(JSON_MEDIA_TYPE), tier = CallTimeoutTier.ARCHIVE,
-    )
+    // Submit writes once. Only poll the caller-bound receipt after ambiguous delivery.
+    suspend fun peakMac(payload: String): String {
+        val fields = HapiJson.parseToJsonElement(payload) as JsonObject
+        val key = (fields.getValue("key") as JsonPrimitive).content
+        val submit = JsonObject(fields + ("async" to JsonPrimitive("1"))).toString()
+        return peakOperation(url("api", "peak", "mac").build(), submit, key)
+    }
+
+    private suspend fun peakOperation(endpoint: HttpUrl, submit: String, key: String): String {
+        val started = System.nanoTime()
+        var first = true
+        var failures = 0
+        while (true) {
+            val path = if (first) endpoint else url("api", "peak", "mac", "result").build()
+            val operation = if (first) key else null
+            val body = if (first) submit else key
+            first = false
+            try {
+                val result = executeRaw("POST", path, body.toRequestBody(JSON_MEDIA_TYPE), client,
+                    CallTimeoutTier.ARCHIVE, operation)
+                if ((HapiJson.parseToJsonElement(result) as JsonObject)["pending"] != JsonPrimitive(true)) return result
+                failures = 0
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                if (e !is IOException && (e !is ApiError || e.status !in 502..504)) throw e
+                if (++failures > 3) throw e
+                kotlinx.coroutines.delay(500L * failures)
+            }
+            if (System.nanoTime() - started > TimeUnit.SECONDS.toNanos(125)) {
+                return """{"ok":false,"error":"未确认执行结果，请刷新核对"}"""
+            }
+        }
+    }
 
     suspend fun peakDesktop(payload: String): String = requestText(
         "POST", url("api", "peak", "desktop").build(), payload.toRequestBody(JSON_MEDIA_TYPE),
     )
+
+    /** Bounded H.264 batches, separate from input and viewer lease renewals. */
+    fun peakVideo(payload: String) = channelFlow<String> {
+        val req = Request.Builder().url(url("api", "peak", "desktop", "video").build())
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE)).build()
+        client.newCall(req).consume { response ->
+            if (!response.isSuccessful) throw ApiError.from(response.code, "")
+            val input = java.io.DataInputStream(checkNotNull(response.body).byteStream())
+            while (true) {
+                val size = input.readInt()
+                if (size == 0) break
+                if (size !in 1..1_510_000) throw IOException("Invalid video batch")
+                val bytes = ByteArray(size)
+                input.readFully(bytes)
+                // A slow consumer resumes from the last accepted frame instead of growing a queue.
+                if (trySend(String(bytes, Charsets.UTF_8)).isFailure) break
+            }
+        }
+    }.buffer(2)
 
     suspend fun peakStatus(): String = requestText("GET", url("api", "peak", "status").build())
 
@@ -253,12 +304,16 @@ class HapiApi internal constructor(
             require(token.matches(Regex("[a-f0-9]{32}")))
             "{\"token\":\"$token\"}"
         } else "{}"
-        return requestText("POST", url("api", "peak", action, id).build(), body.toRequestBody(JSON_MEDIA_TYPE), tier = CallTimeoutTier.ARCHIVE)
+        val endpoint = url("api", "peak", action, id).build()
+        if (action.endsWith("-request")) {
+            return requestText("POST", endpoint, body.toRequestBody(JSON_MEDIA_TYPE), tier = CallTimeoutTier.ARCHIVE)
+        }
+        return peakOperation(endpoint, body, java.util.UUID.randomUUID().toString())
     }
 
     suspend fun peakDownload(target: java.io.File, code: Int, progress: (Int) -> Unit) {
         val req = Request.Builder().url(url("api", "peak", "apk", code.toString()).build()).build()
-        client.newCall(req).apply { timeout().timeout(120, java.util.concurrent.TimeUnit.SECONDS) }.await().use { res ->
+        client.newCall(req).apply { timeout().timeout(120, java.util.concurrent.TimeUnit.SECONDS) }.consume { res ->
             check(res.isSuccessful)
             val body = checkNotNull(res.body)
             check(body.contentLength() in 1..80_000_000L)
@@ -351,13 +406,16 @@ class HapiApi internal constructor(
         body: RequestBody?,
         baseClient: OkHttpClient,
         tier: CallTimeoutTier,
+        operation: String? = null,
     ): String {
         val (callClient, timeoutMs) = resolveClientAndTimeout(method, baseClient, tier)
-        val request = Request.Builder().url(url).method(method, body).build()
+        val request = Request.Builder().url(url).method(method, body).apply {
+            operation?.let { header("X-Peak-Operation", it) }
+        }.build()
         val call = callClient.newCall(request)
         val startedNanos = System.nanoTime()
         try {
-            return call.await().use { response ->
+            return call.consume { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw ApiError.from(response.code, text)
                 text
@@ -392,7 +450,9 @@ class HapiApi internal constructor(
         tier: CallTimeoutTier = CallTimeoutTier.DEFAULT,
     ): T {
         val text = executeRaw(method, url, body, client, tier)
-        return if (T::class == Unit::class) Unit as T else HapiJson.decodeFromString(text)
+        return if (T::class == Unit::class) Unit as T else withContext(Dispatchers.Default) {
+            HapiJson.decodeFromString<T>(text)
+        }
     }
 
     /** [request] without decoding: the 2xx body text verbatim (WebAuthn options pass-through). */
@@ -402,10 +462,7 @@ class HapiApi internal constructor(
         body: RequestBody? = null,
         client: OkHttpClient = this.client,
         tier: CallTimeoutTier = CallTimeoutTier.DEFAULT,
-    ): String = withContext(Dispatchers.IO) {
-        // await() resumes after headers. Draining a segmented body still does socket I/O.
-        executeRaw(method, url, body, client, tier)
-    }
+    ): String = executeRaw(method, url, body, client, tier)
 
     /** URL builder; each segment is percent-encoded (`encodeURIComponent` twin). */
     private fun url(vararg segments: String): HttpUrl.Builder =
@@ -522,7 +579,7 @@ class HapiApi internal constructor(
             if (force) addQueryParameter("force", "true")
         }
         val req = Request.Builder().url(target.build()).get().build()
-        val element = client.newCall(req).await().use { response ->
+        val element = client.newCall(req).consume { response ->
             val body = response.body
             if (!response.isSuccessful) {
                 throw ApiError.from(response.code, body?.string().orEmpty())
@@ -542,7 +599,7 @@ class HapiApi internal constructor(
                 HapiJson.decodeFromStream<JsonElement>(bounded)
             }
         }
-        val parsed = SessionExportResponse.from(element)
+        val parsed = withContext(Dispatchers.Default) { SessionExportResponse.from(element) }
         if (parsed is SessionExportResponse.Full &&
             parsed.export.schemaVersion != SESSION_EXPORT_SCHEMA_VERSION
         ) {
@@ -1129,7 +1186,7 @@ class HapiApi internal constructor(
      */
     suspend fun getGeneratedImage(sessionId: String, imageId: String): GeneratedImage {
         val target = url("api", "sessions", sessionId, "generated-images", imageId).build()
-        return imageClient.newCall(Request.Builder().url(target).build()).await().use { response ->
+        return imageClient.newCall(Request.Builder().url(target).build()).consume { response ->
             if (!response.isSuccessful) {
                 throw ApiError.from(response.code, response.body?.string().orEmpty())
             }
@@ -1273,7 +1330,7 @@ class HapiApi internal constructor(
      */
     suspend fun getScratchlistAttachment(sessionId: String, attachmentId: String): ScratchlistAttachmentFile {
         val target = url("api", "sessions", sessionId, "scratchlist", "attachments", attachmentId).build()
-        return imageClient.newCall(Request.Builder().url(target).build()).await().use { response ->
+        return imageClient.newCall(Request.Builder().url(target).build()).consume { response ->
             if (!response.isSuccessful) {
                 throw ApiError.from(response.code, response.body?.string().orEmpty())
             }
@@ -1384,6 +1441,22 @@ internal data class HapiCallTimeouts(
 
         val DEFAULT = HapiCallTimeouts()
     }
+}
+
+/** Consume and close on OkHttp's worker before resuming the caller. Cancellation
+ * stays wired to the socket even after headers arrive (large/chunked bodies). */
+private suspend fun <T> Call.consume(read: (Response) -> T): T = suspendCancellableCoroutine { cont ->
+    cont.invokeOnCancellation { cancel() }
+    enqueue(object : Callback {
+        override fun onResponse(call: Call, response: Response) {
+            val result = runCatching { response.use(read) }
+            if (cont.isActive) cont.resumeWith(result)
+        }
+
+        override fun onFailure(call: Call, e: IOException) {
+            if (cont.isActive) cont.resumeWithException(e)
+        }
+    })
 }
 
 /** Suspends over [Call.enqueue]; cancelling the coroutine cancels the call. */

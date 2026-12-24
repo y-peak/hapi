@@ -146,9 +146,59 @@ class PreviewStore:
     def __init__(self, codex, cache):
         self.codex, self.cache = codex.resolve(), cache
         self.indexes = {}
+        self.files = {}
         self.lock = threading.Lock()
         self.cache.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.trim()
+
+    def capture(self, idx, ref, cache):
+        if ref not in idx.images:
+            raise ValueError()
+        path, when = idx.images[ref]
+        data, modified = read(path, LIMIT)
+        if not (data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a"))
+                or data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
+            raise ValueError()
+        changed = bool(when and modified > when + 1)
+        with tempfile.NamedTemporaryFile(dir=self.cache, delete=False) as tmp:
+            tmp.write(b"1" if changed else b"0")
+            tmp.write(data)
+        os.replace(tmp.name, cache)
+        self.trim()
+        return data, changed
+
+    def follow(self, tids):
+        """Incremental local snapshots for live attachments only. Never upload proactively."""
+        sessions = self.codex / "sessions"
+        for tid in tids:
+            if not re.fullmatch(r"[a-f0-9-]{36}", tid):
+                continue
+            try:
+                file = self.files.get(tid)
+                if file is None or not file.exists():
+                    file = next(sessions.glob("*/*/*/rollout-*-" + tid + ".jsonl"), None)
+                if not file or file.is_symlink() or not file.resolve().is_relative_to(sessions):
+                    continue
+                self.files[tid] = file
+                with self.lock:
+                    idx = self.indexes.setdefault(tid, Index())
+                    st = file.stat()
+                    if idx.offset == st.st_size and idx.inode == st.st_ino:
+                        continue
+                    initial = idx.inode is None
+                    before = set(idx.images)
+                    idx.scan(file, tid)
+                    for ref, (_, stamp) in idx.images.items():
+                        if ref in before or (initial and (not stamp or time.time()-stamp > 60)):
+                            continue
+                        cache = self.cache / (tid + "-" + ref + ".bin")
+                        if not cache.exists():
+                            try:
+                                self.capture(idx, ref, cache)
+                            except (OSError, ValueError):
+                                continue
+            except (OSError, ValueError):
+                continue
 
     def read(self, tid, kind, ref):
         if not re.fullmatch(r"[a-f0-9-]{36}", tid) or kind not in ("image", "html"):
@@ -168,19 +218,7 @@ class PreviewStore:
             idx = self.indexes.setdefault(tid, Index())
             idx.scan(file, tid)
             if kind == "image":
-                if ref not in idx.images:
-                    raise ValueError()
-                path, when = idx.images[ref]
-                data, modified = read(path, LIMIT)
-                if not (data.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a"))
-                        or data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
-                    raise ValueError()
-                changed = bool(when and modified > when + 1)
-                with tempfile.NamedTemporaryFile(dir=self.cache, delete=False) as tmp:
-                    tmp.write(b"1" if changed else b"0")
-                    tmp.write(data)
-                os.replace(tmp.name, cache)
-                self.trim()
+                data, changed = self.capture(idx, ref, cache)
                 return dict(body=encode(data), changed=changed)
             if not ref.lower().endswith((".html", ".htm")) or ".." in Path(ref).parts or "://" in ref:
                 raise ValueError()
