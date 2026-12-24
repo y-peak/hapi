@@ -20,7 +20,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.rememberTextMeasurer
 import app.hapi.companion.R
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -299,20 +301,32 @@ private fun AccountMeter(window: QuotaWindow?, period: SubscriptionPeriod?, runn
     val quota = window?.free
     val label = (window?.let { it.label + "剩余 " + percent(it.free) } ?: "账号额度暂无数据") +
         (period?.let { "，订阅剩余 " + it.days + " 天" } ?: "")
+    val quotaText = quota?.let(::percent)
+    val daysText = period?.let { "${it.days}天" }
     Meter(true, if (showDate) periodTint(requireNotNull(period).days) else meterColor(quota, true),
-        quota, if (showDate) period?.days.toString() + "天" else quota?.let(::percent), label,
+        quota, if (showDate) daysText else quotaText, label,
+        alternate = if (showDate) quotaText else daysText,
         calendar = showDate, opacity = { opacity.value }, click = open)
 }
 
 @Composable
 private fun Meter(account: Boolean, tint: Color, free: Double?, text: String?, label: String,
-    calendar: Boolean = false, opacity: () -> Float = { 1f }, click: () -> Unit,
+    alternate: String? = null, calendar: Boolean = false, opacity: () -> Float = { 1f }, click: () -> Unit,
 ) {
-    val width = if (account) Modifier.width(70.dp) else Modifier.widthIn(min = 48.dp)
-    Row(Modifier.then(width).clip(CircleShape).clickable(role = Role.Button, onClick = click)
-        .semantics { contentDescription = label }.heightIn(min = 48.dp)
+    val style = MaterialTheme.typography.labelMedium.copy(
+        fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold,
+    )
+    // Reserve only the wider of the two rotating labels, keeping both icons anchored.
+    val labelWidth = if (alternate != null && text != null) {
+        val measurer = rememberTextMeasurer()
+        val pixels = maxOf(measurer.measure(text, style).size.width, measurer.measure(alternate, style).size.width)
+        with(LocalDensity.current) { pixels.toDp() }
+    } else 0.dp
+    Row(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = click)
+        .semantics { contentDescription = label }.heightIn(min = 48.dp).widthIn(min = 48.dp)
         .graphicsLayer { alpha = opacity() }
-        .padding(horizontal = if (account) 5.dp else 6.dp), horizontalArrangement = if (account) Arrangement.Start else Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        .padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         if (calendar) Icon(painterResource(R.drawable.ic_calendar), null, Modifier.size(17.dp), tint = tint)
         else Canvas(Modifier.size(17.dp)) {
             val u = size.width / 20
@@ -330,8 +344,7 @@ private fun Meter(account: Boolean, tint: Color, free: Double?, text: String?, l
                 for (x in listOf(2,18)) drawLine(tint, Offset(x*u,5*u), Offset(x*u,15*u), 1.8f*u)
             }
         }
-        Text(text ?: "—", Modifier.padding(start = 4.dp), color = tint,
-            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-            fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(text ?: "—", Modifier.padding(start = 4.dp).widthIn(min = labelWidth),
+            color = tint, style = style, maxLines = 1)
     }
 }

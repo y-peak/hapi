@@ -3,6 +3,7 @@ package app.hapi.companion.feature.chat
 import android.app.Application
 import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
 import app.hapi.companion.ui.theme.HapiTheme
 import kotlin.test.assertEquals
@@ -98,9 +99,15 @@ class TokenMetersTest {
         val quota = compose.onNodeWithContentDescription("每周额度剩余 37%，订阅剩余 $days 天")
         compose.onNodeWithText("37%").assertIsDisplayed()
         val before = quota.getUnclippedBoundsInRoot()
+        assertTrue(before.right - before.left < 70.dp)
+        val context = compose.onNodeWithText("77k")
+        val contextBefore = context.getUnclippedBoundsInRoot()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/meter-quota-$days.png")
         compose.mainClock.advanceTimeBy(5200)
         compose.onNodeWithText("${days}天").assertIsDisplayed()
         assertEquals(before, quota.getUnclippedBoundsInRoot())
+        assertEquals(contextBefore, context.getUnclippedBoundsInRoot())
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/meter-days-$days.png")
         quota.performClick()
         compose.onNodeWithText("ChatGPT $plan").assertIsDisplayed()
         compose.onNodeWithText("本期截至 " + SubscriptionPeriod(end, days).date).assertIsDisplayed()
