@@ -208,3 +208,11 @@ bridge.sh 复制仓库中的 cli/src/codex/shared/projection.ts，使用原有�
 - 用上文固定的 Bun 和 bridge.sh 构建、核对版本和签名，备份并原子替换 Mac 私有 CLI。Hub 需要支持 addMessageSweepingLiveSnapshots，安卓需要按 streamId 合并文本。
 - 验证时在安装好 CLI、Hub 工作区依赖后进入 cli，设置 HAPI_RUN_SHARED_CODEX_TESTS=1 和 HAPI_CODEX_APP_SERVER_BIN 指向本机 Codex 可执行文件，运行 vitest run src/codex/shared/attached.frontend.integration.test.ts。测试使用隔离的 CODEX_HOME 和 Hub，本地模拟模型等首段出现在消息接口才结束。安卓运行 gradle :core:protocol:test。
 - 现有连接需要重新加载时，可将 peak/deploy/reload_idle_bridge.py 安装至 ~/.hapi/peak/，以该目录的 Python 3.12 运行，依次传入已核对的原生线程 UUID、Hub 会话 UUID、旧 hapi attach PID。只用于原绑定的独立 attach 进程。等待中的任务按仓库约定用 hapi job run 注册。脚本最多等待一小时，检查当前轮次、权限、队列和绑定后切换，忙碌超时保留原进程。只对同一个 Hub ID 执行恢复，若恢复失败先核实状态，禁止重发排队消息。完成后核对 peak/status 的 sid、active、frozen。
+
+## 运行监控（peak.63）
+
+- Mac 沿用本项目的独立 Python 3.12 环境。把 `peak/monitor.py` 和 `peak/worker.py` 一起安装到 `~/.hapi/peak/` 后运行 `launchctl kickstart -k gui/$(id -u)/com.ypeak.peak-index`。全新部署的 mac.py 已包含两者。无需改动 Codex、模型或各会话的 attach 进程。
+- Hub 备份并替换 `/opt/peak-hapi/server.py`，使用 `python3 -m py_compile server.py` 检查后运行 `systemctl restart peak-index`。重启会中断该进程持有的语音和远控连接，选空闲时操作。沿用现有 /api/peak/ 代理、只读 Hub 数据库和主账号校验。没有新端口、密钥、数据库迁移或第三方依赖。回滚时还原两个服务的上版文件并重启对应索引进程。
+- 在 peak 目录用 `~/.hapi/peak/python-3.12/bin/python3.12 -B -m unittest discover` 验证。主账号请求 GET /api/peak/monitor 时，冷启动可能先返回 loading，稍后应返回 ok、mac、hub 和 sessions。非主账号不可读取。断开 Mac 时应返回 offline。手机端在 android 目录运行 `gradle :app:testDebugUnitTest --tests '*MonitorTest'`。首页点击山景打开监控，点更新按钮走原下载流程，聊天页点击额度进入会话统计。
+- 只统计已绑定且未冻结的原生 Codex 会话。Mac 对本地 sessions 下的 rollout 按文件增量读取，以线程和响应 ID 去重。只回传数字、模型、推理强度和模式等统计字段。Hub 补上已有的标题、项目和即时队列条数。按北京时间划分日期，缓存属于输入，推理属于输出。缺少 token_usage_record 的旧会话可能少计。速度按响应间隔扣除已记录工具区间后估算，其他等待仍可能影响结果。首个 Token 等待取自已结束轮次的原生计时。
+- 前台打开面板每次请求完成约 3 秒后再刷新。应用内提醒开启时面板外约 90 秒检查一次，退到后台暂停。手机按 Hub 在私有偏好中记录最多 3 天的每小时周额度百分比、时间及重置时间，跨周期或额度回升重新积累。至少 3 个采样点且跨度满 24 小时才外推。DeepSeek 余额沿用原查询缓存。监控不额外发起推理。

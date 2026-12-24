@@ -7,6 +7,7 @@ import reconnect
 from mac_workspace import workspace
 from memory_policy import prepare
 from quota import read_quota
+from monitor import Monitor
 from turn_questions import latest
 from thread_actions import OPERATIONS, organize, snapshot
 import time
@@ -274,6 +275,7 @@ def reconnect_one(tid, sid=None, repair_sid=None):
 
 
 def run():
+    monitor = Monitor(codex / "sessions")
     recovery = reconnect.Recovery(here / "reconnect.json")
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="peak-attach")
     job = None
@@ -325,6 +327,20 @@ def run():
                 try:
                     if response["op"] in ("tasks", "questions"):
                         result = task_states(response["payload"], response["op"] == "questions")
+                    elif response["op"] == "monitor":
+                        rapid_until = time.monotonic() + 10
+                        ids = set(response["payload"]) & set(titles)
+                        result = monitor.collect(ids)
+                        if result.get("ok"):
+                            pending = [t for t in ids if response["payload"][t]]
+                            if pending:
+                                try:
+                                    result["questions"] = task_states(pending, True)["states"]
+                                except (OSError, ValueError, KeyError):
+                                    result["questions"] = {}
+                            # Leave room for the index in the 2 MiB worker request.
+                            if len(json.dumps(result).encode()) > 1500000:
+                                result = dict(ok=False)
                     elif response["op"] == "quota":
                         result = read_quota(unix_connect, local.sock)
                     elif job and (

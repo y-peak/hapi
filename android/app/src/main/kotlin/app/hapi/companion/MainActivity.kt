@@ -1,5 +1,7 @@
 package app.hapi.companion
 
+import app.hapi.companion.feature.monitor.MonitorHost
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -143,7 +145,9 @@ class MainActivity : AppCompatActivity() {
                     ) {
                         val hub by appGraph.activeHubGraph.collectAsState()
                         PeakLaunch(intro) {
-                            UpdateHost(hub?.session?.api) { HapiNavigation() }
+                            UpdateHost(hub?.session?.api) {
+                                MonitorHost(hub) { HapiNavigation() }
+                            }
                         }
                     }
                 }

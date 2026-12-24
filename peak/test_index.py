@@ -23,6 +23,56 @@ class IndexTest(unittest.TestCase):
         self.tid = "00000000-1111-2222-3333-444444444444"
         self.s.agent(dict(titles={self.tid: "Novel"}))
 
+    def test_monitor_owner_gate(self):
+        from unittest.mock import Mock
+        req = Mock(path="/api/peak/monitor", command="GET",
+                   headers={"Authorization": "Bearer a.eyJucyI6ImRlZmF1bHQifQ.b"})
+        with patch.object(self.s, "call"), patch.object(self.s, "desktop_owner", side_effect=[False, True]), \
+             patch.object(self.s, "monitor_status", return_value=dict(ok=True)) as handler:
+            self.s.Handler.handle_request(req)
+            handler.assert_not_called()
+            req.send.assert_called_once_with({}, 403)
+            self.s.Handler.handle_request(req)
+            handler.assert_called_once()
+
+    def test_monitor_queue_excludes_other_messages(self):
+        import sqlite3
+        path = str(self.s.index.parent / "queue.db")
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE messages(session_id, invoked_at, local_id, scheduled_at, delivery_state)")
+            db.executemany("INSERT INTO messages VALUES(?,?,?,?,?)", [
+                ("s", None, "a", None, "queued"), ("s", None, "b", 300, "queued"),
+                ("s", None, "c", None, "failed"), ("s", 123, "d", None, "queued"),
+                ("other", None, "e", None, "queued")])
+        with patch.object(self.s, "database", path):
+            self.assertEqual(self.s.queue_counts(["s","empty"]), {"s": 1, "empty": 0})
+
+    def test_monitor_live_questions_and_frozen_sessions(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import json
+        import time
+        sessions = [dict(id="one", active=True, thinking=True, pendingRequestKinds=["input"],
+                         pendingRequests=[dict(kind="input", id="codex-async-question:q")])]
+        mapping = {self.tid: dict(sid="one", frozen=False)}
+        self.s.database = ":memory:"
+        with patch.object(self.s, "call", return_value=json.dumps(dict(sessions=sessions))), \
+             patch.object(self.s, "bindings", return_value=mapping), ThreadPoolExecutor(1) as executor:
+            for frozen, current, state in [(False, [], "running"), (False, ["codex-async-question:q"], "question"),
+                                           (True, [], None)]:
+                mapping[self.tid]["frozen"] = frozen
+                future = executor.submit(self.s.monitor_status, "auth")
+                for _ in range(100):
+                    cmd = self.s.agent({})
+                    if "key" in cmd:
+                        break
+                    time.sleep(.005)
+                self.assertEqual(cmd["payload"], {} if frozen else {self.tid: True})
+                result = dict(ok=True, at=4, cores=2, disk=4, load=1, reports={},
+                              questions={self.tid: dict(questionIds=current)})
+                self.s.agent(dict(key=cmd["key"], result=result))
+                self.assertEqual([s["state"] for s in future.result()["sessions"]], [state] if state else [])
+                self.assertFalse(self.s.commands)
+
     def test_subscription_is_owner_only_and_does_not_modify_cached_quota(self):
         data = dict(ok=True, windows=[dict(remaining=37)], subscriptionUntil=123, subscriptionPlan="Pro")
         with patch.object(self.s, "quota", return_value=data), patch.object(

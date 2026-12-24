@@ -266,7 +266,7 @@ internal fun PeakPanel(
     val hidden = restoringCopies(restoring ?: restored, visible) + missing
     val feed = aggregateFeed(threads, visible.keys - hidden, query, filters, tab)
     val showDock = updates?.showProgress == true && updates.dockVisible
-    if (query.isBlank()) PeakHeader(status, online, if (showDock) null else updateButton(updates?.latest, transfer)) {
+    if (query.isBlank()) PeakHeader(status, online, if (showDock) null else updateButton(updates?.latest, transfer), monitorEnabled = true) {
         updates?.open()
     }
     FeedTabs(feed, tab) { selection.current = it }

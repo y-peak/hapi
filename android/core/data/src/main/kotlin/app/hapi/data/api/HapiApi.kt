@@ -229,6 +229,8 @@ class HapiApi internal constructor(
         return requestText("GET", endpoint.build(), tier = CallTimeoutTier.ARCHIVE)
     }
 
+    suspend fun peakMonitor(): String = requestText("GET", url("api", "peak", "monitor").build(), tier = CallTimeoutTier.ARCHIVE)
+
     suspend fun peakQuota(): String = requestText("GET", url("api", "peak", "quota").build(), tier = CallTimeoutTier.ARCHIVE)
 
     suspend fun peakAction(action: String, id: String, token: String = ""): String {

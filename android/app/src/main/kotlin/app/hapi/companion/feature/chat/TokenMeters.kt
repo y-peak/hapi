@@ -112,6 +112,7 @@ private fun meterColor(remaining: Double?, account: Boolean): Color {
 @Composable
 internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> String)?, foreground: Boolean,
     balance: app.hapi.companion.DeepSeekBalance? = null,
+    sessionId: String? = null,
 ) {
     var windows by remember(fetch) { mutableStateOf(emptyList<QuotaWindow>()) }
     var plan by remember(fetch) { mutableStateOf<String?>(null) }
@@ -201,6 +202,19 @@ internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> St
                         }
                         Hint("记忆整理使用 DeepSeek API，单独计费。")
                     }
+                    val monitor = app.hapi.companion.feature.monitor.LocalMonitor.current
+                    if (monitor != null && sessionId != null) {
+                        Surface(shape = RoundedCornerShape(20.dp), color = colors.surface) {
+                            Column {
+                                listOf("本次会话统计" to sessionId, "查看全部监控" to null).forEach { (label, sid) ->
+                                    TextButton(onClick = { panel = ""; monitor.open(sid) }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(label, Modifier.weight(1f).padding(start = 8.dp))
+                                        Icon(painterResource(R.drawable.ic_sym_chevron_right), null, Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -230,7 +244,7 @@ private fun periodTint(days: Int): Color = when {
 }
 
 @Composable
-private fun SubscriptionCard(plan: String?, period: SubscriptionPeriod?, loading: Boolean) {
+internal fun SubscriptionCard(plan: String?, period: SubscriptionPeriod?, loading: Boolean) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(20.dp), color = colors.surface) {
         Box(Modifier.fillMaxWidth()) {

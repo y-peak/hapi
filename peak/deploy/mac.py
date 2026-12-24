@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = ("api.py", "memory_policy.py", "mac_workspace.py", "project_sidebar.py", "quota.py",
+FILES = ("api.py", "monitor.py", "memory_policy.py", "mac_workspace.py", "project_sidebar.py", "quota.py",
          "reconnect.py", "select_session.py", "start.sh", "thread_actions.py", "turn_questions.py", "worker.py")
 
 

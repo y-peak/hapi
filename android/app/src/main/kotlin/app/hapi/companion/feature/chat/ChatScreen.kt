@@ -513,7 +513,7 @@ internal fun ChatScreen(
                         }
                     }
                     if (configState.flavor == "codex") {
-                        TokenMeters(state.contextUsage, viewModel.loadPeakQuota, foreground, balance)
+                        TokenMeters(state.contextUsage, viewModel.loadPeakQuota, foreground, balance, viewModel.sessionId)
                     }
                     val inputTranslationAvailable by viewModel.inputTranslationAvailable.collectAsState()
                     SessionOverflowMenu(

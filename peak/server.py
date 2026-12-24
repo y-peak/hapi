@@ -55,8 +55,10 @@ retired_file = root / "retired-views.json"
 retired = set(json.loads(retired_file.read_text())) if retired_file.exists() else set()
 
 
-def bindings(auth, session_ids=None):
-    states = {s["id"]: s["active"] for s in json.loads(call(auth, "sessions"))["sessions"]}
+def bindings(auth, session_ids=None, sessions=None):
+    if sessions is None:
+        sessions = json.loads(call(auth, "sessions"))["sessions"]
+    states = {s["id"]: s["active"] for s in sessions}
     with sqlite3.connect(database, uri=True) as db:
         rows = db.execute("""SELECT json_extract(metadata,'$.codexSessionId'), id,
           json_extract(metadata,'$.conversationHistoryDiverged'),
@@ -201,6 +203,70 @@ def visible_quota(claims):
     if not desktop_owner(claims):
         return {k: v for k, v in data.items() if k in ("ok", "fetched", "windows")}
     return data
+
+
+def queue_counts(sids):
+    # The Hub's immediate-queue partial index excludes future schedules and failed deliveries.
+    try:
+        with sqlite3.connect(database, uri=True) as db:
+            return {sid: db.execute("""SELECT count(*) FROM messages WHERE session_id=?
+                     AND invoked_at IS NULL AND local_id IS NOT NULL AND scheduled_at IS NULL
+                     AND delivery_state='queued'""", (sid,)).fetchone()[0] for sid in sids}
+    except sqlite3.Error:
+        return {}
+
+
+def monitor_status(auth):
+    sessions = json.loads(call(auth, "sessions"))["sessions"]
+    selected = bindings(auth, sessions=sessions)
+    summaries = {s["id"]: s for s in sessions}
+    health = dict(load=round(os.getloadavg()[0], 1), cores=os.cpu_count(),
+                  disk=shutil.disk_usage(root).free // 2**30)
+    with lock:
+        if not online():
+            return dict(ok=False, offline=True, hub=health)
+        if "monitor" in commands:
+            return dict(ok=False, loading=True)
+        mapping = {tid: b["sid"] for tid, b in selected.items() if tid in titles and not b["frozen"]}
+        payload = {t: bool(summaries[s]["thinking"] and "input" in (summaries[s].get("pendingRequestKinds") or []))
+                   for t, s in mapping.items()}
+        cmd = dict(op="monitor", key=uuid.uuid4().hex, event=threading.Event(), sent=False, payload=payload)
+        commands["monitor"] = cmd
+    try:
+        if not cmd["event"].wait(10):
+            return dict(ok=False)
+        result = cmd["result"]
+        if not result.get("ok"):
+            return dict(ok=False, loading=result.get("loading", False))
+        queues = queue_counts(mapping.values())
+        with lock:
+            layout = sidebar or {}
+            projects = {p["id"]: p["name"] for p in layout.get("projects", [])}
+            rows = []
+            for tid, sid in mapping.items():
+                if tid not in titles or sid in retired:
+                    continue
+                s = summaries[sid]
+                report = result["reports"].get(tid, {})
+                latest = report.get("latest") or {}
+                active = s["active"] and s["thinking"]
+                current = result.get("questions", {}).get(tid, {}).get("questionIds", [])
+                requests = s.get("pendingRequests") or []
+                pending = [r for r in requests if r.get("kind") == "input" and (
+                    not r["id"].startswith("codex-async-question:") or r["id"] in current)]
+                permission = [r for r in requests if r.get("kind") == "permission"]
+                since = min((r["since"] for r in permission or pending if r.get("since")), default=None)
+                project = layout.get("locations", {}).get(tid, {}).get("projectId")
+                state = ("offline" if not s["active"] else "permission" if permission else
+                         "question" if pending and active else "tool" if active and latest.get("working")
+                         else "running" if active else "idle")
+                rows.append(dict(sid=sid, title=titles[tid], project=projects.get(project, "未分组"),
+                                 state=state, report=report, queued=queues.get(sid), since=since))
+            return dict(ok=True, at=result["at"], sessions=rows, hub=health,
+                        mac={k: result[k] for k in ("load", "cores", "disk")})
+    finally:
+        with lock:
+            commands.pop("monitor", None)
 
 
 def tasks(auth, ids):
@@ -454,6 +520,10 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
         except Exception:
             return self.send({}, 401)
+        if self.command == "GET" and path == "/api/peak/monitor":
+            if not desktop_owner(claims):
+                return self.send({}, 403)
+            return self.send(monitor_status(auth))
         if self.command == "GET" and path in ("/api/peak/balance", "/api/peak/balance/refresh"):
             if not desktop_owner(claims):
                 return self.send({}, 403)

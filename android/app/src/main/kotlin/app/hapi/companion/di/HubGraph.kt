@@ -273,7 +273,8 @@ class HubGraph(
             scope = scope,
         )
 
-    val syncTargets: SyncTargets = StoreSyncTargets(
+    internal val deliveryMeter = app.hapi.companion.feature.monitor.DeliveryMeter()
+    private val storeTargets = StoreSyncTargets(
         sessions = sessionStore,
         machines = machineStore,
         scope = scope,
@@ -282,6 +283,13 @@ class HubGraph(
         onHandshakeEvent = visibilityReporter::onHandshake,
         onResyncEvent = connectionChrome::onResyncEvent,
     )
+
+    val syncTargets: SyncTargets = object : SyncTargets by storeTargets {
+        override fun onMessageEvent(scope: SseSubscriptionKey, event: SyncEvent) {
+            storeTargets.onMessageEvent(scope, event)
+            deliveryMeter.observe(event)
+        }
+    }
 
     val syncEventRouter: SyncEventRouter = SyncEventRouter(syncTargets)
 

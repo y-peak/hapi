@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -39,11 +40,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun PeakHeader(status: String, online: Boolean, updateLabel: String?, update: () -> Unit) {
+internal fun PeakHeader(status: String, online: Boolean, updateLabel: String?, monitorEnabled: Boolean = false, update: () -> Unit) {
+    val monitor = app.hapi.companion.feature.monitor.LocalMonitor.current.takeIf { monitorEnabled }
     val backdrop = LocalDaylight.current.sky.titleSky(LocalNightAmount.current)
     val dark = backdrop.luminance() < .179f
     val ink = (if (dark) Color.White else Color(0xFF23355A)).readableOn(backdrop)
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(23.dp))) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(23.dp))
+        .then(if (monitor != null) Modifier.clickable(onClickLabel = "查看运行监控") { monitor.open() } else Modifier)) {
         PeakLandscape(Modifier.matchParentSize(), reserveEnd = updateLabel != null)
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
             verticalAlignment=Alignment.CenterVertically) {
@@ -53,6 +56,12 @@ internal fun PeakHeader(status: String, online: Boolean, updateLabel: String?, u
                 Row(Modifier.padding(top=2.dp),verticalAlignment=Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).background(if(online) Color(0xFF20BF91) else Color(0xFFF59054),CircleShape))
                     Text(status,Modifier.padding(start=7.dp),color=ink,style=MaterialTheme.typography.labelMedium)
+                }
+            }
+            if (monitor != null && updateLabel == null) {
+                Box(Modifier.size(34.dp).background(if (dark) Color(0xA6293256) else Color(0xCEFFFFFF), CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(app.hapi.companion.R.drawable.ic_peak_monitor), "运行监控", Modifier.size(21.dp), tint = ink)
                 }
             }
             if (updateLabel != null) TextButton(onClick=update,colors=ButtonDefaults.textButtonColors(containerColor=if (dark) Color(0xCC252841) else Color(0xE6FFFFFF),contentColor=ink)) {
