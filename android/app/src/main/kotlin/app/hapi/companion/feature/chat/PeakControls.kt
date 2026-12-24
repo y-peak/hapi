@@ -128,21 +128,24 @@ internal fun PeakControls(card: IntRect, config: SessionConfigUi, permissions: (
                 color = if (mode != "yolo") colors.onSurfaceVariant
                     else if (dark) Color(0xFFFF722E) else Color(0xFFB94109))
         }
-        val modelName = models.find { it.value == current }?.label?.removeSuffix(" · default") ?: current ?: "默认模型"
+        val modelName = config.composerLabel?.name ?: models.find { it.value == current }?.label?.removeSuffix(" · default") ?: current ?: "默认模型"
         val fast = config.fastModeAvailable && SessionConfigSections.isFastServiceTier(config.serviceTier)
+        val showBolt = config.composerLabel?.fast ?: fast
+        val effortText = SessionConfigSections.normalizeCodexReasoningEffort(config.composerLabel?.effort)
+            ?.let { effortLabel(it, it) } ?: labels.getOrNull(selected) ?: "默认"
         val blue = if (dark) Color(0xFF90CBFF) else Color(0xFF0064C7)
         // The bolt already has an inset. Keep the extra space for the model on narrow screens.
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             Row(Modifier.height(48.dp).clickable { load(); panel = "level" }
-                .padding(start = if (fast) 0.dp else 10.dp, end = 4.dp),
+                .padding(start = if (showBolt) 0.dp else 10.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                if (fast) {
+                if (showBolt) {
                     Icon(painterResource(R.drawable.ic_sym_bolt), "快速模式已开启",
                         modifier = Modifier.size(18.dp), tint = blue)
                 }
                 Text(modelName, Modifier.weight(1f, fill = false), maxLines = 1,
                     overflow = TextOverflow.Ellipsis, style = style, color = colors.onSurface)
-                Text(labels.getOrNull(selected) ?: "默认", Modifier.padding(start = if (fast) 3.dp else 5.dp),
+                Text(effortText, Modifier.padding(start = if (showBolt) 3.dp else 5.dp),
                     style = style, color = colors.onSurface.copy(alpha = .58f))
             }
             if (panel.isNotEmpty() && card != IntRect.Zero) {

@@ -207,6 +207,7 @@ class HubGraph(
     /** Per-hub snapshot root (filesDir — survives cache pressure). */
     private val snapshotDir: File = File(File(context.filesDir, "hubs"), dirNameFor(session.hubUrl))
 
+    val composerLabels = app.hapi.companion.feature.chat.CodexComposerLabels()
     val sessionStore: SessionStore = SessionStore(session.api, scope, snapshotDir)
 
     /**

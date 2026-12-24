@@ -1163,6 +1163,7 @@ private class ChatViewModelHolder(
         drafts = hubGraph.chatDrafts,
         retainedTray = hubGraph.tray(sessionId),
         voiceSamples = hubGraph.voiceSamples,
+        composerLabels = hubGraph.composerLabels,
         loadPeakQuota = hubGraph.session.api::peakQuota,
         loadPeakQuestions = hubGraph.session.api::peakQuestions,
         prepareTaskNotification = {

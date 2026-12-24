@@ -141,6 +141,24 @@ class PeakComposerUiTest {
         compose.runOnIdle { current.value = config.copy(serviceTier = "priority") }
         bolt.assertIsDisplayed()
         val model = compose.onNodeWithText("GPT-6.3-Astra", useUnmergedTree = true)
+        val before = model.getUnclippedBoundsInRoot()
+        val cache = CodexComposerLabels()
+        val id = "gpt-6.3-astra"
+        val row = app.hapi.protocol.wire.CodexModelSummary(id, "GPT-6.3-Astra", false, serviceTiers = listOf("fast"))
+        cache.resolve("one", id, "xhigh", "priority", true, listOf(row))
+        val reenter = config.copy(
+            model = id, modelOptions = emptyList(), modelOptionsLoading = true,
+            effort = null, effortOptions = null, fastModeAvailable = false,
+            composerLabel = cache.resolve("one", id, "xhigh", null, false, null),
+        )
+        compose.runOnIdle { current.value = reenter }
+        model.assertIsDisplayed()
+        bolt.assertIsDisplayed()
+        compose.onNodeWithText("极高").assertIsDisplayed()
+        compose.onNodeWithText(id, useUnmergedTree = true).assertDoesNotExist()
+        assertEquals(before, model.getUnclippedBoundsInRoot())
+        compose.runOnIdle { current.value = config.copy(serviceTier = "priority") }
+        assertEquals(before, model.getUnclippedBoundsInRoot())
         assertTrue(bolt.getUnclippedBoundsInRoot().right <= model.getUnclippedBoundsInRoot().left)
         val layout = mutableListOf<TextLayoutResult>()
         model.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }

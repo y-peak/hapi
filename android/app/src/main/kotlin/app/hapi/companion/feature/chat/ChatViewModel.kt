@@ -377,6 +377,7 @@ data class SessionConfigUi(
     val serviceTier: String? = null,
     /** Fast mode section gate: the active codex model advertises a fast tier. */
     val fastModeAvailable: Boolean = false,
+    val composerLabel: CodexComposerLabel? = null,
 )
 
 /** One-shot side effects for the screen. */
@@ -603,6 +604,7 @@ class ChatViewModel(
     private val loadPeakQuestions: (suspend (Collection<String>) -> String)? = null,
     private val prepareTaskNotification: () -> Unit = {},
     private val coldOpenRetryDelaysMs: List<Long> = DEFAULT_COLD_OPEN_RETRY_DELAYS_MS,
+    private val composerLabels: CodexComposerLabels = CodexComposerLabels(),
 ) {
     // The holder's scope is a Default worker scope, NOT the coordinator's
     // executor. Share its lifetime, but serialize all history/lifecycle state
@@ -1184,7 +1186,9 @@ class ChatViewModel(
         configOpPending,
     ) { detail, summary, catalogs, _ ->
         buildConfigUi(detail, summary, catalogs)
-    }.stateIn(scope, SharingStarted.Eagerly, buildConfigUi(null, null, ConfigCatalogs()))
+    }.stateIn(scope, SharingStarted.Eagerly, buildConfigUi(
+        currentDetail(), sessionStore.sessions.value.firstOrNull { it.id == sessionId }, ConfigCatalogs(),
+    ))
 
     // ------------------------------------------------- conversation history --
 
@@ -3570,6 +3574,7 @@ class ChatViewModel(
         var effortOptions: List<CatalogOption>? = null
         var serviceTier: String? = null
         var fastModeAvailable = false
+        var composerLabel: CodexComposerLabel? = null
 
         when (flavor) {
             "claude" -> {
@@ -3605,6 +3610,12 @@ class ChatViewModel(
                 // selected even with no override — passing the raw null here
                 // would wrongly render Standard with Fast disabled).
                 serviceTier = SessionConfigSections.effectiveServiceTier(detail?.serviceTier, model, models)
+                composerLabel = composerLabels.resolve(
+                    sessionId,
+                    if (detail != null) model else summary?.model,
+                    if (detail != null) effort else summary?.modelReasoningEffort,
+                    detail?.serviceTier, detail != null, models,
+                )
             }
             "opencode" -> {
                 modelOptions = null // Model picker stays create-form only.
@@ -3662,6 +3673,7 @@ class ChatViewModel(
             effortOptions = effortOptions,
             serviceTier = serviceTier,
             fastModeAvailable = fastModeAvailable,
+            composerLabel = composerLabel,
         )
     }
 
