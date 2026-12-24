@@ -256,3 +256,4 @@
 - TokenMeters.kt 使用 B 版独立山景卡片，放在每周额度上方。聊天顶部保留上下文和一个固定宽度的账号入口，每 5 秒切换额度和剩余天数，7 天内橙色、3 天内红色。日期缺失不轮播，DeepSeek 余额入口保留。
 - 已备份部署 peak/server.py 和 peak/quota.py。手机接口实测主账号可读每周额度和本期截止时间，切换前后 14 条会话在线。数据来自 Mac 本地订阅记录，不代表续费日。部署步骤见 peak/deploy/README.md。
 - Mac 和 Hub 共 90 项、安卓聊天相关 705 项测试通过。已检查浅色与深色窄屏 Compose 截图、轮播点击范围及面板内容，未连接小米真机。
+- 9f6dba2c 已推送 master 和 peak-android 并发布。实际更新入口返回 2271，HTTP 200。包名、版本、证书与逐字节比对通过，SHA-256 为 ade0d3cc46bdbb4308328e2de47e631488cbe2c0dbfaff125e315047bdfcfd1d。
