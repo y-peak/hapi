@@ -17,6 +17,7 @@ describe.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1' || process.platf
         await Promise.all([cwd, ch, hh].map(path => mkdir(path)));
         const endpoint = `unix://${join(home, 'engine.sock')}`;
         const requests: Record<string, unknown>[] = [];
+        let finishFirst: (() => void) | undefined;
         const model = createServer((request, response) => {
             const chunks: Buffer[] = [];
             request.on('data', chunk => { chunks.push(Buffer.from(chunk)); });
@@ -28,6 +29,16 @@ describe.skipIf(process.env.HAPI_RUN_SHARED_CODEX_TESTS !== '1' || process.platf
                 const events = [{ type: 'response.created', response: { id } }, { type: 'response.output_item.done', item },
                     { type: 'response.completed', response: { id, usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } }];
                 response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+                if (requests.length === 1) {
+                    const start = [
+                        events[0],
+                        { type: 'response.output_item.added', output_index: 0, item: { ...item, content: [] } },
+                        { type: 'response.output_text.delta', item_id: item.id, output_index: 0, content_index: 0, delta: 'MOCK_' }
+                    ];
+                    response.write(start.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''));
+                    finishFirst = () => response.end(events.slice(1).map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''));
+                    return;
+                }
                 response.end(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''));
             });
         });
@@ -125,7 +136,12 @@ trust_level = "trusted"
                 });
             }
             await api(`/sessions/${sessionId}/messages`, { text: 'FROM_MOBILE', localId: randomUUID() });
-            await eventually(() => api(`/sessions/${sessionId}/messages`), value => JSON.stringify(value).includes('MOCK_RESPONSE_1'));
+            // Hold the model open until the phone API actually exposes a partial reply.
+            const messages = () => api(`/sessions/${sessionId}/messages`);
+            await eventually(messages, value => JSON.stringify(value).includes('"message":"MOCK_"'));
+            finishFirst!();
+            const settled = await eventually(messages, value => JSON.stringify(value).includes('MOCK_RESPONSE_1'));
+            expect(JSON.stringify(settled)).not.toContain('"message":"MOCK_"');
             expect(JSON.stringify(requests[0])).toContain('FROM_MOBILE');
             expect(JSON.stringify(requests[0])).toContain('EXTERNAL_OWNER_SENTINEL');
             expect(JSON.stringify(requests[0])).not.toContain('mcp__hapi');

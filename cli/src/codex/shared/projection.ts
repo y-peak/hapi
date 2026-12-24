@@ -52,6 +52,7 @@ function turnTimestamp(value: unknown): number | undefined {
 /** Canonical V2 stream only. Stable message IDs also deduplicate snapshot replay at the hub. */
 export class SharedCodexProjection {
     private converter = new AppServerEventConverter();
+    private readonly liveText = new Map<string, { text: string; sentAt?: number }>();
     private readonly roundDuration = new CodexRoundDuration();
     private readonly generation = new CodexGenerationLedger();
     private readonly emitted = new Set<string>();
@@ -79,7 +80,7 @@ export class SharedCodexProjection {
     // Transport replay clears emission state, not child ordering: queued native
     // events can drain before the replacement snapshot arrives. Reverted native
     // history uses a new projection/view instead of this reconnect path.
-    reset(): void { this.converter = new AppServerEventConverter(); this.emitted.clear(); this.generation.reset(); }
+    reset(): void { this.converter = new AppServerEventConverter(); this.liveText.clear(); this.emitted.clear(); this.generation.reset(); }
 
     /**
      * Hub-only reconnect variant: replay final history with stable IDs, but
@@ -88,7 +89,43 @@ export class SharedCodexProjection {
      * Only an app-server reconnect may drop the ledger (reset), because the
      * resumed turn re-announces itself and re-measures from its own start.
      */
-    resetAfterHubReconnect(): void { this.converter = new AppServerEventConverter(); this.emitted.clear(); }
+    resetAfterHubReconnect(): void { this.converter = new AppServerEventConverter(); this.liveText.clear(); this.emitted.clear(); }
+    // Only stream native items whose start we witnessed. After reconnect a
+    // suffix alone is misleading, so let the authoritative completion win.
+    private projectLiveText(method: string, p: Record<string, unknown>, turnId: string, now: number): void {
+        if (method === 'turn/completed') {
+            for (const key of this.liveText.keys()) {
+                if (key.startsWith(turnId + ':')) this.liveText.delete(key);
+            }
+            return;
+        }
+        const item = record(p.item);
+        const itemId = string(item.id) ?? string(p.itemId);
+        if (!itemId) return;
+        const key = `${turnId}:${itemId}:agent_message`;
+        if (method === 'item/completed') {
+            this.liveText.delete(key);
+        } else if (method === 'item/started' && item.type === 'agentMessage' && item.delivery !== 'async'
+            && !this.emitted.has(key) && !this.liveText.has(key)) {
+            this.liveText.set(key, { text: '' });
+        } else if (method === 'item/agentMessage/delta' && typeof p.delta === 'string' && p.delta) {
+            const state = this.liveText.get(key);
+            if (!state || this.emitted.has(key)) return;
+            state.text += p.delta;
+            // First text immediately, then bounded cumulative snapshots. No
+            // trailing timer can race the final item or a transport reset.
+            if (state.sentAt !== undefined && now - state.sentAt < 200) return;
+            const message = state.text.split('AGENT_NOTIFY_SUMMARY ', 1)[0].trimEnd();
+            if (!message) return;
+            state.sentAt = now;
+            // Same stream id as send(), but never consume its durable localId.
+            this.session.sendAgentMessage({
+                type: 'message', id: `codex:${this.threadId}:${key}`, turn_id: turnId,
+                message, streamSnapshot: true, live: true
+            });
+        }
+    }
+
     private send(body: Record<string, unknown>, key: string): void {
         if (this.emitted.has(key)) return;
         this.emitted.add(key);
@@ -232,6 +269,9 @@ export class SharedCodexProjection {
         const send = (body: Record<string, unknown>, key: string) => this.send({
             ...body, ...(turnId ? { turn_id: turnId } : {})
         }, key);
+        if (!fromHistory && !this.parentThreadId && p.threadId === this.threadId && turnId) {
+            this.projectLiveText(method, p, turnId, receivedAt);
+        }
         const asyncQuestions = asyncQuestionsForItem(this.threadId, item);
         if (asyncQuestions.length) {
             if (method === 'item/completed') {

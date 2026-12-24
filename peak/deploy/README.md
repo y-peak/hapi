@@ -200,3 +200,11 @@ bridge.sh 同时复制 settings.ts 并应用 bridge-settings.patch。临时 CODE
 ### 显示 ChatGPT 套餐名称（安卓 peak.60）
 
 沿用上一节的部署顺序和运行环境，不增加依赖。先升级 Hub 的 server.py，让非主账号仅获得通用额度字段，再更新 Mac 的 quota.py。主账号的 /api/peak/quota 可选返回 subscriptionPlan，内容为套餐展示名称。它由实时额度响应中的 planType 映射，缺失时尝试 Codex 额度分组，不依据本期日期猜测套餐。名称与日期可独立缺失。未知套餐不透传内部标识。按 [Codex KnownPlan](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/auth.rs) 维护映射。检查主账号卡片、缺少日期时的套餐标题，以及非主账号无套餐与日期。回退时先恢复 Mac 并等缓存过期，再还原 Hub。
+
+### Codex 流式正文与空闲切换
+
+bridge.sh 复制仓库中的 cli/src/codex/shared/projection.ts，使用原有的 Hub 文本流和安卓消息合并协议。Mac 主会话观察到 agentMessage 开始后，首段正文立即发送，之后按接收时间间隔至少 200 ms 合并。临时消息共享最终的流 ID，只有最终原文使用持久 localId。重连后漏掉开头的消息等待完整原文，避免把后半段当作开头。不转发思维片段、子线程或异步提问为实时正文。
+
+- 用上文固定的 Bun 和 bridge.sh 构建、核对版本和签名，备份并原子替换 Mac 私有 CLI。Hub 需要支持 addMessageSweepingLiveSnapshots，安卓需要按 streamId 合并文本。
+- 验证时在安装好 CLI、Hub 工作区依赖后进入 cli，设置 HAPI_RUN_SHARED_CODEX_TESTS=1 和 HAPI_CODEX_APP_SERVER_BIN 指向本机 Codex 可执行文件，运行 vitest run src/codex/shared/attached.frontend.integration.test.ts。测试使用隔离的 CODEX_HOME 和 Hub，本地模拟模型等首段出现在消息接口才结束。安卓运行 gradle :core:protocol:test。
+- 现有连接需要重新加载时，可将 peak/deploy/reload_idle_bridge.py 安装至 ~/.hapi/peak/，以该目录的 Python 3.12 运行，依次传入已核对的原生线程 UUID、Hub 会话 UUID、旧 hapi attach PID。只用于原绑定的独立 attach 进程。等待中的任务按仓库约定用 hapi job run 注册。脚本最多等待一小时，检查当前轮次、权限、队列和绑定后切换，忙碌超时保留原进程。只对同一个 Hub ID 执行恢复，若恢复失败先核实状态，禁止重发排队消息。完成后核对 peak/status 的 sid、active、frozen。

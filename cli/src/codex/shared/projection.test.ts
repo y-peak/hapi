@@ -769,3 +769,53 @@ describe('shared history projection', () => {
         expect(sendEvent).toHaveBeenCalledWith({ type: 'message', message: '📦 Compaction started' });
     });
 });
+
+describe('live root assistant text', () => {
+    function fixture(parent?: string) {
+        const send = vi.fn();
+        const session = { getMetadata: () => ({}), sendAgentMessage: send } as unknown as ApiSessionClient;
+        const projection = new SharedCodexProjection(session, 'thread', async () => [], parent);
+        const ids = { threadId: 'thread', turnId: 'turn' };
+        const item = { id: 'reply', type: 'agentMessage' };
+        return {
+            send, projection,
+            start: (delivery?: string) => projection.notification('item/started', { ...ids, item: { ...item, delivery } }),
+            delta: (delta: string, time: number) => projection.notification('item/agentMessage/delta',
+                { ...ids, itemId: item.id, delta }, undefined, time),
+            finish: () => projection.notification('item/completed', { ...ids, item: { ...item, text: '最终原文' } })
+        };
+    }
+
+    it('streams before completion, coalesces bursts and leaves the stable id for the authoritative answer', async () => {
+        const f = fixture();
+        const id = 'codex:thread:turn:reply:agent_message';
+        await f.start();
+        await f.delta('好', 0);
+        expect(f.send).toHaveBeenCalledWith({ type: 'message', message: '好', id, turn_id: 'turn', live: true, streamSnapshot: true });
+        await f.delta('好', 50);
+        expect(f.send).toHaveBeenCalledTimes(1);
+        await f.delta('做', 210);
+        expect(f.send.mock.calls[1][0]).toMatchObject({ id, message: '好好做' });
+        await f.finish();
+        await f.finish();
+        await f.delta('late', 500);
+        expect(f.send).toHaveBeenCalledTimes(3);
+        expect(f.send.mock.calls[2]).toEqual([{ type: 'message', message: '最终原文', id, turn_id: 'turn' }, id]);
+    });
+
+    it('does not stream child traces, asynchronous questions or a suffix after reconnect', async () => {
+        const child = fixture('parent');
+        await child.start();
+        await child.delta('trace', 0);
+        expect(child.send).not.toHaveBeenCalled();
+        const f = fixture();
+        await f.start('async');
+        await f.delta('question', 0);
+        await f.start();
+        f.projection.resetAfterHubReconnect();
+        await f.delta('suffix', 300);
+        expect(f.send).not.toHaveBeenCalled();
+        await f.finish();
+        expect(f.send).toHaveBeenCalledTimes(1);
+    });
+});
