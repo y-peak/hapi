@@ -338,3 +338,7 @@
 - Android 聊天页 HistoryPull、ChatTranscript 和 ChatViewModel 移除了接近顶部与未满一屏时的自动翻页。已到顶且停止滚动后，重新下拉 64 dp 松手请求一页。轻拉或收回取消，加载中显示转圈，插入历史后保持原消息位置。大纲单独请求一页。
 - ThinkingDots 在输入框上方显示本轮已执行时长，优先读取 Hub 开始时间，桌面发起且缺时间的 Codex 轮次可查询 Mac。前台本地计时，与草稿和附件处理分开。修正 MessageRetention 过滤计时记录的问题，ResponseFooters 只展示本轮实际回传的用时。
 - 隔离环境全量通过 1773 项应用、371 项数据、604 项协议测试，设备测试源码编译通过。覆盖单次下拉、加载中防重、一次插入 200 条后阅读位置、计时记录到回复底部及分享附件失败重试。已查看明暗渲染。签名包 0.37.3-peak.68（2280）与 peak.67 证书一致。小米未连接，安装和真机手感待确认。本次仅改 Android。
+
+### peak.68 更新入口核验
+
+- 功能提交 35a49d5f 已推送自有 master 和 peak-android。安卓 0.37.3-peak.68（2280）已发布，旧清单备份为 latest.before-2280.json。登录后更新清单与候选清单一致，实际 /api/peak/apk/2280 返回 HTTP 200，下载与本地签名包逐字节相同。独立下载复核包名 io.github.ypeak.remote、版本、签名与摘要均通过，SHA-256 为 cac282bda298bbaa158c482c06960c2d3e50431b4ee3183eab6fce23c92e6f90。
