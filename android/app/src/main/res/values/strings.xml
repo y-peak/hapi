@@ -828,6 +828,8 @@
     <string name="chat_back_to_latest">Back to latest ↓</string>
     <string name="chat_history_retry">Couldn\'t load history. Tap to retry.</string>
     <string name="chat_history_continue">Continue loading history</string>
+    <string name="chat_turn_running">Running</string>
+    <string name="chat_turn_duration">Took %1$s</string>
     <string name="chat_history_load">Load older messages</string>
     <string name="chat_history_beginning">Beginning of conversation</string>
     <string name="chat_context_usage">ctx %1$s · %2$d%% left</string>

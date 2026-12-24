@@ -9,10 +9,22 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** Port of `web/src/chat/normalizeAgent.ts` (1242 lines — kept in source order). */
+/** Port of `web/src/chat/normalizeAgent.ts`. */
 
 /** `AGENT_MESSAGE_PAYLOAD_TYPE` (`shared/src/modes.ts`). */
 const val AGENT_MESSAGE_PAYLOAD_TYPE = "codex"
+
+private fun JsonObject.codexTurnId(): String? = asString(this["turn_id"].orNull() ?: this["turnId"])
+
+/** Shared by window retention and event normalization. Never attach a
+ * replay, child agent or unstamped duration to the visible main turn. */
+internal fun nativeTurnDurationMs(data: JsonObject): Double? {
+    val scope = asObject(data["scope"])
+    val role = asString(data["scope_role"].orNull() ?: data["scopeRole"].orNull() ?: scope?.get("role"))
+    if (asString(data["flavor"]) != "codex" || asString(data["hapiUsageScope"]) == "imported-history" ||
+        role == "child" || data.codexTurnId().isNullOrBlank()) return null
+    return nonNegativeNumber(data["durationMs"])
+}
 
 private fun normalizeToolResultPermissions(value: JsonElement?): ToolResultPermission? {
     val record = asObject(value) ?: return null
@@ -885,7 +897,7 @@ fun normalizeAgentRecord(
 
         // Native turns stamp their id onto the message metadata so later
         // round summaries can target the exact turn's block group.
-        val turnId = asString(data["turn_id"].orNull() ?: data["turnId"])
+        val turnId = data.codexTurnId()
         @Suppress("NAME_SHADOWING")
         val meta = if (turnId == null) {
             meta
@@ -897,19 +909,7 @@ fun normalizeAgentRecord(
         }
 
         if (dataType == "turn_duration") {
-            val durationMs = nonNegativeNumber(data["durationMs"])
-            val scope = asObject(data["scope"])
-            val scopeRole = asString(
-                data["scope_role"].orNull() ?: data["scopeRole"].orNull() ?: scope?.get("role")
-            )
-            // Only top-level native turn durations are billable round signals:
-            // imported history, child-scope turns, unstamped or invalid
-            // durations are dropped entirely.
-            if (asString(data["flavor"]) != "codex" || asString(data["hapiUsageScope"]) == "imported-history" ||
-                scopeRole == "child" || turnId == null || durationMs == null
-            ) {
-                return null
-            }
+            val durationMs = nativeTurnDurationMs(data) ?: return null
             return eventMessage(messageId, localId, createdAt, buildJsonObject {
                 put("type", "turn-duration")
                 put("provider", "codex")

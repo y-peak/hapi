@@ -826,6 +826,8 @@
     <string name="chat_back_to_latest">К последним ↓</string>
     <string name="chat_history_retry">Не удалось загрузить историю. Нажмите, чтобы повторить.</string>
     <string name="chat_history_continue">Продолжить загрузку истории</string>
+    <string name="chat_turn_running">В работе</string>
+    <string name="chat_turn_duration">Заняло %1$s</string>
     <string name="chat_history_load">Загрузить старые сообщения</string>
     <string name="chat_history_beginning">Начало разговора</string>
     <string name="chat_context_usage">ctx %1$s · осталось %2$d%%</string>

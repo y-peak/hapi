@@ -812,6 +812,8 @@
     <string name="chat_back_to_latest">最新へ戻る ↓</string>
     <string name="chat_history_retry">履歴を読み込めませんでした。タップして再試行してください。</string>
     <string name="chat_history_continue">履歴の読み込みを続ける</string>
+    <string name="chat_turn_running">実行中</string>
+    <string name="chat_turn_duration">所要時間 %1$s</string>
     <string name="chat_history_load">以前のメッセージを読み込む</string>
     <string name="chat_history_beginning">会話の始まり</string>
     <string name="chat_context_usage">ctx %1$s · 残り %2$d%%</string>

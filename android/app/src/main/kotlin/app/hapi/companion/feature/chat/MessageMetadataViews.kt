@@ -112,6 +112,14 @@ internal fun ResponseActions(
                 .padding(start = if (leadsWithGlyph) 4.dp else 0.dp)
                 .testTag("chat-message-time"),
         )
+        footer.durationMs?.let { elapsed ->
+            Text(
+                text = stringResource(R.string.chat_turn_duration, formatTurnTime(elapsed)),
+                style = HapiTypography.caption.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.hapi.textSecondary,
+                modifier = Modifier.padding(start = 10.dp).testTag("chat-turn-duration"),
+            )
+        }
     }
 }
 

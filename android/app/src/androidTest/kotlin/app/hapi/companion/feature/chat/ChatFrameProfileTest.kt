@@ -107,8 +107,8 @@ class ChatFrameProfileTest {
                             CompositionLocalProvider(LocalMarkdownRenderCache provides cache) {
                                 ChatTranscript(
                                     state.value, ChatHistoryPagingState(), 0, false,
-                                    onViewport = { _, _ -> }, onLayout = { _, _ -> },
-                                    onRetryHistory = {}, onJumpToLatest = {}, listState = list,
+                                    onViewport = {}, onLayout = { _, _ -> },
+                                    onLoadOlder = {}, onJumpToLatest = {}, listState = list,
                                 )
                             }
                         }

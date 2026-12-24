@@ -5,10 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
@@ -21,6 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +31,6 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -61,8 +58,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 
-private const val HISTORY_KEY = "chat-history-control"
-
 private data class TranscriptItem(val block: VisibleChatBlock) {
     val id: String get() = block.stableId
 }
@@ -77,11 +72,11 @@ internal fun ChatUiState.replyRow(): Int? {
         val permission = tool.permission ?: continue
         if (permission.status != "pending" || permission.id !in pendingReplyIds ||
             permission.id in permissionOverrides) continue
-        // A blocked command can still report thinking. Index zero is the history header.
+        // A blocked command can still report thinking.
         val input = isAskUserQuestionToolName(tool.name) || isRequestUserInputToolName(tool.name) ||
             tool.name in setOf("ExitPlanMode", "exit_plan_mode", "CursorCreatePlan", "cursor_create_plan")
-        if (!input) return i + 1
-        if (question == null && (!header.thinking || isAsyncQuestion(permission.id))) question = i + 1
+        if (!input) return i
+        if (question == null && (!header.thinking || isAsyncQuestion(permission.id))) question = i
     }
     return question
 }
@@ -94,9 +89,9 @@ internal fun ChatTranscript(
     paging: ChatHistoryPagingState,
     jumpToken: Long,
     jumpingLatest: Boolean,
-    onViewport: (Boolean, Boolean) -> Unit,
+    onViewport: (Boolean) -> Unit,
     onLayout: (Long, Boolean) -> Unit,
-    onRetryHistory: () -> Unit,
+    onLoadOlder: () -> Unit,
     onJumpToLatest: () -> Unit,
     foreground: Boolean = true,
     onTailDisplayed: (Long?, SessionReadState?) -> Unit = { _, _ -> },
@@ -110,14 +105,10 @@ internal fun ChatTranscript(
     val rowState = rememberSaveableStateHolder()
     val stateKeys = remember(state.sessionId) { mutableSetOf<String>() }
     val rows = remember(state.blocks) { state.blocks.map(::TranscriptItem) }
-    val heights = remember(state.sessionId) { mutableMapOf<String, Int>() }
     val responseFooters = remember(state.blocks, messageAggregates) {
         buildResponseFooters(state.blocks, messageAggregates)
     }
     val shareText = rememberTextShare()
-    val density = LocalDensity.current
-    val estimatedHeight = with(density) { 100.dp.roundToPx() }
-    val headerHeight = with(density) { 44.dp.roundToPx() }
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
     // Restore intent with LazyListState, otherwise the first tail effect
     // overwrites a saved history position on navigation/activity recreation.
@@ -133,7 +124,7 @@ internal fun ChatTranscript(
     var bypassedReply by rememberSaveable(state.sessionId) { mutableStateOf<String?>(null) }
     val target = remember(state.blocks, state.pendingReplyIds, state.permissionOverrides,
         state.header.active, state.header.thinking) { state.replyRow() }
-    val replyRow by rememberUpdatedState(target?.takeUnless { rows[it - 1].id == bypassedReply })
+    val replyRow by rememberUpdatedState(target?.takeUnless { rows[it].id == bypassedReply })
     val currentJumpToken by rememberUpdatedState(jumpToken)
     val reportViewport by rememberUpdatedState(onViewport)
     val reportLayout by rememberUpdatedState(onLayout)
@@ -148,35 +139,22 @@ internal fun ChatTranscript(
         var readerWasScrolling = false
         var previousIDs = emptySet<String>()
         var previousVisibleHeight = 0
-        var lastReadingDemand: Pair<Boolean, Boolean>? = null
+        var lastFollowing: Boolean? = null
         snapshotFlow {
             val info = listState.layoutInfo
             val current = currentRows
             val height = info.viewportEndOffset - info.viewportStartOffset
             // Wait until visible keys occupy their NEW indices. A same-size
             // bounded-window replacement is not identified by count alone.
-            val matches = info.totalItemsCount == current.size + 1 &&
-                info.visibleItemsInfo.all { item ->
-                    if (item.index == 0) item.key == HISTORY_KEY
-                    else current.getOrNull(item.index - 1)?.id == item.key
-                }
-            var distance = listState.firstVisibleItemScrollOffset
-            for (index in 0 until listState.firstVisibleItemIndex) {
-                // Measured row heights include their role-based top gap.
-                distance += if (index == 0) headerHeight
-                    else heights[current.getOrNull(index - 1)?.id] ?: estimatedHeight
-                if (distance > height) break
-            }
-            val short = !listState.canScrollBackward && !listState.canScrollForward
+            val matches = info.totalItemsCount == current.size &&
+                info.visibleItemsInfo.all { item -> current.getOrNull(item.index)?.id == item.key }
             LayoutReport(
                 version = currentState.historyVersion,
                 readRevision = currentState.readThroughRevision.takeIf { isForeground &&
                     !currentState.isSyncingTail && currentState.warning == null && !currentState.requiresLatestReset },
                 matches = matches && renderedHistoryVersion == currentState.historyVersion &&
                     renderedMessagesVersion == currentState.messagesVersion &&
-                    height > 0 && info.visibleItemsInfo.isNotEmpty(),
-                short = short,
-                nearTop = !listState.canScrollBackward || distance <= height,
+                    height > 0 && (current.isEmpty() || info.visibleItemsInfo.isNotEmpty()),
                 atBottom = !listState.canScrollForward,
                 scrolling = listState.isScrollInProgress,
                 ownScroll = correctingTail,
@@ -196,10 +174,9 @@ internal fun ChatTranscript(
                 followsTail = report.atBottom
                 readerWasScrolling = false
             }
-            val demand = followsTail to (report.short || (!followsTail && report.nearTop))
-            if (demand != lastReadingDemand) {
-                lastReadingDemand = demand
-                reportViewport(demand.first, demand.second)
+            if (followsTail != lastFollowing) {
+                lastFollowing = followsTail
+                reportViewport(followsTail)
             }
             if (report.readRevision != null && followsTail && report.atBottom && !report.scrolling &&
                 report.readRevision != lastDisplayedRevision) {
@@ -222,8 +199,6 @@ internal fun ChatTranscript(
             followsTail = false
             // Publish history mode at gesture start, before a live update can
             // use tail-mode trimming while the reader is moving away.
-            // snapshotFlow observes followsTail and reports actual demand;
-            // do not cancel a valid near-top load on every new finger-down.
         }
     }
     LaunchedEffect(state.sessionId, jumpToken) {
@@ -242,7 +217,7 @@ internal fun ChatTranscript(
         snapshotFlow {
             if (!isForeground || !followsTail || isDragged) null else {
                 val info = listState.layoutInfo
-                val lastIndex = currentRows.size
+                val lastIndex = currentRows.lastIndex
                 TailLayout(
                     lastIndex = lastIndex,
                     reply = replyRow,
@@ -255,7 +230,7 @@ internal fun ChatTranscript(
                 )
             }
         }.collectLatest { tail ->
-            if (tail == null || tail.lastIndex == 0 || tail.viewportHeight == 0 ||
+            if (tail == null || tail.lastIndex < 0 || tail.viewportHeight == 0 ||
                 tail.itemCount != tail.lastIndex + 1 ||
                 (tail.reply == null && !tail.canScrollForward && tail.lastHeight != null)) return@collectLatest
             // Geometry notifications can arrive during placement. Queue the
@@ -265,12 +240,11 @@ internal fun ChatTranscript(
                 // list remeasure on a hidden window or on obsolete tail data.
                 if (!isForeground || !view.isAttachedToWindow ||
                     !owner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
-                    !followsTail || isDragged || currentRows.size != tail.lastIndex ||
+                    !followsTail || isDragged || currentRows.lastIndex != tail.lastIndex ||
                     replyRow != tail.reply || currentState.messagesVersion != tail.messagesVersion) return@withContext
                 correctingTail = true
                 try {
-                    // Includes the fixed history header. The large offset
-                    // clamps to the end even for a multi-screen last message.
+                    // The offset clamps to the end even for a multi-screen last message.
                     // Use the same scroll owner for both destinations. Answering
                     // restores live following; a manual drag always takes priority.
                     if (tail.reply != null) {
@@ -288,7 +262,6 @@ internal fun ChatTranscript(
     }
     LaunchedEffect(rows) {
         val live = rows.mapTo(mutableSetOf()) { it.id }
-        heights.keys.retainAll(live)
         // Inspectors own their state; only retained transcript rows need leases here.
         val retained = live
         (stateKeys - retained).forEach(rowState::removeState)
@@ -296,80 +269,111 @@ internal fun ChatTranscript(
         stateKeys.addAll(retained)
     }
 
-    Box(modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().testTag("chat-transcript").layout { measurable, constraints ->
-                // A same-key page can still resize rows. Reading the version
-                // here forces a measure/placement pass even for a hidden-only
-                // page; acknowledging composition alone is too early.
-                val version = state.historyVersion
-                val messagesVersion = state.messagesVersion
-                val placeable = measurable.measure(constraints)
-                layout(placeable.width, placeable.height) {
-                    placeable.place(0, 0)
-                    renderedHistoryVersion = version
-                    renderedMessagesVersion = messagesVersion
+    // A 200-message page can move the previous key outside LazyColumn's
+    // nearby-key cache. Use the actual reading position at commit, not the
+    // position when the request left. Do not interrupt an ongoing drag.
+    val density = LocalDensity.current
+    SideEffect {
+        if (renderedHistoryVersion >= 0 && renderedHistoryVersion != state.historyVersion &&
+            !followsTail && !listState.isScrollInProgress) {
+            val first = listState.firstVisibleItemIndex
+            val anchor = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first }
+            if (anchor != null && rows.getOrNull(first)?.id != anchor.key) {
+                val index = rows.indexOfFirst { it.id == anchor.key }
+                if (index > 0) {
+                    // The former first message gains a neighbour. Keep its text
+                    // fixed even if that changes its role-based leading gap.
+                    val gapDelta = if (first != 0) 0 else with(density) {
+                        val block = rows[index].block
+                        transcriptRowGap(block, rows[index - 1].block).roundToPx() -
+                            transcriptRowGap(block, null).roundToPx()
+                    }
+                    listState.requestScrollToItem(index, gapDelta - anchor.offset)
                 }
-            },
-            contentPadding = PaddingValues(vertical = 10.dp),
-            verticalArrangement = Arrangement.Bottom,
-        ) {
-            item(key = HISTORY_KEY, contentType = HISTORY_KEY) {
-                HistoryControl(paging.phase, state.hasMore, state.isSyncingTail, onRetryHistory)
             }
-            itemsIndexed(rows, key = { _, row -> row.id }, contentType = { _, row -> row.block.contentKind }) { index, row ->
-                rowState.SaveableStateProvider(row.id) {
-                    val gap = transcriptRowGap(row.block, rows.getOrNull(index - 1)?.block)
-                    val rowModifier = Modifier
-                        .onSizeChanged { heights[row.id] = it.height }
-                        .padding(top = gap)
-                        .testTag("chat-row-" + row.id)
-                    app.hapi.companion.ui.theme.ReadingColumn(modifier = rowModifier) {
-                        // History actions ride under EVERY top-level row, not
-                        // just text blocks: the latest completed boundary can
-                        // head an assistant run with a tool group, reasoning,
-                        // generated image, codex review, or cli output (web
-                        // renders MessageActions on every message regardless
-                        // of block kind). Sidechain children (ChatHost) never
-                        // pass through here.
-                        val historyRole = visibleBlockRole(row.block)
-                        Column(
-                            horizontalAlignment =
-                                if (historyRole == "user") Alignment.End else Alignment.Start,
-                        ) {
-                            ChatBlockCard(block = row.block, basePath = state.basePath, processSteps = state.processSteps[row.id])
-                            val shareable = remember(row.block) {
-                                ShareTurnSelection.canAnchorShareTurn(row.block)
-                            }
-                            // One copy / share / details / time row closes each
-                            // agent response, under its last block (web card join).
-                            responseFooters[row.id]?.let { footer ->
-                                ResponseActions(
-                                    footer,
-                                    onShowDetails = onShowMessageInfo,
-                                    // Resolved on tap: the turn may still be streaming.
-                                    onShare = { turnShareText(currentState.blocks, row.id)?.let(shareText) },
-                                    // The image share sits beside the text share; only for
-                                    // blocks that can anchor a question-and-answer turn.
-                                    onShareImage = if (shareable) ({ onShareTurn(row.block) }) else null,
+        }
+    }
+
+    Box(modifier.fillMaxSize()) {
+        HistoryPull(
+            list = listState,
+            phase = paging.phase,
+            enabled = foreground && state.hasMore && !state.isSyncingTail && !jumpingLatest,
+            onLoad = {
+                followsTail = false
+                onLoadOlder()
+            },
+        ) { contentModifier ->
+            LazyColumn(
+                state = listState,
+                modifier = contentModifier.fillMaxSize().testTag("chat-transcript").layout { measurable, constraints ->
+                    // A same-key page can still resize rows. Reading the version
+                    // here forces a measure/placement pass even for a hidden-only
+                    // page; acknowledging composition alone is too early.
+                    val version = state.historyVersion
+                    val messagesVersion = state.messagesVersion
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) {
+                        placeable.place(0, 0)
+                        renderedHistoryVersion = version
+                        renderedMessagesVersion = messagesVersion
+                    }
+                },
+                contentPadding = PaddingValues(vertical = 10.dp),
+                verticalArrangement = Arrangement.Bottom,
+            ) {
+                itemsIndexed(rows, key = { _, row -> row.id }, contentType = { _, row -> row.block.contentKind }) { index, row ->
+                    rowState.SaveableStateProvider(row.id) {
+                        val gap = transcriptRowGap(row.block, rows.getOrNull(index - 1)?.block)
+                        val rowModifier = Modifier
+                            .padding(top = gap)
+                            .testTag("chat-row-" + row.id)
+                        app.hapi.companion.ui.theme.ReadingColumn(modifier = rowModifier) {
+                            // History actions ride under EVERY top-level row, not
+                            // just text blocks: the latest completed boundary can
+                            // head an assistant run with a tool group, reasoning,
+                            // generated image, codex review, or cli output (web
+                            // renders MessageActions on every message regardless
+                            // of block kind). Sidechain children (ChatHost) never
+                            // pass through here.
+                            val historyRole = visibleBlockRole(row.block)
+                            Column(
+                                horizontalAlignment =
+                                    if (historyRole == "user") Alignment.End else Alignment.Start,
+                            ) {
+                                ChatBlockCard(block = row.block, basePath = state.basePath, processSteps = state.processSteps[row.id])
+                                val shareable = remember(row.block) {
+                                    ShareTurnSelection.canAnchorShareTurn(row.block)
+                                }
+                                // One copy / share / details / time row closes each
+                                // agent response, under its last block (web card join).
+                                responseFooters[row.id]?.let { footer ->
+                                    ResponseActions(
+                                        footer,
+                                        onShowDetails = onShowMessageInfo,
+                                        // Resolved on tap: the turn may still be streaming.
+                                        onShare = { turnShareText(currentState.blocks, row.id)?.let(shareText) },
+                                        // The image share sits beside the text share; only for
+                                        // blocks that can anchor a question-and-answer turn.
+                                        onShareImage = if (shareable) ({ onShareTurn(row.block) }) else null,
+                                    )
+                                }
+                                // Fork / rewind ride under every top-level row.
+                                // Only user-role rows consume the local id
+                                // (fork-at-message / rewind native points);
+                                // assistant gating keys off the block key alone.
+                                HistoryActionsRow(
+                                    role = historyRole,
+                                    localId = when (val block = row.block) {
+                                        is UserTextBlock -> block.localId
+                                        is CliOutputBlock -> block.localId
+                                        else -> null
+                                    },
+                                    blockKey = row.block.threadKey,
+                                    modifier =
+                                        if (historyRole == "user") Modifier.padding(end = 4.dp) else Modifier,
                                 )
                             }
-                            // Fork / rewind ride under every top-level row.
-                            // Only user-role rows consume the local id
-                            // (fork-at-message / rewind native points);
-                            // assistant gating keys off the block key alone.
-                            HistoryActionsRow(
-                                role = historyRole,
-                                localId = when (val block = row.block) {
-                                    is UserTextBlock -> block.localId
-                                    is CliOutputBlock -> block.localId
-                                    else -> null
-                                },
-                                blockKey = row.block.threadKey,
-                                modifier =
-                                    if (historyRole == "user") Modifier.padding(end = 4.dp) else Modifier,
-                            )
                         }
                     }
                 }
@@ -383,7 +387,7 @@ internal fun ChatTranscript(
             ) {
                 TextButton(
                     onClick = {
-                        bypassedReply = target?.let { rows[it - 1].id }
+                        bypassedReply = target?.let { rows[it].id }
                         onJumpToLatest()
                     }, enabled = !jumpingLatest,
                     modifier = Modifier.testTag("chat-latest"),
@@ -400,8 +404,6 @@ private data class LayoutReport(
     val version: Long,
     val readRevision: Long?,
     val matches: Boolean,
-    val short: Boolean,
-    val nearTop: Boolean,
     val atBottom: Boolean,
     val scrolling: Boolean,
     val ownScroll: Boolean,
@@ -420,36 +422,6 @@ private data class TailLayout(
     val messagesVersion: Long,
     val jumpToken: Long,
 )
-
-@Composable
-private fun HistoryControl(
-    phase: ChatHistoryPagingState.Phase,
-    hasMore: Boolean,
-    syncing: Boolean,
-    onClick: () -> Unit,
-) {
-    val busy = phase == ChatHistoryPagingState.Phase.Loading ||
-        phase == ChatHistoryPagingState.Phase.Retrying || phase is ChatHistoryPagingState.Phase.AwaitingLayout
-    TextButton(
-        onClick = onClick, enabled = hasMore && !busy && !syncing,
-        modifier = Modifier.fillMaxWidth().height(44.dp).testTag("chat-history"),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (hasMore && busy) CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-            Text(
-                stringResource(when {
-                    !hasMore -> R.string.chat_history_beginning
-                    busy -> R.string.chat_loading_older
-                    phase == ChatHistoryPagingState.Phase.Failed -> R.string.chat_history_retry
-                    phase == ChatHistoryPagingState.Phase.Paused -> R.string.chat_history_continue
-                    hasMore -> R.string.chat_history_load
-                    else -> R.string.chat_history_beginning
-                }),
-                style = MaterialTheme.typography.labelSmall,
-            )
-        }
-    }
-}
 
 /** Presentation-only rhythm (iOS `TranscriptRowRole`); independent of grouping and IDs. */
 internal enum class TranscriptRowRole { User, Tool, Content }

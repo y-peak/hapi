@@ -49,7 +49,7 @@ class ChatTranscriptTest {
     private lateinit var list: LazyListState
     private lateinit var scope: CoroutineScope
     private val layoutVersion = AtomicLong(-1)
-    private val needsOlder = AtomicReference(false)
+    private val requested = AtomicReference(false)
     private val viewportReports = AtomicReference<List<Boolean>>(emptyList())
     private val shown = mutableStateOf(true)
     private val jumpToken = mutableStateOf(0L)
@@ -113,12 +113,11 @@ class ChatTranscriptTest {
                     CompositionLocalProvider(LocalMarkdownRenderCache provides markdown) {
                         ChatTranscript(
                             state = state.value, paging = ChatHistoryPagingState(), jumpToken = jumpToken.value,
-                            jumpingLatest = false, onViewport = { follows, needs ->
+                            jumpingLatest = false, onViewport = { follows ->
                                 viewportReports.set(viewportReports.get() + follows)
-                                needsOlder.set(needs)
                             },
                             onLayout = { version, _ -> layoutVersion.set(version) },
-                            onRetryHistory = {}, onJumpToLatest = {}, listState = list,
+                            onLoadOlder = { requested.set(true) }, onJumpToLatest = {}, listState = list,
                             modifier = viewportHeight.value?.let { Modifier.height(it) } ?: Modifier,
                         )
                     }
@@ -137,7 +136,7 @@ class ChatTranscriptTest {
     }
 
     private fun anchor(): Pair<Any, Int> = compose.runOnIdle {
-        list.layoutInfo.visibleItemsInfo.first { it.key != "chat-history-control" }.let { it.key to it.offset }
+        list.layoutInfo.visibleItemsInfo.first().let { it.key to it.offset }
     }
 
     @Test fun planUpdatesAndRecyclingPreserveTheReadingAnchor() {
@@ -145,7 +144,7 @@ class ChatTranscriptTest {
         val initial = "# Visible proposal\n\nRead the plan without tapping a tool."
         markdown.prepare(setOf(initial))
         mount(rows(0..19) + plan(initial) + rows(21..79))
-        browse(21, 0)
+        browse(20, 0)
         compose.onNodeWithText("Visible proposal").assertIsDisplayed()
         val before = anchor()
         val updated = "# Revised proposal\n\n" + "More plan detail. ".repeat(100)
@@ -157,7 +156,7 @@ class ChatTranscriptTest {
         compose.onNodeWithText("Revised proposal").assertIsDisplayed()
         assertEquals(before, anchor())
         browse(60, 0)
-        browse(21, 0)
+        browse(20, 0)
         compose.onNodeWithText("Revised proposal").assertIsDisplayed()
         compose.onNodeWithText("Visible proposal").assertDoesNotExist()
     }
@@ -196,13 +195,13 @@ class ChatTranscriptTest {
         mount(rows(0..24) + group + rows(25..79), restoration)
         // Keep the preceding row outside the content-padding/spacing band.
         // Exercise a partially visible summary, not an item-boundary ambiguity.
-        browse(26, 20)
+        browse(25, 20)
         compose.onNodeWithText("12 tools").performClick()
         compose.waitForIdle()
         // Tapping a summary cannot change transcript membership or height.
         assertEquals(group.id, anchor().first)
         compose.onNodeWithTag("chat-row-group-child-1").assertDoesNotExist()
-        compose.runOnIdle { assertEquals(82, list.layoutInfo.totalItemsCount) }
+        compose.runOnIdle { assertEquals(81, list.layoutInfo.totalItemsCount) }
         return group
     }
 
@@ -236,10 +235,10 @@ class ChatTranscriptTest {
         compose.runOnIdle {
             state.value = state.value.copy(blocks = rows(0..24) + group + rows(25..79), messagesVersion = 2)
         }
-        browse(26, 0)
+        browse(25, 0)
         compose.onNodeWithTag("chat-row-${group.id}").assertIsDisplayed()
         compose.onNodeWithTag("chat-row-group-child-1").assertDoesNotExist()
-        compose.runOnIdle { assertEquals(82, list.layoutInfo.totalItemsCount) }
+        compose.runOnIdle { assertEquals(81, list.layoutInfo.totalItemsCount) }
     }
 
     private fun assertHistoryRestored(before: Pair<Any, Int>) {
@@ -352,19 +351,19 @@ class ChatTranscriptTest {
             text = "Retained reasoning content", meta = null,
         )
         mount(blocks)
-        browse(26, 0)
+        browse(25, 0)
         compose.onNodeWithText("Reasoning…").performClick()
         compose.onNodeWithText("Retained reasoning content").assertIsDisplayed()
         browse(55, 0)
-        browse(26, 0)
+        browse(25, 0)
         compose.onNodeWithText("Retained reasoning content").assertIsDisplayed()
     }
 
-    @Test fun hiddenOnlyPageStillAcknowledgesLayoutAndShortViewportDemandsMore() {
+    @Test fun hiddenOnlyPageAcknowledgesLayoutWithoutFetchingAnotherPage() {
         mount(rows(0..0))
-        assertTrue(needsOlder.get())
+        assertTrue(!requested.get())
         compose.runOnIdle { state.value = state.value.copy(historyVersion = 1, messagesVersion = 1) }
         compose.waitUntil(10_000) { layoutVersion.get() == 1L }
-        assertTrue(needsOlder.get())
+        assertTrue(!requested.get())
     }
 }

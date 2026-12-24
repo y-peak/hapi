@@ -557,7 +557,7 @@ class ChatViewModelConversationHistoryTest {
             (1..older).map { i -> agentMessage("old-$i", (-older + i).toLong(), (-older + i).toLong(), "old $i") },
             page("before", hasMore = true, nextBeforeAt = -older.toLong(), nextBeforeSeq = -older.toLong()),
         )
-        h.viewModel.readingViewportChanged(followsTail = false, needsOlder = true)
+        h.viewModel.loadOlder()
         val trimmed = h.viewModel.uiState.first { it.requiresLatestReset }
         assertTrue(trimmed.blocks.none { it.threadKey == "agent-text:a2:0" }, "newest turn was trimmed")
 
@@ -585,7 +585,7 @@ class ChatViewModelConversationHistoryTest {
 
         // Merely leaving the tail (no trimming yet) keeps the remembered
         // boundary valid: the newest turn is still on screen.
-        h.viewModel.readingViewportChanged(followsTail = false, needsOlder = false)
+        h.viewModel.readingViewportChanged(followsTail = false)
         val browsing = h.viewModel.uiState.first { it.blocks.isNotEmpty() }
         runCurrent()
         val store = h.messageWindows.open(SESSION_ID)

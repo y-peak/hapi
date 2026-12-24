@@ -1,5 +1,6 @@
 package app.hapi.protocol.window
 
+import app.hapi.protocol.chat.nativeTurnDurationMs
 import app.hapi.protocol.chat.parseDisplayLinksInput
 import app.hapi.protocol.wire.stringOrNull
 import kotlinx.serialization.json.JsonArray
@@ -160,6 +161,7 @@ object MessageRetention {
             "reasoning" -> prop(data, "message").stringOrNull != null
             "context_compacted" -> true
             "compact-summary" -> prop(data, "summary").stringOrNull != null
+            "turn_duration" -> data is JsonObject && nativeTurnDurationMs(data) != null
             "token_count" -> hasCodexTokenUsage(data)
             "thread_goal_updated" -> hasValidThreadGoal(prop(data, "goal"))
             "thread_goal_cleared" -> true

@@ -146,7 +146,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /** Chat top-bar model: title cascade + status + meta line. */
 data class ChatHeaderUi(
@@ -596,6 +601,7 @@ class ChatViewModel(
     retainedTray: ComposerAttachments? = null,
     val loadPeakQuota: (suspend () -> String)? = null,
     private val loadPeakQuestions: (suspend (Collection<String>) -> String)? = null,
+    private val loadPeakTasks: (suspend (Collection<String>) -> String)? = null,
     private val prepareTaskNotification: () -> Unit = {},
     private val coldOpenRetryDelaysMs: List<Long> = DEFAULT_COLD_OPEN_RETRY_DELAYS_MS,
     private val composerLabels: CodexComposerLabels = CodexComposerLabels(),
@@ -630,12 +636,12 @@ class ChatViewModel(
     private var historyCancellation: Job? = null
     private var windowModeJob: Job? = null
     private var historyGate: AtomicBoolean? = null
-    private var historyDemand = false
-    /** Pages the outline sheet still wants; unlike [historyDemand], spent by one applied page. */
-    private var outlinePageBudget = 0
+    private enum class HistoryRequest { Transcript, Outline }
+    // One explicit action owns at most one applied page, including retries
+    // against an invalidated cursor. Layout and scroll events never grant more.
+    private var historyRequest: HistoryRequest? = null
     private var readerFollowsTail = true
-    private var transcriptVisible = true
-    private val questionScreenVisible = MutableStateFlow(true)
+    private val transcriptVisible = MutableStateFlow(true)
     internal val inspection = ChatInspectionState()
     private val transcriptProjection = TranscriptProjection()
     val reconnecting: StateFlow<Boolean> = sseEngine.reconnecting(subscriptionKey)
@@ -743,11 +749,8 @@ class ChatViewModel(
 
     @MainThread
     internal fun setTranscriptVisible(visible: Boolean) {
-        transcriptVisible = visible
-        questionScreenVisible.value = visible
+        transcriptVisible.value = visible
         if (!visible) {
-            historyDemand = false
-            outlinePageBudget = 0
             cancelHistory()
         }
     }
@@ -756,7 +759,7 @@ class ChatViewModel(
     @MainThread
     internal fun markDisplayed(revision: Long?, serverState: SessionReadState?) {
         val rendered = uiState.value
-        if (!started || !transcriptVisible || !readerFollowsTail || revision == null ||
+        if (!started || !transcriptVisible.value || !readerFollowsTail || revision == null ||
             rendered.isSyncingTail || rendered.isInitialLoading || rendered.loadFailed ||
             rendered.warning != null || rendered.requiresLatestReset) return
         scope.launch {
@@ -771,7 +774,7 @@ class ChatViewModel(
         jumpJob?.cancel()
         jumpJob = null
         mutableJumpingLatest.value = false
-        readingViewportChanged(followsTail = false, needsOlder = false)
+        readingViewportChanged(followsTail = false)
         setTranscriptVisible(false)
     }
     private var historyPumpScheduled = false
@@ -994,6 +997,45 @@ class ChatViewModel(
 
     private class NormalizeCacheEntry(val source: WindowMessage, val normalized: NormalizedMessage?)
 
+    private data class RunningTurn(val hubStart: Long?)
+
+    // Isolate timing from composer drafts and attachment handoffs. Desktop
+    // turns can have no Hub queue timestamp. Ask the Mac once on a visible
+    // turn boundary and cancel the lookup on exit, completion or replacement.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val turnStartedAt: StateFlow<Long?> = combine(
+        sessionStore.sessionDetail(sessionId), lifecycleForeground, transcriptVisible,
+    ) { detail, foreground, visible ->
+        if (!foreground || !visible || detail?.active != true || !detail.thinking) null
+        else {
+            val start = detail.activeTurnStartedAt?.takeIf { it > 0 }
+            if (start != null || detail.metadata?.flavor == "codex") RunningTurn(start) else null
+        }
+    }.distinctUntilChanged().flatMapLatest { turn ->
+        flow {
+            emit(turn?.hubStart)
+            if (turn != null && turn.hubStart == null && loadPeakTasks != null) {
+                emit(macTurnStart(loadPeakTasks))
+            }
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    private suspend fun macTurnStart(fetch: suspend (Collection<String>) -> String): Long? {
+        try {
+            val response = Json.parseToJsonElement(fetch(listOf(sessionId))).jsonObject
+            if (response["ok"]?.jsonPrimitive?.booleanOrNull != true) return null
+            val row = response["states"]?.jsonObject?.get(sessionId)?.jsonObject ?: return null
+            if (row["status"]?.jsonPrimitive?.content != "inProgress" ||
+                row["id"]?.jsonPrimitive?.let { it.isString && it.content.isNotBlank() } != true) return null
+            val seconds = row["startedAt"]?.jsonPrimitive?.longOrNull ?: return null
+            return seconds.takeIf { it in 1..Long.MAX_VALUE / 1_000 }?.times(1_000)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return null
+        }
+    }
+
     private data class QuestionScope(val ids: Set<String>, val thinking: Boolean, val startedAt: Long?)
 
     private fun questionScope(detail: Session?): QuestionScope? {
@@ -1004,7 +1046,7 @@ class ChatViewModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun liveQuestions() = combine(sessionStore.sessionDetail(sessionId), lifecycleForeground,
-        questionScreenVisible) { detail, foreground, visible ->
+        transcriptVisible) { detail, foreground, visible ->
         if (foreground && visible) questionScope(detail) else null
     }.distinctUntilChanged().flatMapLatest { key ->
         flow<Pair<QuestionScope?, Set<String>>> {
@@ -1570,41 +1612,31 @@ class ChatViewModel(
         }.first { it }
     }
 
-    /** Explicit retry/continue. Ordinary paging is driven by viewport coverage. */
     @MainThread
-    fun loadOlder() {
-        mutableHistoryPaging.value = mutableHistoryPaging.value.resume()
-        historyDemand = true
+    fun loadOlder() = requestHistoryPage(HistoryRequest.Transcript)
+
+    @MainThread
+    fun loadOlderForOutline() = requestHistoryPage(HistoryRequest.Outline)
+
+    private fun requestHistoryPage(source: HistoryRequest) {
+        if (!started || !transcriptVisible.value || historyRequest != null ||
+            (source == HistoryRequest.Transcript && mutableJumpingLatest.value) ||
+            windowStore.value?.state?.value?.hasMore != true) return
+        val ready = mutableHistoryPaging.value.resume()
+        if (ready.phase != ChatHistoryPagingState.Phase.Idle) return
+        mutableHistoryPaging.value = ready
+        historyRequest = source
+        if (source == HistoryRequest.Transcript) {
+            readingViewportChanged(followsTail = false)
+        } else {
+            enterHistoryMode()
+        }
         scheduleHistoryPump()
     }
 
-    /**
-     * One bounded page of history on behalf of the outline sheet. Unlike
-     * [loadOlder], this never leaves the transcript's persistent demand on:
-     * while the reader sits at the tail, [readingViewportChanged] only
-     * republishes on a change, so a plain `historyDemand = true` would let
-     * every layout acknowledgement start another page until the 800-row
-     * retention limit dropped the live tail (review on #2196). The request
-     * enters history mode (so the window keeps its tail and grows backwards)
-     * and is consumed by the first page that is applied; [dismissOutlinePaging]
-     * drops it when the sheet closes without one.
-     */
-    @MainThread
-    fun loadOlderForOutline() {
-        if (!transcriptVisible) return
-        mutableHistoryPaging.value = mutableHistoryPaging.value.resume()
-        outlinePageBudget = 1
-        enterHistoryMode()
-        scheduleHistoryPump()
-    }
-
-    /** The outline sheet closed: forget a page it asked for that has not landed yet. */
     @MainThread
     fun dismissOutlinePaging() {
-        if (outlinePageBudget > 0) {
-            outlinePageBudget = 0
-            if (!historyDemand) cancelHistory()
-        }
+        if (historyRequest == HistoryRequest.Outline) cancelHistory()
     }
 
     /**
@@ -1625,11 +1657,10 @@ class ChatViewModel(
     }
 
     @MainThread
-    fun readingViewportChanged(followsTail: Boolean, needsOlder: Boolean) {
-        if (!transcriptVisible) return
+    fun readingViewportChanged(followsTail: Boolean) {
+        if (!transcriptVisible.value) return
         val changed = readerFollowsTail != followsTail
         readerFollowsTail = followsTail
-        historyDemand = needsOlder
         val store = windowStore.value
         if (changed && !mutableJumpingLatest.value && store != null) {
             if (followsTail && store.state.value.requiresLatestReset) { jumpToLatest(); return }
@@ -1641,10 +1672,7 @@ class ChatViewModel(
                 }
             }
         }
-        if (!needsOlder && (olderJob != null || mutableHistoryPaging.value.phase == ChatHistoryPagingState.Phase.Retrying)) {
-            cancelHistory()
-        }
-        scheduleHistoryPump()
+        if (changed && followsTail && historyRequest == HistoryRequest.Transcript) cancelHistory()
     }
 
     @MainThread
@@ -1675,12 +1703,10 @@ class ChatViewModel(
     private fun pumpHistory() {
         val store = windowStore.value ?: return
         val window = store.state.value
-        if (!started || !transcriptVisible || mutableJumpingLatest.value ||
-            !(historyDemand || outlinePageBudget > 0) || !window.hasMore ||
+        if (!started || !transcriptVisible.value || mutableJumpingLatest.value ||
+            historyRequest == null || !window.hasMore ||
             window.isSyncingTail || window.isLoadingMore || olderJob != null ||
             mutableHistoryPaging.value.phase != ChatHistoryPagingState.Phase.Idle) return
-        // An outline page is bounded: this request is the one it asked for.
-        val forOutline = !historyDemand && outlinePageBudget > 0
         val request = mutableHistoryPaging.value.begin()
         mutableHistoryPaging.value = request
         val gate = AtomicBoolean(true)
@@ -1696,7 +1722,11 @@ class ChatViewModel(
             olderJob = null
             historyGate = null
             mutableHistoryPaging.value = mutableHistoryPaging.value.received(outcome, request.generation)
-            if (forOutline && outcome is OlderLoadOutcome.Applied) outlinePageBudget = 0
+            // Spend the request before layout acknowledgement can reschedule.
+            when (mutableHistoryPaging.value.phase) {
+                ChatHistoryPagingState.Phase.Retrying, ChatHistoryPagingState.Phase.Idle -> Unit
+                else -> historyRequest = null
+            }
             acknowledgeHistoryLayout()
             // Tail sync may have completed while olderJob blocked observer
             // pumps. An invalidated page has no layout callback to wake us.
@@ -1715,6 +1745,7 @@ class ChatViewModel(
     }
 
     private fun cancelHistory() {
+        historyRequest = null
         historyGate?.set(false)
         historyGate = null
         olderJob?.cancel()
@@ -1737,8 +1768,6 @@ class ChatViewModel(
         if (!started || mutableJumpingLatest.value) return
         val store = windowStore.value ?: return
         cancelHistory()
-        historyDemand = false
-        outlinePageBudget = 0
         mutableJumpingLatest.value = true
         val cancellation = historyCancellation
         val modeChange = windowModeJob
@@ -1759,6 +1788,10 @@ class ChatViewModel(
             jumpJob = null
             readerFollowsTail = true
             mutableJumpToken.value += 1
+            if (historyRequest == HistoryRequest.Outline) {
+                enterHistoryMode()
+                scheduleHistoryPump()
+            }
         }
     }
 

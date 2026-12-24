@@ -356,6 +356,7 @@ internal class Harness(
     uiDispatcher: CoroutineDispatcher = StandardTestDispatcher(testScope.testScheduler),
     pipelineDispatcher: CoroutineDispatcher = StandardTestDispatcher(testScope.testScheduler),
     val lifecycleForeground: MutableStateFlow<Boolean> = MutableStateFlow(true),
+    loadPeakTasks: (suspend (Collection<String>) -> String)? = null,
     val globalConnectionNotice: MutableStateFlow<app.hapi.companion.feature.home.GlobalConnectionNotice?> = MutableStateFlow(null),
 ) {
     val sessionStore = FakeSessionStore().apply { detailToLoad = detailSession() }
@@ -380,6 +381,7 @@ internal class Harness(
         pipelineDispatcher = pipelineDispatcher,
         uiDispatcher = uiDispatcher,
         lifecycleForeground = lifecycleForeground,
+        loadPeakTasks = loadPeakTasks,
         globalConnectionNotice = globalConnectionNotice,
     )
 }
@@ -388,6 +390,105 @@ internal class Harness(
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatViewModelTest {
+    @Test fun nativeCompletionTimeReachesOnlyItsOwnFooter() = runTest {
+        val h = Harness(this, ScriptedTransport(listOf("ok")))
+        fun event(seq: Long, type: String) = DecryptedMessage(
+            id = "m$seq", seq = seq, createdAt = seq * 1000,
+            content = buildJsonObject {
+                put("role", "agent")
+                putJsonObject("content") {
+                    put("type", "codex")
+                    putJsonObject("data") {
+                        put("type", type)
+                        put("turn_id", "native-1")
+                        if (type == "message") put("message", "done") else {
+                            put("flavor", "codex")
+                            put("durationMs", 136_000)
+                        }
+                    }
+                }
+            },
+        )
+        h.api.tailResponses += MessagesResponse(
+            listOf(event(1, "message"), event(2, "turn_duration")),
+            page("latest", false),
+        )
+        h.viewModel.start()
+        val state = h.viewModel.uiState.first { it.blocks.isNotEmpty() }
+        val footer = buildResponseFooters(state.blocks, state.messageAggregates).values.single()
+        assertEquals(136_000L, footer.durationMs)
+        h.viewModel.stop()
+    }
+
+    @Test fun desktopOnlyStartIsReadOnceAndNeverReusedAfterCompletion() = runTest {
+        var calls = 0
+        val h = Harness(this, ScriptedTransport(listOf("ok")), loadPeakTasks = {
+            calls++
+            """{"ok":true,"states":{"sess-1":{"id":"turn","status":"inProgress","startedAt":100}}}"""
+        })
+        val session = detailSession().copy(
+            thinking = true, metadata = app.hapi.protocol.wire.SessionMetadata(flavor = "codex", path = "/repo", host = "test"),
+        )
+        h.sessionStore.setDetail(session)
+        runCurrent()
+        assertEquals(100_000L, h.viewModel.turnStartedAt.value)
+        h.sessionStore.setDetail(session.copy(thinkingAt = 120_000))
+        runCurrent()
+        assertEquals(1, calls)
+        h.sessionStore.setDetail(session.copy(thinking = false))
+        runCurrent()
+        assertEquals(null, h.viewModel.turnStartedAt.value)
+        h.viewModel.stop()
+    }
+
+    @Test fun staleMacTimingCannotReachANewTurn() = runTest {
+        val answer = CompletableDeferred<String>()
+        var calls = 0
+        val h = Harness(this, ScriptedTransport(listOf("ok")), loadPeakTasks = {
+            calls++
+            answer.await()
+        })
+        val active = detailSession().copy(
+            thinking = true, metadata = app.hapi.protocol.wire.SessionMetadata(flavor = "codex", path = "/repo", host = "test"),
+        )
+        h.viewModel.setTranscriptVisible(false)
+        h.sessionStore.setDetail(active)
+        runCurrent()
+        assertEquals(0, calls)
+        h.viewModel.setTranscriptVisible(true)
+        runCurrent()
+        assertEquals(1, calls)
+        h.sessionStore.setDetail(active.copy(thinking = false))
+        runCurrent()
+        h.sessionStore.setDetail(active.copy(activeTurnStartedAt = 200_000))
+        answer.complete("""{"ok":true,"states":{"sess-1":{"id":"old","status":"inProgress","startedAt":100}}}""")
+        runCurrent()
+        assertEquals(200_000L, h.viewModel.turnStartedAt.value)
+        assertEquals(1, calls)
+        h.viewModel.stop()
+    }
+
+    @Test fun turnClockUsesSharedBoundaryInsteadOfChangingHeartbeat() = runTest {
+        val h = Harness(this, ScriptedTransport(listOf("ok")))
+        val active = detailSession().copy(thinking = true, thinkingAt = 40_000, activeTurnStartedAt = 10_000)
+        h.sessionStore.setDetail(active)
+        runCurrent()
+        assertEquals(10_000L, h.viewModel.turnStartedAt.value)
+        h.sessionStore.setDetail(active.copy(thinkingAt = 68_000, updatedAt = 70_000))
+        runCurrent()
+        assertEquals(10_000L, h.viewModel.turnStartedAt.value)
+        h.sessionStore.setDetail(active.copy(thinking = false))
+        runCurrent()
+        assertEquals(null, h.viewModel.turnStartedAt.value)
+        h.sessionStore.setDetail(active.copy(activeTurnStartedAt = 80_000))
+        runCurrent()
+        assertEquals(80_000L, h.viewModel.turnStartedAt.value)
+        h.sessionStore.setDetail(active.copy(activeTurnStartedAt = null))
+        runCurrent()
+        assertEquals(null, h.viewModel.turnStartedAt.value)
+        h.viewModel.stop()
+    }
+
     @Test
     fun `inspection cancels hidden history demand and keeps one session subscription`() = runTest {
         val transport = ScriptedTransport(listOf("ok"))
@@ -412,12 +513,13 @@ class ChatViewModelTest {
         h.viewModel.start()
         h.viewModel.uiState.first { it.blocks.isNotEmpty() }
         runCurrent()
-        h.viewModel.readingViewportChanged(false, true)
+        h.viewModel.loadOlder()
         runCurrent()
         assertEquals(1, api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
         h.viewModel.beginInspection()
         // Layout callbacks from the exiting destination must be ignored.
-        h.viewModel.readingViewportChanged(true, true)
+        h.viewModel.readingViewportChanged(true)
+        h.viewModel.loadOlder()
         gate.complete(Unit)
         runCurrent()
         val store = h.messageWindows.open(SESSION_ID)
@@ -429,7 +531,7 @@ class ChatViewModelTest {
         h.viewModel.start() // Host re-entry / rotation is idempotent.
         runCurrent()
         assertEquals(1, api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
-        h.viewModel.readingViewportChanged(false, true)
+        h.viewModel.loadOlder()
         h.viewModel.uiState.first { it.historyVersion == 1L }
         assertEquals(2, api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
         assertEquals(1, transport.connects)
@@ -497,10 +599,12 @@ class ChatViewModelTest {
                                 if (version > 0) withContext(ui) { h.viewModel.historyLaidOut(version, true) }
                             }
                         }
-                        withContext(ui) { h.viewModel.readingViewportChanged(false, true) }
-                        store.state.first { it.historyVersion == 20L }
-                        h.viewModel.historyPaging.first {
-                            it.phase == ChatHistoryPagingState.Phase.Idle && it.generation >= 20
+                        repeat(20) { index ->
+                            withContext(ui) { h.viewModel.loadOlder() }
+                            store.state.first { it.historyVersion == index + 1L }
+                            h.viewModel.historyPaging.first {
+                                it.phase == ChatHistoryPagingState.Phase.Idle && it.generation > index
+                            }
                         }
                         assertEquals(20, beforeCount.get())
                         assertEquals(1, peak.get())
@@ -535,7 +639,7 @@ class ChatViewModelTest {
         h.viewModel.start()
         h.viewModel.uiState.first { it.blocks.isNotEmpty() }
         runCurrent()
-        h.viewModel.readingViewportChanged(followsTail = false, needsOlder = true)
+        h.viewModel.loadOlder()
         runCurrent()
         assertEquals(1, h.api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
 
@@ -562,7 +666,7 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun `viewport demand waits for layout and resumes without another gesture`() = runTest {
+    fun `one pull spends exactly one page even after layout and duplicate requests`() = runTest {
         val h = Harness(this, ScriptedTransport(listOf("ok")))
         h.api.tailResponses += MessagesResponse(
             listOf(agentMessage("new", 10, 10_000, "new")),
@@ -575,7 +679,8 @@ class ChatViewModelTest {
         h.viewModel.start()
         h.viewModel.uiState.first { it.blocks.isNotEmpty() }
         runCurrent()
-        h.viewModel.readingViewportChanged(followsTail = false, needsOlder = true)
+        h.viewModel.loadOlder()
+        h.viewModel.loadOlder()
         val first = h.viewModel.uiState.first { it.historyVersion == 1L }
         runCurrent()
         assertEquals(1, h.api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
@@ -584,7 +689,11 @@ class ChatViewModelTest {
             listOf(agentMessage("oldest", 8, 8_000, "oldest")),
             page("before", false, nextBeforeAt = 8_000, nextBeforeSeq = 8),
         )
+        h.viewModel.loadOlder() // Still awaiting placement.
         h.viewModel.historyLaidOut(first.historyVersion, madeProgress = true)
+        runCurrent()
+        assertEquals(1, h.api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
+        h.viewModel.loadOlder()
         h.viewModel.uiState.first { it.historyVersion == 2L }
         assertEquals(2, h.api.queries.value.filterIsInstance<MessagesQuery.Before>().size)
         h.viewModel.stop()
@@ -759,7 +868,7 @@ class ChatViewModelTest {
         val beforeQueries = { h.api.queries.value.filterIsInstance<MessagesQuery.Before>().size }
 
         // Scrolled back, then "jump to latest"; the outline asks for a page while the jump is in flight.
-        h.viewModel.readingViewportChanged(followsTail = false, needsOlder = false)
+        h.viewModel.readingViewportChanged(followsTail = false)
         runCurrent()
         assertEquals(MessageViewMode.History, store.state.value.viewMode)
         h.viewModel.jumpToLatest()
@@ -790,7 +899,7 @@ class ChatViewModelTest {
         h.viewModel.start()
         h.viewModel.uiState.first { it.blocks.isNotEmpty() }
         runCurrent()
-        h.viewModel.readingViewportChanged(false, false)
+        h.viewModel.readingViewportChanged(false)
         runCurrent()
         val store = h.messageWindows.open(SESSION_ID)
         val retained = store.state.value.messages
@@ -927,10 +1036,10 @@ class ChatViewModelTest {
         harness.viewModel.start()
         val rendered = harness.viewModel.uiState.first { !it.isSyncingTail && it.readThroughRevision == 3L }
         assertEquals(0, harness.lastSeenStore.lastSeenAt(SESSION_ID))
-        harness.viewModel.readingViewportChanged(followsTail = false, needsOlder = false)
+        harness.viewModel.readingViewportChanged(followsTail = false)
         harness.viewModel.markDisplayed(rendered.readThroughRevision, rendered.renderedReadState)
         assertEquals(0, harness.lastSeenStore.lastSeenAt(SESSION_ID))
-        harness.viewModel.readingViewportChanged(followsTail = true, needsOlder = false)
+        harness.viewModel.readingViewportChanged(followsTail = true)
         harness.viewModel.setTranscriptVisible(false)
         harness.viewModel.markDisplayed(rendered.readThroughRevision, rendered.renderedReadState)
         assertEquals(0, harness.lastSeenStore.lastSeenAt(SESSION_ID))
@@ -985,7 +1094,7 @@ class ChatViewModelTest {
         // Back: the screen recomposes, visibility and tail-follow resume, and
         // the watermark catches up.
         harness.viewModel.setTranscriptVisible(true)
-        harness.viewModel.readingViewportChanged(followsTail = true, needsOlder = false)
+        harness.viewModel.readingViewportChanged(followsTail = true)
         harness.viewModel.markDisplayed(7L, rendered.renderedReadState)
         harness.lastSeenStore.state.first { it.lastSeen[SESSION_ID] == 7L }
         harness.viewModel.stop()

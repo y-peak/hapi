@@ -76,10 +76,10 @@ class TranscriptResumeTest {
             blocks = listOf(request("q", "AskUserQuestion"), request("a", "Bash"), request("old", "AskUserQuestion")),
             pendingReplyIds = setOf("a", "q"),
         )
-        assertEquals(2, state.replyRow())
-        assertEquals(2, state.copy(header = state.header.copy(thinking = true)).replyRow())
-        assertEquals(1, state.copy(permissionOverrides = mapOf("a" to PermissionRowOverride.Resolving)).replyRow())
-        assertEquals(2, state.copy(permissionOverrides = mapOf("q" to PermissionRowOverride.Resolving)).replyRow())
+        assertEquals(1, state.replyRow())
+        assertEquals(1, state.copy(header = state.header.copy(thinking = true)).replyRow())
+        assertEquals(0, state.copy(permissionOverrides = mapOf("a" to PermissionRowOverride.Resolving)).replyRow())
+        assertEquals(1, state.copy(permissionOverrides = mapOf("q" to PermissionRowOverride.Resolving)).replyRow())
         assertEquals(null, state.copy(pendingReplyIds = emptySet()).replyRow())
     }
 
@@ -105,7 +105,7 @@ class TranscriptResumeTest {
             blocks = listOf(request(old, "request_user_input"), request(current, "request_user_input")),
             pendingReplyIds = replyTargets(agent, setOf(current)),
         )
-        assertEquals(2, state.replyRow())
+        assertEquals(1, state.replyRow())
         val remaining = agent.copy(requests = agent.requests?.minus(current))
         assertEquals(null, state.copy(pendingReplyIds = replyTargets(remaining, setOf(current))).replyRow())
         assertEquals(null, state.copy(pendingReplyIds = replyTargets(agent, emptySet())).replyRow())
@@ -121,7 +121,7 @@ class TranscriptResumeTest {
             list = rememberLazyListState()
             HapiTheme {
                 CompositionLocalProvider(LocalMarkdownRenderCache provides cache) {
-                    ChatTranscript(state.value, ChatHistoryPagingState(), 0, false, { _, _ -> }, { _, _ -> },
+                    ChatTranscript(state.value, ChatHistoryPagingState(), 0, false, {}, { _, _ -> },
                         {}, {}, listState = list)
                 }
             }
@@ -133,15 +133,15 @@ class TranscriptResumeTest {
         }
         compose.runOnIdle {
             // The pending card arrived while this session was still running.
-            assertEquals(11, list.firstVisibleItemIndex)
+            assertEquals(10, list.firstVisibleItemIndex)
             state.value = state.value.copy(header = state.value.header.copy(thinking = false))
         }
         compose.runOnIdle {
-            assertEquals(11, list.firstVisibleItemIndex)
+            assertEquals(10, list.firstVisibleItemIndex)
             state.value = state.value.copy(header = state.value.header.copy(thinking = true))
         }
         compose.runOnIdle {
-            assertEquals(11, list.firstVisibleItemIndex)
+            assertEquals(10, list.firstVisibleItemIndex)
             state.value = state.value.copy(pendingReplyIds = emptySet())
         }
         compose.runOnIdle { assertFalse(list.canScrollForward) }
@@ -158,7 +158,7 @@ class TranscriptResumeTest {
             list = rememberLazyListState()
             HapiTheme {
                 CompositionLocalProvider(LocalMarkdownRenderCache provides cache) {
-                    ChatTranscript(state.value, ChatHistoryPagingState(), 0, false, { _, _ -> }, { _, _ -> },
+                    ChatTranscript(state.value, ChatHistoryPagingState(), 0, false, {}, { _, _ -> },
                         {}, {}, foreground = active.value, listState = list)
                 }
             }
@@ -182,7 +182,7 @@ class TranscriptResumeTest {
             val state = source.collectAsStateWithLifecycle()
             HapiTheme {
                 CompositionLocalProvider(LocalMarkdownRenderCache provides cache) {
-                    ChatTranscript(state.value, ChatHistoryPagingState(), 0, false, { _, _ -> }, { _, _ -> },
+                    ChatTranscript(state.value, ChatHistoryPagingState(), 0, false, {}, { _, _ -> },
                         {}, {}, foreground = foreground.value == Lifecycle.State.RESUMED, listState = list)
                 }
             }
@@ -199,7 +199,7 @@ class TranscriptResumeTest {
             scenario.moveToState(Lifecycle.State.RESUMED)
             assertEquals(activity, compose.activity)
             compose.runOnIdle {
-                assertEquals(source.value.blocks.size + 1, list.layoutInfo.totalItemsCount)
+                assertEquals(source.value.blocks.size, list.layoutInfo.totalItemsCount)
                 assertFalse(list.canScrollForward)
             }
         }

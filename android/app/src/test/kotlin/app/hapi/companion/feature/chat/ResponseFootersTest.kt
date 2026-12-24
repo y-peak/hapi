@@ -8,6 +8,8 @@ import app.hapi.protocol.chat.CodexReview
 import app.hapi.protocol.chat.CodexReviewFinding
 import app.hapi.protocol.chat.DisplayLinksBlock
 import app.hapi.protocol.chat.NormalizedAgentContent
+import app.hapi.protocol.chat.RoundSummary
+import app.hapi.protocol.chat.aggregateResponseGroups
 import app.hapi.protocol.chat.UserTextBlock
 import app.hapi.protocol.chat.VisibleChatBlock
 import kotlinx.serialization.json.JsonElement
@@ -29,6 +31,34 @@ class ResponseFootersTest {
         CliOutputBlock(id = id, localId = null, createdAt = at, invokedAt = null, text = body, source = source, meta = null)
 
     private fun footers(vararg blocks: VisibleChatBlock) = buildResponseFooters(blocks.toList(), emptyMap())
+
+    @Test fun completedTimeBelongsToTheLastBlockAndIgnoresInferredSpans() {
+        val blocks = listOf(
+            user("start", 1000),
+            reasoning("thinking", 1200).apply {
+                roundSummary = RoundSummary(provider = "codex", turnId = "one", durationMs = 136122.0)
+            },
+            text("answer", "done", 141000),
+            user("next", 150000),
+            text("partial", "working", 170000).apply {
+                roundSummary = RoundSummary(provider = "codex", turnId = "two")
+            },
+        )
+        val meta = aggregateResponseGroups(blocks)
+        val result = buildResponseFooters(blocks, meta)
+        assertEquals(136122L, result.getValue("answer").durationMs)
+        assertNull(result["thinking"])
+        assertNull(result.getValue("partial").durationMs)
+    }
+
+    @Test fun clockUsesElapsedTimeNotTimeOfDay() {
+        assertEquals("00:00", formatTurnTime(-1))
+        assertEquals("00:00", formatTurnTime(999))
+        assertEquals("02:16", formatTurnTime(136122))
+        assertEquals("59:59", formatTurnTime(3599999))
+        assertEquals("01:00:00", formatTurnTime(3600000))
+        assertEquals("25:01:01", formatTurnTime(90061000))
+    }
 
     @Test fun `one footer per response, under its last block`() {
         val result = footers(

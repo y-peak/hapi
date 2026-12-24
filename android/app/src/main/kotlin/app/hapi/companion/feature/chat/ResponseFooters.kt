@@ -37,6 +37,7 @@ internal data class ResponseFooter(
     val copyText: String?,
     val detailsBlock: VisibleChatBlock?,
     val timestamp: Long,
+    val durationMs: Long? = null,
 )
 
 /** Footers keyed by the stable id of each run's last block. */
@@ -55,6 +56,8 @@ internal fun buildResponseFooters(
             copyText = text,
             detailsBlock = details,
             timestamp = run.maxOf(::activityTimestamp),
+            durationMs = aggregates[run.first().stableId]?.reportedRoundDurationMs
+                ?.takeIf { it.isFinite() && it >= 0 }?.toLong(),
         )
         run = ArrayList()
     }

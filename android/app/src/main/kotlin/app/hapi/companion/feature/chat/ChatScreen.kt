@@ -471,10 +471,8 @@ internal fun ChatScreen(
     /**
      * Reveal an outline entry's message in the transcript. Detaching from
      * the tail comes first — the follow-tail correction would otherwise
-     * snap the list straight back to the newest message. The list keeps a
-     * fixed header row at index 0, hence the +1; each outline entry targets
-     * a block id the transcript rows are keyed by, so the lookup cannot
-     * drift between the panel and the list.
+     * snap the list straight back to the newest message. Outline entries
+     * and transcript rows use the same zero-based block order.
      */
     val onOutlineSelect: (ConversationOutlineItem) -> Unit = { item ->
         outlineSheetOpen = false
@@ -486,7 +484,7 @@ internal fun ChatScreen(
         readingState.followsTail = false
         val rowIndex = state.blocks.indexOfFirst { it.stableId == item.targetBlockId }
         if (rowIndex >= 0) {
-            scope.launch { transcriptList.scrollToItem(rowIndex + 1) }
+            scope.launch { transcriptList.scrollToItem(rowIndex) }
         }
     }
 
@@ -719,7 +717,7 @@ internal fun ChatScreen(
                             onViewport = viewModel::readingViewportChanged,
                             onLayout = viewModel::historyLaidOut,
                             foreground = foreground, onTailDisplayed = viewModel::markDisplayed,
-                            onRetryHistory = viewModel::loadOlder,
+                            onLoadOlder = viewModel::loadOlder,
                             onJumpToLatest = viewModel::jumpToLatest,
                             listState = transcriptList, readingState = readingState,
                             messageAggregates = state.messageAggregates,
@@ -727,9 +725,6 @@ internal fun ChatScreen(
                             onShareTurn = { shareTurnBlock = it },
                         )
                     }
-                    if (composerState.canSteer && !isOffline && !reconnecting && !showAgentTerminal &&
-                        globalConnectionNotice !is GlobalConnectionNotice.Reconnecting && sessionOutage == null
-                    ) Box(Modifier.align(Alignment.BottomCenter)) { ThinkingDots() }
                     if (!state.loadFailed) state.warning?.let { warning ->
                         Box(Modifier.align(Alignment.TopCenter).padding(8.dp)) {
                             DegradedBanner(warning, viewModel::retry)
@@ -746,6 +741,15 @@ internal fun ChatScreen(
                             SyncingTailPill()
                         }
                     }
+                }
+                if (foreground && composerState.canSteer && !isOffline && !reconnecting && !showAgentTerminal &&
+                    globalConnectionNotice !is GlobalConnectionNotice.Reconnecting && sessionOutage == null
+                ) {
+                    val start by viewModel.turnStartedAt.collectAsStateWithLifecycle()
+                    ThinkingDots(
+                        startedAt = start,
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp),
+                    )
                 }
             }
         }

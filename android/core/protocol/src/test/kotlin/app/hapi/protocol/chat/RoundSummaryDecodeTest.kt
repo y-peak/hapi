@@ -1,5 +1,6 @@
 package app.hapi.protocol.chat
 
+import app.hapi.protocol.window.MessageRetention
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -226,6 +227,20 @@ class RoundSummaryDecodeTest {
         assertEquals("t1", duration.turnId)
         assertEquals(1500.0, duration.durationMs)
         assertEquals("t1", asString(assertIs<JsonObject>(event.meta)["codexTurnId"]))
+    }
+
+    @Test fun durationRetentionMatchesTheNativeDecoder() {
+        val examples = listOf(
+            codexTurnDuration(), codexTurnDuration(durationMs = 0.0),
+            codexTurnDuration(usageScope = "imported-history"), codexTurnDuration(scopeRole = "child"),
+            codexTurnDuration(nestedScopeRole = "child"), codexTurnDuration(turnId = null),
+            codexTurnDuration(durationMs = -1.0), codexTurnDuration(flavor = null),
+        )
+        for (content in examples) {
+            val envelope = buildJsonObject { put("role", "agent"); put("content", content) }
+            assertEquals(normalizeAgentRecord("m", null, 0, content, null) != null,
+                MessageRetention.isRenderable(envelope))
+        }
     }
 
     @Test fun `imported history and child scopes are not billable round signals`() {

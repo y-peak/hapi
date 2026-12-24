@@ -15,6 +15,8 @@ class AggregatedAssistantMeta(
     val durationMs: Double? = null,
     val turnCount: Int,
     val roundSummary: RoundSummary? = null,
+    /** Explicit completion timing only. An activity span can exist before the turn finishes. */
+    val reportedRoundDurationMs: Double? = roundSummary?.durationMs,
 )
 
 private class TurnSource(
@@ -197,6 +199,7 @@ fun aggregateResponseGroups(blocks: List<VisibleChatBlock>): Map<String, Aggrega
                 durationMs = null,
                 turnCount = groupTurnCount,
                 roundSummary = synthesized,
+                reportedRoundDurationMs = roundSummary?.durationMs,
             )
         }
         groupFirstBlockId = null
