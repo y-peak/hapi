@@ -111,10 +111,11 @@ internal fun PeakControls(card: IntRect, config: SessionConfigUi, permissions: (
     val selected = levels.indexOfFirst { it.value == normalizedCurrentEffort(config) }
     val labels = levels.map { effortLabel(it.value, it.label) }
     val colors = MaterialTheme.colorScheme
-    val mode = config.permissionMode ?: "default"
+    val mode = if (config.permissionLoading) config.composerLabel?.permissionMode else config.permissionMode ?: "default"
     val access = when (mode) {
+        null -> "权限"
         "yolo" -> "完全访问"
-        "read-only" -> "只读"
+        "read-only", "readOnly" -> "只读"
         "autoReview", "auto" -> "自动"
         "default" -> "默认权限"
         else -> config.permissionModes.find { it.wireId == mode }?.label ?: mode

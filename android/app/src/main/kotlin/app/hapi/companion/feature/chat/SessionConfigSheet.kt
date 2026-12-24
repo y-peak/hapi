@@ -105,7 +105,8 @@ internal fun SessionConfigSheetContent(
         if (config.flavor == "codex") {
             Text(stringResource(R.string.chat_config_permission_mode),
                 style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            PeakPermissions(config, onSetPermissionMode)
+            if (config.permissionLoading) Notice("正在读取权限…")
+            else PeakPermissions(config, onSetPermissionMode)
             return@Column
         }
         if (!config.active) {

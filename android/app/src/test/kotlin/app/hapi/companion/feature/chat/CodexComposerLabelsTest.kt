@@ -41,4 +41,18 @@ class CodexComposerLabelsTest {
         assertEquals("New Name", next.name)
         assertEquals(next, labels.resolve("one", id, null, "fast", true, null))
     }
+
+    @Test fun permissionCaptionFollowsSessionEvenWhenModelChanges() {
+        fun caption(session: String, detail: Boolean, mode: String? = null, model: String = id) =
+            labels.resolve(session, model, null, null, detail, null, mode).permissionMode
+        assertEquals(null, caption("a", false))
+        assertEquals("yolo", caption("a", true, "yolo"))
+        labels.resolve("a", id, null, null, true, null, "read-only", changePending = true)
+        assertEquals("yolo", caption("a", false, model = "other"))
+        assertEquals(null, caption("b", false))
+        assertEquals("read-only", caption("a", true, "read-only"))
+        assertEquals("read-only", caption("a", false))
+        assertEquals("default", caption("a", true))
+        assertEquals("default", caption("a", false))
+    }
 }

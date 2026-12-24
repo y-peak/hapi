@@ -378,6 +378,7 @@ data class SessionConfigUi(
     /** Fast mode section gate: the active codex model advertises a fast tier. */
     val fastModeAvailable: Boolean = false,
     val composerLabel: CodexComposerLabel? = null,
+    val permissionLoading: Boolean = false,
 )
 
 /** One-shot side effects for the screen. */
@@ -1184,8 +1185,8 @@ class ChatViewModel(
         summaryFlow(),
         catalogs,
         configOpPending,
-    ) { detail, summary, catalogs, _ ->
-        buildConfigUi(detail, summary, catalogs)
+    ) { detail, summary, catalogs, pending ->
+        buildConfigUi(detail, summary, catalogs, pending)
     }.stateIn(scope, SharingStarted.Eagerly, buildConfigUi(
         currentDetail(), sessionStore.sessions.value.firstOrNull { it.id == sessionId }, ConfigCatalogs(),
     ))
@@ -3564,6 +3565,7 @@ class ChatViewModel(
         detail: Session?,
         summary: SessionSummary?,
         catalogs: ConfigCatalogs,
+        changePending: Boolean = false,
     ): SessionConfigUi {
         val flavor = detail?.metadata?.flavor ?: summary?.metadata?.flavor
         val model = detail?.model
@@ -3615,6 +3617,7 @@ class ChatViewModel(
                     if (detail != null) model else summary?.model,
                     if (detail != null) effort else summary?.modelReasoningEffort,
                     detail?.serviceTier, detail != null, models,
+                    permissionMode = detail?.permissionMode, changePending = changePending,
                 )
             }
             "opencode" -> {
@@ -3674,6 +3677,7 @@ class ChatViewModel(
             serviceTier = serviceTier,
             fastModeAvailable = fastModeAvailable,
             composerLabel = composerLabel,
+            permissionLoading = flavor == "codex" && detail == null,
         )
     }
 

@@ -145,13 +145,19 @@ class PeakComposerUiTest {
         val cache = CodexComposerLabels()
         val id = "gpt-6.3-astra"
         val row = app.hapi.protocol.wire.CodexModelSummary(id, "GPT-6.3-Astra", false, serviceTiers = listOf("fast"))
-        cache.resolve("one", id, "xhigh", "priority", true, listOf(row))
+        cache.resolve("one", id, "xhigh", "priority", true, listOf(row), "yolo")
         val reenter = config.copy(
+            permissionMode = null, permissionLoading = true,
             model = id, modelOptions = emptyList(), modelOptionsLoading = true,
             effort = null, effortOptions = null, fastModeAvailable = false,
             composerLabel = cache.resolve("one", id, "xhigh", null, false, null),
         )
+        val access = compose.onNodeWithText("完全访问", useUnmergedTree = true)
+        val accessBefore = access.getUnclippedBoundsInRoot()
         compose.runOnIdle { current.value = reenter }
+        access.assertIsDisplayed()
+        assertEquals(accessBefore, access.getUnclippedBoundsInRoot())
+        compose.onNodeWithText("默认权限").assertDoesNotExist()
         model.assertIsDisplayed()
         bolt.assertIsDisplayed()
         compose.onNodeWithText("极高").assertIsDisplayed()

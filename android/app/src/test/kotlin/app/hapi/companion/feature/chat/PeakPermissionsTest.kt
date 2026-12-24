@@ -22,12 +22,15 @@ class PeakPermissionsTest {
 
     private fun checkPanel(dark: Boolean) {
         var picked = ""
+        val loading = androidx.compose.runtime.mutableStateOf(true)
         compose.setContent {
             HapiTheme(darkTheme = dark, dynamicColor = false) {
                 SessionConfigSheetContent(
                     config = SessionConfigUi(
                         flavor = "codex", active = true, controlledByUser = false,
-                        permissionMode = "read-only", permissionModes = PermissionModes.forFlavor("codex"),
+                        permissionMode = if (loading.value) null else "read-only",
+                        permissionModes = PermissionModes.forFlavor("codex"),
+                        permissionLoading = loading.value,
                         model = "gpt-5", modelOptions = emptyList(), modelOptionsLoading = false,
                         effort = "high", effortOptions = emptyList(), fastModeAvailable = true,
                     ),
@@ -37,6 +40,12 @@ class PeakPermissionsTest {
             }
         }
         compose.onNodeWithText("权限模式").assertIsDisplayed()
+        compose.onNodeWithText("正在读取权限…").assertIsDisplayed()
+        compose.onNodeWithText("完全访问").assertDoesNotExist()
+        compose.onNodeWithText("默认", substring = true).assertDoesNotExist()
+        compose.runOnIdle { loading.value = false }
+        compose.onNodeWithText("正在读取权限…").assertDoesNotExist()
+        compose.onNodeWithText("✓  只读").assertIsDisplayed()
         compose.onNodeWithText("快速模式").assertDoesNotExist()
         compose.onNodeWithText("上下文").assertDoesNotExist()
         compose.onNodeWithText("完全访问").assertIsDisplayed()
