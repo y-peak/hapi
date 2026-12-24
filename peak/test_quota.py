@@ -18,3 +18,34 @@ class QuotaTest(unittest.TestCase):
             self.assertFalse(counters(dict(rateLimits=dict(primary=dict(usedPercent=raw))), 100)["ok"])
         self.assertFalse(counters(dict(rateLimits=dict(primary=dict(usedPercent=0, resetsAt=90))), 100)["ok"])
         self.assertEqual(counters(dict(rateLimits=dict(primary=dict(usedPercent=100))), 100)["windows"][0]["remaining"], 0)
+
+    def test_period_is_only_a_date_for_the_matching_account(self):
+        from quota import subscription_until
+        import base64
+        import json
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'fixture'
+            result = dict(accountId="one", rateLimits=dict(planType="plus"))
+            self.assertIsNone(subscription_until(result, 100, path))
+
+            def write(end):
+                auth = dict(chatgpt_account_id="one", chatgpt_plan_type="plus",
+                            chatgpt_subscription_active_until=end)
+                payload = json.dumps({"https://api.openai.com/auth": auth, "exp": 90}).encode()
+                encoded = base64.urlsafe_b64encode(payload).decode().rstrip("=")
+                path.write_text(json.dumps(dict(auth_mode="chatgpt", tokens=dict(
+                    account_id="one", id_token="test." + encoded + ".fixture"))))
+
+            write("1970-01-01T08:05:00+08:00")
+            self.assertEqual(subscription_until(result, 100, path), 300)
+            self.assertIsNone(subscription_until(result, 300, path))
+            self.assertIsNone(subscription_until(dict(result, accountId="other"), 100, path))
+            self.assertIsNone(subscription_until(dict(result, rateLimits=dict(planType="free")), 100, path))
+            for value in ("invalid", None, "1970-01-01T08:05:00"):
+                write(value)
+                self.assertIsNone(subscription_until(result, 100, path))
+            path.write_text('{"auth_mode":"chatgpt","tokens":{"account_id":"one","id_token":"broken"}}')
+            self.assertIsNone(subscription_until(result, 100, path))

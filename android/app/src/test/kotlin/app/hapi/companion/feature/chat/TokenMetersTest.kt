@@ -1,6 +1,7 @@
 package app.hapi.companion.feature.chat
 
 import android.app.Application
+import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import app.hapi.companion.ui.theme.HapiTheme
@@ -51,5 +52,52 @@ class TokenMetersTest {
         compose.onNodeWithText("32k").performClick()
         compose.onNodeWithText("剩余 32,085 tokens").assertIsDisplayed()
         compose.onNodeWithText("已用 226,315  /  总量 258,400").assertIsDisplayed()
+    }
+
+    @Test fun subscriptionIsSeparateFromQuotaReset() {
+        fun parse(end: Long, now: Long = 1000) =
+            subscriptionPeriod("""{"fetched":1000,"subscriptionUntil":$end}""", now)
+        assertEquals(null, subscriptionPeriod(data(1000), 1000))
+        assertEquals(null, parse(1000))
+        assertEquals(null, parse(5000, 1200))
+        assertEquals(1, parse(1001)?.days)
+        assertEquals(1, parse(87400)?.days)
+        assertEquals(2, parse(87401)?.days)
+        val weekly = QuotaWindow(37.0, 10080, 2000)
+        assertEquals(weekly, listOf(QuotaWindow(8.0, 300, 2000), weekly).headline())
+    }
+
+    @Test fun subscriptionLight() = checkPeriod(false, 17)
+
+    @Config(qualifiers = "zh-rCN-w360dp-h740dp-xhdpi")
+    @Test fun subscriptionDark() = checkPeriod(true, 2)
+
+    private fun checkPeriod(dark: Boolean, days: Int) {
+        val now = System.currentTimeMillis() / 1000
+        val end = now + days * 86400 - 60
+        val raw = """{"ok":true,"fetched":$now,"subscriptionUntil":$end,
+            "windows":[{"minutes":10080,"remaining":37,"reset":${now + 3600}}]}"""
+        val balance = app.hapi.companion.DeepSeekBalance {
+            """{"ok":true,"snapshot":{"fetched":$now,"available":true,
+            "balances":{"CNY":{"total":"98.08","paid":"98.08","gift":"0"}}}}"""
+        }
+        compose.setContent {
+            HapiTheme(darkTheme = dark, dynamicColor = false) {
+                TokenMeters(ContextUsage.indicator(181400.0, 258400.0), { raw }, true, balance)
+            }
+        }
+        val quota = compose.onNodeWithContentDescription("每周额度剩余 37%，订阅剩余 $days 天")
+        compose.onNodeWithText("37%").assertIsDisplayed()
+        val before = quota.getUnclippedBoundsInRoot()
+        compose.mainClock.advanceTimeBy(5200)
+        compose.onNodeWithText("${days}天").assertIsDisplayed()
+        assertEquals(before, quota.getUnclippedBoundsInRoot())
+        quota.performClick()
+        compose.onNodeWithText("ChatGPT 订阅").assertIsDisplayed()
+        compose.onNodeWithText("本期截至 " + SubscriptionPeriod(end, days).date).assertIsDisplayed()
+        compose.onNodeWithText("每周额度").assertIsDisplayed()
+        compose.onNodeWithText("DeepSeek 余额").assertIsDisplayed()
+        compose.onNodeWithText("ChatGPT 订阅").onAncestors().onLast()
+            .captureRoboImage("build/outputs/roborazzi/subscription-$days.png")
     }
 }

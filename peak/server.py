@@ -195,6 +195,14 @@ def quota():
         return quota_cache or dict(ok=False)
 
 
+def visible_quota(claims):
+    # Never mutate the shared quota cache when filtering a non-owner response.
+    data = quota()
+    if "subscriptionUntil" in data and not desktop_owner(claims):
+        return {k: v for k, v in data.items() if k != "subscriptionUntil"}
+    return data
+
+
 def tasks(auth, ids):
     op = "tasks"
     if isinstance(ids, dict) and set(ids) == {"questions"}:
@@ -460,7 +468,7 @@ class Handler(BaseHTTPRequestHandler):
             manifest = release / "latest.json"
             update = json.loads(manifest.read_text()) if manifest.exists() else None
             if path == "/api/peak/quota":
-                return self.send(quota())
+                return self.send(visible_quota(claims))
             if path == "/api/peak/status":
                 return self.send(status(auth, update))
             if update and path == "/api/peak/apk/" + str(update["code"]):

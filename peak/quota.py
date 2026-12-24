@@ -1,4 +1,7 @@
-"""Read only the public quota counters from the local Codex connection."""
+"""Project Codex counters and an optional, display-only subscription date."""
+import base64
+from datetime import datetime
+from pathlib import Path
 import json
 import math
 import time
@@ -24,6 +27,29 @@ def counters(result, now):
     return dict(ok=bool(windows), fetched=now, windows=windows)
 
 
+def subscription_until(result, now, path):
+    """Use local profile metadata only for display, never for authentication."""
+    account = result.get("accountId")
+    plan = (result.get("rateLimits") or {}).get("planType")
+    if not account or not plan or plan in ("free", "unknown"):
+        return None
+    try:
+        profile = json.loads(path.read_text())
+        tokens = profile["tokens"]
+        if profile.get("auth_mode") != "chatgpt" or tokens.get("account_id") != account:
+            return None
+        _, payload, _ = tokens["id_token"].split(".")
+        claims = json.loads(base64.urlsafe_b64decode(payload + "==="))["https://api.openai.com/auth"]
+        if claims.get("chatgpt_account_id") != account or claims.get("chatgpt_plan_type") != plan:
+            return None
+        end = datetime.fromisoformat(claims["chatgpt_subscription_active_until"])
+        if end.tzinfo is not None and now < end.timestamp() <= now + 366 * 86400:
+            return int(end.timestamp())
+    except (OSError, AttributeError, ValueError, TypeError, KeyError, OverflowError):
+        pass
+    return None
+
+
 def read_quota(connect, socket):
     with connect(str(socket), open_timeout=3, close_timeout=1) as ws:
         def call(i, method, params):
@@ -36,4 +62,10 @@ def read_quota(connect, socket):
 
         call(1, "initialize", dict(clientInfo=dict(name="peak_meter", version="1")))
         ws.send(json.dumps(dict(method="initialized")))
-        return counters(call(2, "account/rateLimits/read", {}), int(time.time()))
+        result = call(2, "account/rateLimits/read", {})
+        now = int(time.time())
+        data = counters(result, now)
+        until = subscription_until(result, now, Path.home() / ".codex/auth.json")
+        if until:
+            data["subscriptionUntil"] = until
+        return data

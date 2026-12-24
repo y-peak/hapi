@@ -1,5 +1,7 @@
 package app.hapi.companion.feature.chat
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,6 +18,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
+import app.hapi.companion.R
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.*
@@ -53,6 +60,20 @@ internal fun quotaWindows(raw: String, now: Long): List<QuotaWindow> {
     }.sortedBy { it.free }
 }
 
+internal data class SubscriptionPeriod(val until: Long, val days: Int) {
+    val date: String get() = SimpleDateFormat("yyyy 年 M 月 d 日", Locale.CHINA).format(Date(until * 1000))
+}
+
+internal fun subscriptionPeriod(raw: String, now: Long): SubscriptionPeriod? {
+    val data = JSONObject(raw)
+    if (now - data.optLong("fetched") !in -60L..150L) return null
+    val end = data.optLong("subscriptionUntil")
+    if (end <= now || end > now + 366L * 86400) return null
+    return SubscriptionPeriod(end, ((end - now + 86399) / 86400).toInt())
+}
+
+internal fun List<QuotaWindow>.headline() = firstOrNull { it.minutes == 10080 } ?: firstOrNull()
+
 internal fun ContextUsageIndicator.freeTokens(): Long? {
     val limit = windowTokens ?: return null
     val used = usedTokens ?: return null
@@ -85,6 +106,7 @@ internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> St
     balance: app.hapi.companion.DeepSeekBalance? = null,
 ) {
     var windows by remember(fetch) { mutableStateOf(emptyList<QuotaWindow>()) }
+    var period by remember(fetch) { mutableStateOf<SubscriptionPeriod?>(null) }
     var loading by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     var panel by remember { mutableStateOf("") }
@@ -94,10 +116,13 @@ internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> St
             loading = true
             windows = try {
                 val raw = fetch()
-                quotaWindows(raw, System.currentTimeMillis() / 1000)
+                val now = System.currentTimeMillis() / 1000
+                period = subscriptionPeriod(raw, now)
+                quotaWindows(raw, now)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                period = null
                 emptyList()
             } finally {
                 loading = false
@@ -108,17 +133,15 @@ internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> St
     val free = usage?.freeTokens()
     val context = if (free != null && usage.windowTokens != null && usage.windowTokens > 0)
         100.0 * free / usage.windowTokens else null
-    val quota = windows.firstOrNull()?.free
+    val headline = windows.headline()
     val colors = MaterialTheme.colorScheme
     val contextTint = meterColor(context, false)
-    val quotaTint = meterColor(quota, true)
     Box {
         Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Meter(false, contextTint, context, free?.let { ContextUsage.formatTokenCount(it.toDouble()) },
                 "对话上下文" + (free?.let { "，剩余 $it 个 token" } ?: "，暂无数据")) { panel = "context" }
             Box(Modifier.width(1.dp).height(13.dp).background(colors.outlineVariant))
-            Meter(true, quotaTint, quota, quota?.let(::percent),
-                "账号额度" + (quota?.let { "，剩余 " + percent(it) } ?: "，暂无数据")) { panel = "quota" }
+            AccountMeter(headline, period, foreground && panel.isEmpty()) { panel = "quota" }
         }
         DropdownMenu(expanded = panel == "context", onDismissRequest = { panel = "" },
             modifier = Modifier.width(278.dp), shape = RoundedCornerShape(22.dp),
@@ -142,6 +165,7 @@ internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> St
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
                     .navigationBarsPadding().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Codex 账号额度", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    SubscriptionCard(period, loading)
                     Surface(shape = RoundedCornerShape(20.dp), color = colors.surface) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (windows.isEmpty()) {
@@ -155,7 +179,7 @@ internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> St
                                         Hint("$time 重置 · 手机当地时间")
                                     }
                                 }
-                                Hint(if (windows.size > 1) "顶部显示剩余比例最低的额度。" else "按账号周期计算，显示剩余比例。")
+                                if (windows.size > 1) Hint("顶部显示" + headline?.label + "的剩余比例。")
                             }
                         }
                     }
@@ -188,11 +212,99 @@ private fun Readout(label: String, free: Double, tint: Color) {
 }
 
 @Composable
-private fun Meter(account: Boolean, tint: Color, free: Double?, text: String?, label: String, click: () -> Unit) {
-    Row(Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = click)
-        .semantics { contentDescription = label }.heightIn(min = 48.dp).widthIn(min = 48.dp)
-        .padding(horizontal = 6.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(17.dp)) {
+private fun periodTint(days: Int): Color = when {
+    days <= 3 -> MaterialTheme.colorScheme.error
+    days <= 7 -> if (MaterialTheme.hapi.isDark) Color(0xFFFFBD69) else Color(0xFFA25109)
+    else -> MaterialTheme.colorScheme.primary
+}
+
+@Composable
+private fun SubscriptionCard(period: SubscriptionPeriod?, loading: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(20.dp), color = colors.surface) {
+        Box(Modifier.fillMaxWidth()) {
+            val dark = MaterialTheme.hapi.isDark
+            val sky = if (dark) Color(0xFF28365C) else Color(0xFFE8EFFF)
+            Box(Modifier.matchParentSize().background(Brush.horizontalGradient(listOf(colors.surface, sky))))
+            Canvas(Modifier.align(Alignment.BottomEnd).fillMaxWidth(.67f).height(40.dp)) {
+                val x = size.width / 220f
+                val y = size.height / 72f
+                fun ridge(color: Color, vararg points: Int) {
+                    val path = Path()
+                    path.moveTo(points[0] * x, points[1] * y)
+                    for (i in 2 until points.size step 2) path.lineTo(points[i] * x, points[i + 1] * y)
+                    path.close()
+                    drawPath(path, color)
+                }
+                val sun = Offset(118*x, 46*y)
+                drawCircle(if (dark) Color(0xFFFFF6CF) else Color(0xFFFFCD7D), 5.dp.toPx(), sun)
+                if (dark) drawCircle(Color(0xFF273459), 4.6.dp.toPx(), sun - Offset(2.dp.toPx(), 1.dp.toPx()))
+                ridge(Color(0x337DA5F5), 0,72, 81,49, 114,61, 158,40, 200,57, 220,46, 220,72)
+                ridge(if (dark) Color(0xFF4D609A) else Color(0xFFA7BEF4),
+                    92,72, 158,40, 193,63, 220,52, 220,72)
+                ridge(Color(0xB3F0F6FF), 136,51, 158,40, 175,51, 158,46, 163,51, 151,47)
+                ridge(if (dark) Color(0xFF394978) else Color(0xFF7896DF),
+                    120,72, 178,60, 197,67, 220,55, 220,72)
+            }
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 26.dp),
+                verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("ChatGPT 订阅", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Hint(when {
+                        period != null -> "本期截至 " + period.date
+                        loading -> "正在读取订阅信息…"
+                        else -> "暂未获取本期截止时间"
+                    })
+                }
+                if (period != null) {
+                    val tint = periodTint(period.days)
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("剩", Modifier.alignByBaseline(), color = tint)
+                        Text(period.days.toString(), Modifier.alignByBaseline(), color = tint,
+                            style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text("天", Modifier.alignByBaseline(), color = tint)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountMeter(window: QuotaWindow?, period: SubscriptionPeriod?, running: Boolean, open: () -> Unit) {
+    val rotate = period != null && window != null
+    var days by remember(rotate) { mutableStateOf(false) }
+    val opacity = remember { Animatable(1f) }
+    LaunchedEffect(rotate, running) {
+        opacity.snapTo(1f)
+        if (!rotate || !running) return@LaunchedEffect
+        while (true) {
+            delay(4800)
+            opacity.animateTo(0f, tween(90))
+            days = !days
+            opacity.animateTo(1f, tween(110))
+        }
+    }
+    val showDate = period != null && (days || window == null)
+    val quota = window?.free
+    val label = (window?.let { it.label + "剩余 " + percent(it.free) } ?: "账号额度暂无数据") +
+        (period?.let { "，订阅剩余 " + it.days + " 天" } ?: "")
+    Meter(true, if (showDate) periodTint(requireNotNull(period).days) else meterColor(quota, true),
+        quota, if (showDate) period?.days.toString() + "天" else quota?.let(::percent), label,
+        calendar = showDate, opacity = { opacity.value }, click = open)
+}
+
+@Composable
+private fun Meter(account: Boolean, tint: Color, free: Double?, text: String?, label: String,
+    calendar: Boolean = false, opacity: () -> Float = { 1f }, click: () -> Unit,
+) {
+    val width = if (account) Modifier.width(70.dp) else Modifier.widthIn(min = 48.dp)
+    Row(Modifier.then(width).clip(CircleShape).clickable(role = Role.Button, onClick = click)
+        .semantics { contentDescription = label }.heightIn(min = 48.dp)
+        .graphicsLayer { alpha = opacity() }
+        .padding(horizontal = if (account) 5.dp else 6.dp), horizontalArrangement = if (account) Arrangement.Start else Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        if (calendar) Icon(painterResource(R.drawable.ic_calendar), null, Modifier.size(17.dp), tint = tint)
+        else Canvas(Modifier.size(17.dp)) {
             val u = size.width / 20
             if (!account) {
                 val stroke = Stroke(2.7f * u, cap = StrokeCap.Round)

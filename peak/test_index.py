@@ -23,6 +23,13 @@ class IndexTest(unittest.TestCase):
         self.tid = "00000000-1111-2222-3333-444444444444"
         self.s.agent(dict(titles={self.tid: "Novel"}))
 
+    def test_subscription_is_owner_only_and_does_not_modify_cached_quota(self):
+        data = dict(ok=True, windows=[dict(remaining=37)], subscriptionUntil=123)
+        with patch.object(self.s, "quota", return_value=data), patch.object(
+                self.s, "desktop_owner", side_effect=[False, True]):
+            self.assertEqual(self.s.visible_quota({}), dict(ok=True, windows=data["windows"]))
+            self.assertEqual(self.s.visible_quota({})["subscriptionUntil"], 123)
+
     def test_desktop_matches_hub_owner_and_namespace(self):
         owner = self.s.index.parent / "fixture-owner.json"
         owner.write_text('{"ownerId":123}')

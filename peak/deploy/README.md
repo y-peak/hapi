@@ -190,3 +190,9 @@ bridge.sh 同时复制 settings.ts 并应用 bridge-settings.patch。临时 CODE
 - ~/.hapi/peak/reconnect.json 仅在绑定变化时原子写入会话 ID 对，权限 0600。首次升级前若已有在线连接，在项目 peak 目录用独立解释器执行 `~/.hapi/peak/python-3.12/bin/python3.12 -B -c 'import reconnect as r, select_session as l; p=l.base/"reconnect.json"; assert not p.exists(); r.Recovery(p).observe(1,r.connections(l.base,r.running(l.hapi,l.sock)),0)'` 初始化。该文件仅留在本机。回退先恢复之前的两个脚本并重启索引，另存重连清单以免再次升级误用旧状态。
 - 恢复依据为上次确认连接的进程、当前目录和原 Hub 绑定。控制套接字更换或索引服务启动时逐一核对。旧进程退出与新套接字出现允许相差 15 秒。临时失败最多尝试三次，间隔 10、20 秒。已移除、已冻结、身份不符或有待处理请求的副本不自动重建。显式释放成功时立即移出清单。
 - 验证用 `cd peak && ~/.hapi/peak/python-3.12/bin/python3.12 -B -m unittest discover`。模拟新套接字与长会话，确认轮询没有停顿，并确认移除后不会重建。部署后核对 Hub 在线状态、活跃绑定与清单，检查手机项目列表和记忆设置。长会话的单次手动恢复请求仍受 Hub 23 秒等待限制，超时后可刷新查看后台结果。仅用隔离的 CODEX_HOME、测试 Hub 和虚构会话演练中断。
+
+### ChatGPT 本期有效期与 Codex 额度（安卓 peak.59）
+
+1. 先备份并更新 Hub 的 /opt/peak-hapi/server.py，重启 peak-index，确认主账号配置与余额接口一致。GET /api/peak/quota 的可选 subscriptionUntil 字段为 Unix 秒。只向主账号投递，其他账号继续接收原额度字段。沿用现有内存缓存。
+2. 备份并更新 Mac 的 ~/.hapi/peak/quota.py，执行 `launchctl kickstart -k gui/$(id -u)/com.ypeak.peak-index`。沿用独立 CPython 3.12 和 websockets 17.4，无新依赖。Mac 只从本机 Codex 登录资料读取缓存的本期截止时间，与实时额度的账号 ID、套餐类型核对后附带日期。缓存资料仅用于展示，不参与认证。不要上传或输出登录文件、令牌和账号标识。此日期可能随登录资料刷新而变化，不推断自动续费或扣款。无资料、订阅周期结束、模式不支持或账号不符时省略日期。
+3. 在 peak 目录运行 `~/.hapi/peak/python-3.12/bin/python3.12 -B -m unittest discover`，安卓运行 :app:testDebugUnitTest --tests '*TokenMetersTest'。用主账号确认额度入口、每周窗口和本期日期。手机客户端按剩余秒数向上取整为天，日期按手机时区显示。回滚时先还原 Mac，再等 Hub 额度缓存过期后还原 Hub，防止旧服务直接返回未过滤的新增字段。
