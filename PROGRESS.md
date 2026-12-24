@@ -288,3 +288,8 @@
 - 沿用会话、远控两个主入口。安卓首页山景打开实时、用量、额度，独立保留更新按钮。Codex 聊天的额度弹窗提供本次会话统计和全部监控。实现见 android/app 的 feature/monitor、peak/monitor.py、peak/worker.py 和 peak/server.py。安装、数据范围及估算限制见 [部署说明](peak/deploy/README.md#运行监控peak63)。
 - Mac 和 Hub 已部署，主账号线上读取了 12 份已同步会话的报告，按 5 个项目分组，额度和余额接口均返回成功。统计不调用模型。首 Token 取 Codex 计时，手机传输只估算近期实时消息从 Hub 到手机的耗时，暂无端到端首段上屏计时。
 - 通过 98 项 Python 测试和安卓 85 项应用、56 项数据层测试。用虚构数据检查了监控明暗主题、入口分流、会话详情、跨日统计及提醒逻辑。真机连续运行、手机端延迟显示和实际跨天预测待验证。
+
+## 2026-12-25 peak.63 更新验证
+
+- 功能提交 b210f952 已推送至自有仓库 master 和 peak-android。Mac 的 worker.py、monitor.py 及 Hub 的 server.py 均与仓库一致。索引进程在线。
+- 0.37.3-peak.63（2275）已发布。登录后 /api/peak/status 返回新清单，实读 /api/peak/apk/2275 返回 HTTP 200，下载件和本地正式包逐字节一致。包名 io.github.ypeak.remote，非调试，签名 SHA-256 为 1167cc6c0507922e1dea4893860a27f0c19591a684982fc704ce9525b128544e，安装包 SHA-256 为 8af6201d49618d83892473698809c5653e8eee1b99804df252020cfcb15c019b。内置指南和远控页面一致。未连接小米真机，未验证手机实际安装。
