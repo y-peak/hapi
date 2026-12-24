@@ -64,6 +64,12 @@ internal data class SubscriptionPeriod(val until: Long, val days: Int) {
     val date: String get() = SimpleDateFormat("yyyy 年 M 月 d 日", Locale.CHINA).format(Date(until * 1000))
 }
 
+internal fun subscriptionPlan(raw: String, now: Long): String? {
+    val data = JSONObject(raw)
+    if (now - data.optLong("fetched") !in -60L..150L) return null
+    return (data.opt("subscriptionPlan") as? String)?.trim()?.takeIf { it.length in 1..32 }
+}
+
 internal fun subscriptionPeriod(raw: String, now: Long): SubscriptionPeriod? {
     val data = JSONObject(raw)
     if (now - data.optLong("fetched") !in -60L..150L) return null
@@ -106,6 +112,7 @@ internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> St
     balance: app.hapi.companion.DeepSeekBalance? = null,
 ) {
     var windows by remember(fetch) { mutableStateOf(emptyList<QuotaWindow>()) }
+    var plan by remember(fetch) { mutableStateOf<String?>(null) }
     var period by remember(fetch) { mutableStateOf<SubscriptionPeriod?>(null) }
     var loading by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
@@ -117,11 +124,13 @@ internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> St
             windows = try {
                 val raw = fetch()
                 val now = System.currentTimeMillis() / 1000
+                plan = subscriptionPlan(raw, now)
                 period = subscriptionPeriod(raw, now)
                 quotaWindows(raw, now)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                plan = null
                 period = null
                 emptyList()
             } finally {
@@ -165,7 +174,7 @@ internal fun TokenMeters(usage: ContextUsageIndicator?, fetch: (suspend () -> St
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp)
                     .navigationBarsPadding().padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Codex 账号额度", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    SubscriptionCard(period, loading)
+                    SubscriptionCard(plan, period, loading)
                     Surface(shape = RoundedCornerShape(20.dp), color = colors.surface) {
                         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (windows.isEmpty()) {
@@ -219,7 +228,7 @@ private fun periodTint(days: Int): Color = when {
 }
 
 @Composable
-private fun SubscriptionCard(period: SubscriptionPeriod?, loading: Boolean) {
+private fun SubscriptionCard(plan: String?, period: SubscriptionPeriod?, loading: Boolean) {
     val colors = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(20.dp), color = colors.surface) {
         Box(Modifier.fillMaxWidth()) {
@@ -249,10 +258,11 @@ private fun SubscriptionCard(period: SubscriptionPeriod?, loading: Boolean) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 26.dp),
                 verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("ChatGPT 订阅", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(plan?.let { "ChatGPT $it" } ?: "ChatGPT 订阅", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Hint(when {
                         period != null -> "本期截至 " + period.date
-                        loading -> "正在读取订阅信息…"
+                        plan == "Free" -> "当前使用免费套餐"
+                        loading && plan == null -> "正在读取订阅信息…"
                         else -> "暂未获取本期截止时间"
                     })
                 }

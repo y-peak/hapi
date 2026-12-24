@@ -67,6 +67,14 @@ class TokenMetersTest {
         assertEquals(weekly, listOf(QuotaWindow(8.0, 300, 2000), weekly).headline())
     }
 
+    @Test fun planCanBeKnownWithoutACutoff() {
+        val raw = """{"fetched":1000,"subscriptionPlan":"Plus"}"""
+        assertEquals("Plus", subscriptionPlan(raw, 1000))
+        assertEquals(null, subscriptionPeriod(raw, 1000))
+        assertEquals(null, subscriptionPlan(raw, 1200))
+        assertEquals(null, subscriptionPlan(data(1000), 1000))
+    }
+
     @Test fun subscriptionLight() = checkPeriod(false, 17)
 
     @Config(qualifiers = "zh-rCN-w360dp-h740dp-xhdpi")
@@ -75,7 +83,8 @@ class TokenMetersTest {
     private fun checkPeriod(dark: Boolean, days: Int) {
         val now = System.currentTimeMillis() / 1000
         val end = now + days * 86400 - 60
-        val raw = """{"ok":true,"fetched":$now,"subscriptionUntil":$end,
+        val plan = if (dark) "Plus" else "Pro"
+        val raw = """{"ok":true,"fetched":$now,"subscriptionUntil":$end,"subscriptionPlan":"$plan",
             "windows":[{"minutes":10080,"remaining":37,"reset":${now + 3600}}]}"""
         val balance = app.hapi.companion.DeepSeekBalance {
             """{"ok":true,"snapshot":{"fetched":$now,"available":true,
@@ -93,11 +102,11 @@ class TokenMetersTest {
         compose.onNodeWithText("${days}天").assertIsDisplayed()
         assertEquals(before, quota.getUnclippedBoundsInRoot())
         quota.performClick()
-        compose.onNodeWithText("ChatGPT 订阅").assertIsDisplayed()
+        compose.onNodeWithText("ChatGPT $plan").assertIsDisplayed()
         compose.onNodeWithText("本期截至 " + SubscriptionPeriod(end, days).date).assertIsDisplayed()
         compose.onNodeWithText("每周额度").assertIsDisplayed()
         compose.onNodeWithText("DeepSeek 余额").assertIsDisplayed()
-        compose.onNodeWithText("ChatGPT 订阅").onAncestors().onLast()
+        compose.onNodeWithText("ChatGPT $plan").onAncestors().onLast()
             .captureRoboImage("build/outputs/roborazzi/subscription-$days.png")
     }
 }

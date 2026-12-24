@@ -257,3 +257,8 @@
 - 已备份部署 peak/server.py 和 peak/quota.py。手机接口实测主账号可读每周额度和本期截止时间，切换前后 14 条会话在线。数据来自 Mac 本地订阅记录，不代表续费日。部署步骤见 peak/deploy/README.md。
 - Mac 和 Hub 共 90 项、安卓聊天相关 705 项测试通过。已检查浅色与深色窄屏 Compose 截图、轮播点击范围及面板内容，未连接小米真机。
 - 9f6dba2c 已推送 master 和 peak-android 并发布。实际更新入口返回 2271，HTTP 200。包名、版本、证书与逐字节比对通过，SHA-256 为 ade0d3cc46bdbb4308328e2de47e631488cbe2c0dbfaff125e315047bdfcfd1d。
+
+### 2026-12-24 · 安卓 peak.60（2272）显示 ChatGPT 套餐名称
+
+- peak/quota.py 从额度响应提取套餐展示名，peak/server.py 只向主账号提供这个字段。TokenMeters.kt 使用套餐名作为订阅卡片标题，日期和套餐独立显示。未识别时保留「ChatGPT 订阅」。
+- 已部署 Mac 和 Hub，主账号接口返回的套餐名与本机标识映射一致，14 条会话保持在线。Mac 与 Hub 92 项、安卓相关 706 项测试通过，核对了浅色 Pro 和深色 Plus 测试截图。未连接小米真机。

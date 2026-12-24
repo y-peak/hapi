@@ -7,6 +7,22 @@ import math
 import time
 
 
+# Display names from openai/codex, codex-rs/protocol/src/auth.rs (KnownPlan).
+PLAN_LABELS = {
+    "free": "Free", "go": "Go", "plus": "Plus", "prolite": "Pro",
+    "pro": "Pro (More)", "promax": "Pro (Max)", "team": "Team",
+    "business": "Business", "enterprise": "Enterprise", "edu": "Edu",
+    "education": "Edu", "edu_plus": "Edu Plus", "edu_pro": "Edu Pro",
+}
+
+
+def plan_type(result):
+    primary = (result.get("rateLimits") or {}).get("planType")
+    codex = (result.get("rateLimitsByLimitId") or {}).get("codex") or {}
+    plan = primary or codex.get("planType")
+    return plan.lower() if isinstance(plan, str) else None
+
+
 def counters(result, now):
     limits = (result.get("rateLimitsByLimitId") or {}).get("codex") or result.get("rateLimits") or {}
     windows = []
@@ -24,13 +40,17 @@ def counters(result, now):
         windows.append(dict(remaining=max(0, 100 - used),
                             minutes=minutes if type(minutes) is int and minutes > 0 else None,
                             reset=reset))
-    return dict(ok=bool(windows), fetched=now, windows=windows)
+    data = dict(ok=bool(windows), fetched=now, windows=windows)
+    label = PLAN_LABELS.get(plan_type(result))
+    if label:
+        data["subscriptionPlan"] = label
+    return data
 
 
 def subscription_until(result, now, path):
     """Use local profile metadata only for display, never for authentication."""
     account = result.get("accountId")
-    plan = (result.get("rateLimits") or {}).get("planType")
+    plan = plan_type(result)
     if not account or not plan or plan in ("free", "unknown"):
         return None
     try:

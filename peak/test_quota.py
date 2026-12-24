@@ -3,6 +3,15 @@ from quota import counters
 
 
 class QuotaTest(unittest.TestCase):
+    def test_plan_label_comes_from_quota_not_date_or_raw_unknown_values(self):
+        for plan, expected in (("prolite", "Pro"), ("plus", "Plus"), ("pro", "Pro (More)"),
+                               ("promax", "Pro (Max)"), ("free", "Free"), ("unknown", None),
+                               ("unrecognized-account-data", None), (None, None)):
+            result = counters(dict(rateLimits=dict(planType=plan)), 100)
+            self.assertEqual(result.get("subscriptionPlan"), expected)
+        fallback = dict(rateLimitsByLimitId=dict(codex=dict(planType="plus")))
+        self.assertEqual(counters(fallback, 100)["subscriptionPlan"], "Plus")
+
     def test_only_counters_are_shared(self):
         data = dict(accountId="private", rateLimits=dict(primary=dict(usedPercent=42)),
                     rateLimitsByLimitId=dict(codex=dict(

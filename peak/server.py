@@ -198,8 +198,8 @@ def quota():
 def visible_quota(claims):
     # Never mutate the shared quota cache when filtering a non-owner response.
     data = quota()
-    if "subscriptionUntil" in data and not desktop_owner(claims):
-        return {k: v for k, v in data.items() if k != "subscriptionUntil"}
+    if not desktop_owner(claims):
+        return {k: v for k, v in data.items() if k in ("ok", "fetched", "windows")}
     return data
 
 

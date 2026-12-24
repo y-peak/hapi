@@ -196,3 +196,7 @@ bridge.sh 同时复制 settings.ts 并应用 bridge-settings.patch。临时 CODE
 1. 先备份并更新 Hub 的 /opt/peak-hapi/server.py，重启 peak-index，确认主账号配置与余额接口一致。GET /api/peak/quota 的可选 subscriptionUntil 字段为 Unix 秒。只向主账号投递，其他账号继续接收原额度字段。沿用现有内存缓存。
 2. 备份并更新 Mac 的 ~/.hapi/peak/quota.py，执行 `launchctl kickstart -k gui/$(id -u)/com.ypeak.peak-index`。沿用独立 CPython 3.12 和 websockets 17.4，无新依赖。Mac 只从本机 Codex 登录资料读取缓存的本期截止时间，与实时额度的账号 ID、套餐类型核对后附带日期。缓存资料仅用于展示，不参与认证。不要上传或输出登录文件、令牌和账号标识。此日期可能随登录资料刷新而变化，不推断自动续费或扣款。无资料、订阅周期结束、模式不支持或账号不符时省略日期。
 3. 在 peak 目录运行 `~/.hapi/peak/python-3.12/bin/python3.12 -B -m unittest discover`，安卓运行 :app:testDebugUnitTest --tests '*TokenMetersTest'。用主账号确认额度入口、每周窗口和本期日期。手机客户端按剩余秒数向上取整为天，日期按手机时区显示。回滚时先还原 Mac，再等 Hub 额度缓存过期后还原 Hub，防止旧服务直接返回未过滤的新增字段。
+
+### 显示 ChatGPT 套餐名称（安卓 peak.60）
+
+沿用上一节的部署顺序和运行环境，不增加依赖。先升级 Hub 的 server.py，让非主账号仅获得通用额度字段，再更新 Mac 的 quota.py。主账号的 /api/peak/quota 可选返回 subscriptionPlan，内容为套餐展示名称。它由实时额度响应中的 planType 映射，缺失时尝试 Codex 额度分组，不依据本期日期猜测套餐。名称与日期可独立缺失。未知套餐不透传内部标识。按 [Codex KnownPlan](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/auth.rs) 维护映射。检查主账号卡片、缺少日期时的套餐标题，以及非主账号无套餐与日期。回退时先恢复 Mac 并等缓存过期，再还原 Hub。
