@@ -3,6 +3,7 @@
 import base64
 from voice_stream import VoiceStream
 from balance import BalanceCache
+from preview import PreviewRelay
 from remote import DesktopRelay
 import hmac
 import hashlib
@@ -36,6 +37,7 @@ def desktop_owner(claims):
 
 
 
+previews = PreviewRelay()
 stream = VoiceStream(root / "voice")
 index = root / "titles.json"
 secret = (root / "worker.key").read_text().strip()
@@ -495,6 +497,41 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, KeyError):
             return self.send({}, 400)
 
+    def preview_request(self, auth, claims):
+        if not desktop_owner(claims):
+            return self.send({}, 403)
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= 8192:
+                raise ValueError()
+            req = json.loads(self.rfile.read(size))
+            sid, kind, ref = req["sid"], req["kind"], req["ref"]
+            if (kind not in ("image", "html") or not isinstance(ref, str) or not 0 < len(ref) <= 2048
+                    or kind == "image" and not re.fullmatch("[0-9a-f]{64}", ref)):
+                raise ValueError()
+        except (ValueError, KeyError, TypeError):
+            return self.send({}, 400)
+        matches = bindings(auth)
+        with lock:
+            tid = next((t for t, b in matches.items() if b["sid"] == sid and not b["frozen"]
+                        and t in titles and sid not in retired), None)
+            if not tid:
+                return self.send({}, 404)
+            if not online():
+                return self.send({}, 503)
+        data = previews.request(tid, kind, ref)
+        if not data:
+            return self.send({}, 504)
+        with lock:
+            if tid not in titles or sid in retired:
+                return self.send({}, 404)
+        self.send_response(200)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def handle_request(self):
         path = self.path
         auth = self.headers.get("Authorization", "")
@@ -506,13 +543,27 @@ class Handler(BaseHTTPRequestHandler):
             if not hmac.compare_digest(auth, "Bearer " + secret):
                 return self.send({}, 403)
             return self.voice_request(auth, mac=True)
+        transfer = re.fullmatch(r"/api/peak/preview/mac/([0-9a-f]{32})/([0-9]{1,8})/([01])", path)
+        if transfer and self.command == "POST":
+            if not hmac.compare_digest(auth, "Bearer " + secret):
+                return self.send({}, 403)
+            size = int(self.headers.get("Content-Length", 0))
+            if not 0 < size <= 1048576:
+                return self.send({}, 400)
+            key, offset, last = transfer.groups()
+            ok = previews.accept(key, int(offset), last == "1", self.rfile.read(size))
+            return self.send(dict(ok=ok))
         if path == "/api/peak/worker" and self.command == "POST":
             if not hmac.compare_digest(auth, "Bearer " + secret):
                 return self.send({}, 403)
             n = int(self.headers.get("Content-Length", 0))
             if not 0 < n <= 2097152:
                 return self.send({}, 400)
-            return self.send(agent(json.loads(self.rfile.read(n))))
+            reply = agent(json.loads(self.rfile.read(n)))
+            jobs = previews.take()
+            if jobs:
+                reply["previews"] = jobs
+            return self.send(reply)
         try:
             call(auth, "machines")
             claims = json.loads(base64.urlsafe_b64decode(auth.split(".")[1] + "==="))
@@ -520,6 +571,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError()
         except Exception:
             return self.send({}, 401)
+        if self.command == "POST" and path == "/api/peak/preview":
+            return self.preview_request(auth, claims)
         if self.command == "GET" and path == "/api/peak/monitor":
             if not desktop_owner(claims):
                 return self.send({}, 403)

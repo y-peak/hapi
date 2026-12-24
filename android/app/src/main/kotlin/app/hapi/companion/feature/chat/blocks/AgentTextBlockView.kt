@@ -39,6 +39,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.hapi.companion.R
 import app.hapi.companion.ui.markdown.Markdown
+import app.hapi.companion.feature.chat.LocalChatMedia
+import app.hapi.companion.feature.chat.preview.PreviewCard
+import app.hapi.companion.feature.chat.preview.previewParts
+import androidx.compose.runtime.remember
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.HapiTypography
 import app.hapi.companion.ui.theme.hapi
@@ -50,7 +54,20 @@ import app.hapi.protocol.chat.AgentTextBlock
 fun AgentTextBlockView(block: AgentTextBlock, modifier: Modifier = Modifier) {
     // History actions (fork-current at the latest boundary) render from the
     // transcript row wrapper, not here — see ChatTranscript.
-    Markdown(text = block.text, modifier = modifier.fillMaxWidth(), answer = true)
+    val open = LocalChatMedia.current.openPage
+    val parts = remember(block.text, open != null) {
+        if (open != null && block.text.contains("htm", true)) previewParts(block.text) else emptyList()
+    }
+    if (open == null || parts.none { it.page != null }) {
+        Markdown(text = block.text, modifier = modifier.fillMaxWidth(), answer = true)
+    } else {
+        Column(modifier.fillMaxWidth(), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+            parts.forEach { part ->
+                part.text?.let { Markdown(text = it, modifier = Modifier.fillMaxWidth(), answer = true) }
+                part.page?.let { page -> PreviewCard(page) { open(page) } }
+            }
+        }
+    }
 }
 
 /**

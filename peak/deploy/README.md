@@ -216,3 +216,13 @@ bridge.sh 复制仓库中的 cli/src/codex/shared/projection.ts，使用原有�
 - 在 peak 目录用 `~/.hapi/peak/python-3.12/bin/python3.12 -B -m unittest discover` 验证。主账号请求 GET /api/peak/monitor 时，冷启动可能先返回 loading，稍后应返回 ok、mac、hub 和 sessions。非主账号不可读取。断开 Mac 时应返回 offline。手机端在 android 目录运行 `gradle :app:testDebugUnitTest --tests '*MonitorTest'`。首页点击山景打开监控，点更新按钮走原下载流程，聊天页点击额度进入会话统计。
 - 只统计已绑定且未冻结的原生 Codex 会话。Mac 对本地 sessions 下的 rollout 按文件增量读取，以线程和响应 ID 去重。只回传数字、模型、推理强度和模式等统计字段。Hub 补上已有的标题、项目和即时队列条数。按北京时间划分日期，缓存属于输入，推理属于输出。缺少 token_usage_record 的旧会话可能少计。速度按响应间隔扣除已记录工具区间后估算，其他等待仍可能影响结果。首个 Token 等待取自已结束轮次的原生计时。
 - 前台打开面板每次请求完成约 3 秒后再刷新。应用内提醒开启时面板外约 90 秒检查一次，退到后台暂停。手机按 Hub 在私有偏好中记录最多 3 天的每小时周额度百分比、时间及重置时间，跨周期或额度回升重新积累。至少 3 个采样点且跨度满 24 小时才外推。DeepSeek 余额沿用原查询缓存。监控不额外发起推理。
+
+## 会话图片恢复与 HTML 预览（peak.65）
+
+使用现有独立 Python 3.12、安卓 WebView 和 /api/peak/ 反代，不增加运行依赖、端口和模型调用。
+
+1. 升级前备份 Mac 的 worker.py 和 Hub 的 server.py。选择没有语音或远控传输时操作。先把 peak/preview.py 和 peak/worker.py 安装到 Mac 的 ~/.hapi/peak/，运行 `launchctl kickstart -k gui/$(id -u)/com.ypeak.peak-index`。只重载索引，保留 attach 进程。
+2. 把 peak/preview.py 和 peak/server.py 安装到 Hub 的 /opt/peak-hapi/。在该目录运行 `python3 -m py_compile preview.py server.py` 和 `systemctl restart peak-index`。全新部署使用本目录 mac.py 和 server.sh 已包含所需模块。回滚先还原 Hub，再还原 Mac，重启对应索引服务。缓存不需要迁移。
+3. 在 peak 目录执行 `~/.hapi/peak/python-3.12/bin/python3.12 -B -m unittest discover`。在 android 目录执行 `gradle :app:testDebugUnitTest --tests '*PreviewTest' :core:data:testDebugUnitTest --tests '*HapiApiTest'`。检查主账号打开原图、同名覆盖提示、失败重试、会话 HTML 卡片、文件页预览及源码切换。不要把真实会话、图片、网页或令牌写进测试夹具。
+4. 安卓先走原图片接口，失败时用主账号 POST /api/peak/preview 请求当前同步会话的图片编号。Hub 核对绑定，Mac 从对应会话的 ImageView 等事件按编号定位路径，只读取匹配的图片。恢复单图上限 10 MiB。取回时发现文件比原事件明显更新会标注。Mac 私有目录 ~/.hapi/peak/preview-cache 存放首次成功取回的图片，限 128 MiB，超过 7 天的快照不再复用，启动和写入时清理。安卓同一聊天内复用最多 16 MiB 的恢复数据。原文件已删除且尚无快照时无法恢复。
+5. 点击 HTML 卡片才读取文件。支持会话工作目录及该会话助手明确引用的 Codex visualizations、下载和临时目录 HTML。主文件 UTF-8，最多 3 MiB。静态引用的同目录、子目录 CSS、JS、图片及字体按白名单打包，资源和页面总计最多 10 MiB。Hub 按一次请求临时接收分片，Mac 上传单片最多 1 MiB，沿用原代理设置。内嵌 HTML 直接在手机处理。每次预览使用独立离线域名，无原生脚本桥接。外部资源、动态请求、远程接口及依赖本地服务器的页面功能会受限。

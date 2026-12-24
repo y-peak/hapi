@@ -26,6 +26,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import app.hapi.companion.ui.theme.PeakTopBar
+import app.hapi.companion.feature.chat.preview.Page
+import app.hapi.companion.feature.chat.preview.PreviewDialog
+import app.hapi.companion.feature.chat.preview.PreviewFetch
+import app.hapi.companion.feature.chat.preview.localHtml
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -81,6 +85,7 @@ fun FileViewerScreen(
     viewModel: FileViewerViewModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    preview: PreviewFetch? = null,
 ) {
     DisposableEffect(viewModel) {
         viewModel.start()
@@ -88,6 +93,11 @@ fun FileViewerScreen(
     }
 
     val state by viewModel.state.collectAsState()
+    val html = remember(state.path) { localHtml(state.path) }
+    var showPreview by remember(state.path) { mutableStateOf(false) }
+    if (showPreview && html != null && preview != null) {
+        PreviewDialog(Page(state.fileName, html), preview) { showPreview = false }
+    }
     val download by viewModel.download.collectAsState()
     val colors = MaterialTheme.hapi
 
@@ -132,6 +142,9 @@ fun FileViewerScreen(
                     }
                 },
                 actions = {
+                    if (preview != null && html != null) {
+                        androidx.compose.material3.TextButton(onClick = { showPreview = true }) { Text("预览") }
+                    }
                     // Web `file.tsx`: offered once the read carries content.
                     if (viewModel.isDownloadable()) {
                         if (download.fetching) {

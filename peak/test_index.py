@@ -23,6 +23,24 @@ class IndexTest(unittest.TestCase):
         self.tid = "00000000-1111-2222-3333-444444444444"
         self.s.agent(dict(titles={self.tid: "Novel"}))
 
+    def test_previews_require_owner_and_current_binding(self):
+        import io
+        from unittest.mock import Mock
+        payload = b'{"sid":"target","kind":"html","ref":"index.html"}'
+        req = Mock(headers={"Content-Length": str(len(payload))}, rfile=io.BytesIO(payload))
+        with patch.object(self.s, "desktop_owner", side_effect=[False, True, True]), \
+             patch.object(self.s, "bindings", side_effect=[{}, {self.tid:dict(sid="target",frozen=False)}]), \
+             patch.object(self.s.previews, "request", return_value=b"{}") as fetch:
+            self.s.Handler.preview_request(req, "auth", {})
+            req.send.assert_called_with({}, 403)
+            self.s.Handler.preview_request(req, "auth", {})
+            req.send.assert_called_with({}, 404)
+            fetch.assert_not_called()
+            req.rfile.seek(0)
+            self.s.Handler.preview_request(req, "auth", {})
+            fetch.assert_called_once_with(self.tid, "html", "index.html")
+            req.wfile.write.assert_called_once_with(b"{}")
+
     def test_monitor_owner_gate(self):
         from unittest.mock import Mock
         req = Mock(path="/api/peak/monitor", command="GET",

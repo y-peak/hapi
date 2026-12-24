@@ -92,6 +92,9 @@ import app.hapi.companion.feature.sessions.CursorReopenGateReason
 import app.hapi.companion.feature.sessions.SessionExportDialog
 import app.hapi.companion.feature.sessions.SessionExportSupport
 import app.hapi.companion.ui.markdown.LocalMarkdownRenderCache
+import app.hapi.companion.feature.chat.preview.Page
+import app.hapi.companion.feature.chat.preview.PreviewDialog
+import app.hapi.companion.feature.chat.preview.localHtml
 import app.hapi.companion.ui.markdown.LocalMarkdownLinkHandler
 import app.hapi.companion.ui.theme.hapi
 import app.hapi.data.sse.ConnectionFailure
@@ -647,7 +650,14 @@ internal fun ChatScreen(
         // media identity (and with it every LocalChatMedia reader) only
         // changes when the root really changes.
         val basePath = state.basePath
-        val scopedMedia = remember(media, basePath) { media.copy(workspacePath = { basePath }) }
+        var page by remember(media.sessionId) { mutableStateOf<Page?>(null) }
+        val scopedMedia = remember(media, basePath) {
+            media.copy(workspacePath = { basePath }, openPage = media.preview?.let { { target -> page = target } })
+        }
+        val preview = page
+        if (preview != null && media.preview != null) {
+            PreviewDialog(preview, media.preview) { page = null }
+        }
         CompositionLocalProvider(
             LocalQuestionMic provides remember(questionVoice, voiceState, dictationAvailable, configState.flavor) {
                 if (dictationAvailable || configState.flavor == "codex") {
@@ -658,7 +668,12 @@ internal fun ChatScreen(
             LocalMarkdownRenderCache provides viewModel.markdownCache,
             LocalChatMedia provides scopedMedia,
             app.hapi.companion.feature.chat.attachments.LocalAttachmentTray provides viewModel.attachments,
-            LocalMarkdownLinkHandler provides rememberChatLinkHandler(onOpenFile = onOpenFile, onOpenSession = onOpenSession),
+            LocalMarkdownLinkHandler provides rememberChatLinkHandler(onOpenFile = { path, line ->
+                val html = localHtml(path)
+                if (html != null && line == null && media.preview != null)
+                    page = Page(html.substringAfterLast('/'), html)
+                else onOpenFile(path, line)
+            }, onOpenSession = onOpenSession),
             LocalChatInteractions provides interactions,
         ) {
             Column(

@@ -641,6 +641,7 @@ fun HapiNavigation() {
                     media = remember(hubGraph, sessionId, appContext) {
                         ChatMedia(
                             imageLoader = hubGraph.imageLoader,
+                            preview = { kind, ref -> hubGraph.session.api.peakPreview(sessionId, kind, ref) },
                             generatedImageUrl = { imageId ->
                                 hubGraph.generatedImageUrl(sessionId, imageId)
                             },
@@ -802,6 +803,7 @@ fun HapiNavigation() {
             )
             FileViewerScreen(
                 viewModel = holder.viewModel,
+                preview = { kind, ref -> hubGraph.session.api.peakPreview(sessionId, kind, ref) },
                 onBack = { navController.popBackStack() },
             )
         }

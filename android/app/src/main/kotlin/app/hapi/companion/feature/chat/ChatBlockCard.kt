@@ -56,7 +56,16 @@ data class ChatMedia(
      * containment-checked against it, exactly like the web's `workspacePath`.
      */
     val workspacePath: () -> String? = { null },
-)
+    val preview: app.hapi.companion.feature.chat.preview.PreviewFetch? = null,
+    val openPage: ((app.hapi.companion.feature.chat.preview.Page) -> Unit)? = null,
+) {
+    // One bounded cache for this chat's recovered thumbnails and full-screen viewer.
+    internal val recoveredImages by lazy {
+        object : android.util.LruCache<String, Pair<ByteArray, Boolean>>(16 * 1024 * 1024) {
+            override fun sizeOf(key: String, value: Pair<ByteArray, Boolean>) = value.first.size
+        }
+    }
+}
 
 val LocalChatMedia = staticCompositionLocalOf {
     ChatMedia(imageLoader = null, generatedImageUrl = { null })

@@ -38,6 +38,17 @@ class HapiApiTest {
     private val jwt = fakeJwt(expSeconds = 4_000_000_000)
 
     @Test
+    fun peakPreviewBindsToSessionAndKeepsPathOutOfUrl() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        assertEquals("""{"ok":true}""", session.api.peakPreview("session", "html", "/tmp/设计.html"))
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/peak/preview", req.path)
+        assertEquals("Bearer $jwt", req.getHeader("Authorization"))
+        assertEquals("""{"sid":"session","kind":"html","ref":"/tmp/设计.html"}""", req.body.readUtf8())
+    }
+
+    @Test
     fun peakMonitorDrainsSegmentedResponseAwayFromTheCallingThread() = runBlocking {
         // A UI coroutine resumes on its caller after OkHttp delivers the headers.
         val caller = Thread.currentThread()

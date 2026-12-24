@@ -8,6 +8,7 @@ from mac_workspace import workspace
 from memory_policy import prepare
 from quota import read_quota
 from monitor import Monitor
+from preview import PreviewStore, MIB
 from turn_questions import latest
 from thread_actions import OPERATIONS, organize, snapshot
 import time
@@ -34,8 +35,8 @@ def catalogue():
     return snapshot(codex)[0]
 
 
-def post(data):
-    raw = json.dumps(data, ensure_ascii=False).encode()
+def post(data, endpoint="worker"):
+    raw = data if isinstance(data, bytes) else json.dumps(data, ensure_ascii=False).encode()
     args = [
         "curl",
         "-fsS",
@@ -55,7 +56,7 @@ def post(data):
         headers.write(("Authorization: Bearer " + secret + "\n").encode())
         headers.seek(0)
         args[args.index("@-")] = "@/dev/fd/" + str(headers.fileno())
-        args.append(api.cfg["apiUrl"] + "/api/peak/worker")
+        args.append(api.cfg["apiUrl"] + "/api/peak/" + endpoint)
         return json.loads(
             subprocess.check_output(args, input=raw, pass_fds=(headers.fileno(),))
         )
@@ -274,7 +275,29 @@ def reconnect_one(tid, sid=None, repair_sid=None):
         return dict(ok=False, error="恢复未完成，请稍后刷新并检查 Mac 连接")
 
 
+def upload_preview(store, task, allowed):
+    key = uuid.UUID(task["key"]).hex
+    try:
+        if task["tid"] not in allowed:
+            raise ValueError()
+        value = store.read(task["tid"], task["kind"], task["ref"])
+        raw = json.dumps(dict(ok=True, **value), ensure_ascii=False).encode()
+        if len(raw) > 16*MIB:
+            raise ValueError()
+    except Exception:
+        raw = b'{"ok":false}'
+    try:
+        for offset in range(0, len(raw), MIB):
+            last = int(offset+MIB >= len(raw))
+            if not post(raw[offset:offset+MIB], f"preview/mac/{key}/{offset}/{last}").get("ok"):
+                break
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print("preview upload", type(exc).__name__, flush=True)
+
+
 def run():
+    store = PreviewStore(codex, here / "preview-cache")
+    transfers = ThreadPoolExecutor(max_workers=3, thread_name_prefix="peak-preview")
     monitor = Monitor(codex / "sessions")
     recovery = reconnect.Recovery(here / "reconnect.json")
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="peak-attach")
@@ -320,6 +343,10 @@ def run():
                     recovery.failed(tid, now)
                 next_scan = 0
             response = post(body)
+            if response.get("previews"):
+                rapid_until = time.monotonic() + 15
+                for task in response["previews"]:
+                    transfers.submit(upload_preview, store, task, set(titles))
             previous = current if response.get("index", True) else None
             body = {}
             delay = 1

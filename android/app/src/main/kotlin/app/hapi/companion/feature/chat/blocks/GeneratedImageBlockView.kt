@@ -161,7 +161,11 @@ private fun GeneratedImageCardContent(block: GeneratedImageBlock, modifier: Modi
     val media = LocalChatMedia.current
     val url = remember(block.imageId) { media.generatedImageUrl(block.imageId) }
     var viewerOpen by remember(block.id) { mutableStateOf(false) }
-    var failed by remember(block.id) { mutableStateOf(false) }
+    var attempt by remember(url) { mutableStateOf(0) }
+    var failed by remember(url, attempt) { mutableStateOf(false) }
+    var cached by remember(media, url, attempt) { mutableStateOf(url?.let { media.recoveredImages.get(it) }) }
+    val recovered = cached?.first
+    var unavailable by remember(url, attempt) { mutableStateOf(false) }
     val label = mediaLabel(block)
     val loader = media.imageLoader
 
@@ -178,16 +182,47 @@ private fun GeneratedImageCardContent(block: GeneratedImageBlock, modifier: Modi
     }
 
     GeneratedMediaCard(block, modifier) {
-        if (failed) {
-            GeneratedMediaErrorLine(label, error = null)
+        if (failed && recovered == null && !unavailable) {
+            LaunchedEffect(url, attempt) {
+                val snapshot = media.preview
+                if (snapshot == null || !block.imageId.matches(Regex("[0-9a-f]{64}"))) {
+                    unavailable = true
+                    return@LaunchedEffect
+                }
+                try {
+                    val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val raw = org.json.JSONObject(snapshot("image", block.imageId))
+                        require(raw.optBoolean("ok"))
+                        java.util.Base64.getDecoder().decode(raw.getString("body")) to raw.optBoolean("changed")
+                    }
+                    media.recoveredImages.put(url, result)
+                    cached = result
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (_: Exception) { unavailable = true }
+            }
+            Text("正在从 Mac 取回图片…", style = MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
             return@GeneratedMediaCard
         }
+        if (unavailable) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GeneratedMediaErrorLine(label, "请检查 Mac 连接或原文件", Modifier.weight(1f))
+                TextButton(onClick = { media.recoveredImages.remove(url); attempt++ }) { Text("重试") }
+            }
+            return@GeneratedMediaCard
+        }
+        if (cached?.second == true) Text("原文件已更新 · 显示取回时的版本", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(bottom = 6.dp))
         AsyncImage(
-            model = url,
+            model = recovered ?: url,
             imageLoader = loader,
             contentDescription = block.fileName,
             contentScale = ContentScale.Fit,
-            onState = { state -> failed = state is AsyncImagePainter.State.Error },
+            onState = { state ->
+                if (state is AsyncImagePainter.State.Error) {
+                    if (recovered != null) unavailable = true else failed = true
+                }
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 360.dp)
@@ -198,7 +233,7 @@ private fun GeneratedImageCardContent(block: GeneratedImageBlock, modifier: Modi
 
     if (viewerOpen) {
         ZoomableImageViewerDialog(
-            images = listOf(ZoomableImage(ZoomableImageContent.Loaded(url, media.imageLoader), block.fileName)),
+            images = listOf(ZoomableImage(ZoomableImageContent.Loaded(recovered ?: url, media.imageLoader), block.fileName)),
             onDismiss = { viewerOpen = false },
         )
     }
@@ -243,7 +278,22 @@ private fun GeneratedGatedMediaCardContent(block: GeneratedImageBlock, modifier:
             current != null -> when (kind) {
                 GeneratedMediaKind.VIDEO -> GeneratedVideoPlayer(current, block, label)
                 GeneratedMediaKind.AUDIO -> GeneratedAudioPlayer(current, label)
-                GeneratedMediaKind.FILE -> GeneratedFileActions(current, block)
+                GeneratedMediaKind.FILE -> {
+                    val open = media.openPage
+                    if (open != null && current.length() <= 3L*1024*1024 &&
+                        block.fileName.substringAfterLast('.').lowercase() in listOf("html", "htm")) {
+                        var html by remember(current) { mutableStateOf<String?>(null) }
+                        LaunchedEffect(current) {
+                            html = withContext(Dispatchers.IO) { runCatching { current.readText() }.getOrNull() }
+                        }
+                        html?.let { src ->
+                            TextButton(onClick = {
+                                open(app.hapi.companion.feature.chat.preview.Page(block.fileName, source = src))
+                            }) { Text("预览 HTML") }
+                        }
+                    }
+                    GeneratedFileActions(current, block)
+                }
                 GeneratedMediaKind.IMAGE -> Unit // unreachable: images never gate
             }
             error != null -> GeneratedMediaErrorLine(label, error!!.message)

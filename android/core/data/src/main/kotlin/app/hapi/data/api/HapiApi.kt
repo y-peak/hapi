@@ -231,6 +231,15 @@ class HapiApi internal constructor(
         return requestText("GET", endpoint.build(), tier = CallTimeoutTier.ARCHIVE)
     }
 
+    suspend fun peakPreview(sessionId: String, kind: String, ref: String): String {
+        val body = buildJsonObject {
+            put("sid", sessionId)
+            put("kind", kind)
+            put("ref", ref)
+        }
+        return requestText("POST", url("api", "peak", "preview").build(), jsonBody(body))
+    }
+
     suspend fun peakMonitor(): String = requestText("GET", url("api", "peak", "monitor").build(), tier = CallTimeoutTier.ARCHIVE)
 
     suspend fun peakQuota(): String = requestText("GET", url("api", "peak", "quota").build(), tier = CallTimeoutTier.ARCHIVE)
