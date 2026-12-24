@@ -39,7 +39,7 @@ internal fun localHtml(raw: String): String? {
     return path.takeIf { it.endsWith(".html", true) || it.endsWith(".htm", true) }
 }
 
-private val marker = Regex("""[\uE000-\uF8FF]*visualize[\uE000-\uF8FF\s]*(\{[^{}\n]{1,4096}})[\uE000-\uF8FF]*""")
+private val marker = Regex("""[\uE000-\uF8FF]*visualize[\uE000-\uF8FF\s]*(\{[^{}\n]{1,4096}\})[\uE000-\uF8FF]*""")
 private val link = Regex("""(?<!!)\[([^\]\n]{1,256})\]\(([^\n]{1,2048}?\.html?(?:[?#][^)]*)?>?)\)""", RegexOption.IGNORE_CASE)
 private val document = Regex("""(?is)^\s*(?:<!doctype\s+html\b|<html\b).*?</html>\s*$""")
 private val fileLine = Regex("""(?:file:///|/|\./)?[^\s:`<>\[\]()]+\.html?""", RegexOption.IGNORE_CASE)

@@ -312,3 +312,9 @@
 ## 2026-12-25 peak.65 更新验证
 
 - 功能提交 cee39244 已推送自有 master 和 peak-android。Mac 和 Hub 部署文件摘要与仓库一致。安卓 0.37.3-peak.65（2277）已发布，登录后清单和 /api/peak/apk/2277 实际 HTTP 200 下载核对通过。包名 io.github.ypeak.remote，非调试包，签名与 peak.64 相同，下载包和本地包逐字节相同，SHA-256 为 2a9378f5a1b50e46f9ae49ba8b194a5c38ef57d4f8b35874987178202c97914f。小米真机未连接。
+
+## 2026-12-25 peak.66 会话闪退与附件上传
+
+- peak.65 小米 Android 17 的 PatternSyntaxException 经 mapping 定位到 PreviewKt 静态初始化。HTML 标记末尾右花括号未转义，JVM 接受、ICU 拒绝。修复后四条表达式均通过 ICU 编译，新增 PreviewAndroidTest 作为设备回归，已编译，暂无连接设备。
+- ComposerAttachments 保留失败类型，ChatComposer 区分超时、连接异常和 HTTP 状态。HapiApi.uploadFile 在 IO 线程构造请求和读取响应，分段回包测试先失败后通过。线上使用 512、450000、1800000 字节测试文件经登录接口上传，逐字节比对后清理，未发送消息。未获得手机本次失败的具体响应，仍需真机验证。
+- 56 项应用、368 项数据层、1 项 LiveCodexTextTest 通过。流式同步此前已部署并验证 SSE 增量，本次未改动 Mac 或 Hub。

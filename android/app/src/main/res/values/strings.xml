@@ -1114,4 +1114,7 @@
     <string name="chat_warning_older_load_failed">Failed to load older messages. Tap to retry.</string>
     <string name="chat_warning_sync_failed">Failed to synchronize messages. Tap to retry.</string>
     <string name="chat_attachment_uploading_percent">Uploading %1$d%%</string>
+    <string name="chat_upload_timeout">Timeout · retry</string>
+    <string name="chat_upload_network">Offline · retry</string>
+    <string name="chat_upload_status">%1$s · retry</string>
 </resources>

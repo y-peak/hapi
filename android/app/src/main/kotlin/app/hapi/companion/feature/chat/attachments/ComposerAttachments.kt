@@ -57,6 +57,7 @@ data class ComposerAttachmentUi(
     val uploadedBytes: Long = 0L,
     /** Total request payload bytes for the current upload attempt (0 when unknown). */
     val uploadTotalBytes: Long = 0L,
+    val failureCode: String? = null,
 )
 
 /**
@@ -336,6 +337,7 @@ class ComposerAttachments(
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val base64 = withContext(encodeDispatcher) { Base64.getEncoder().encodeToString(bytes) }
+                var failure: String? = null
                 val path = try {
                     val response = api.uploadFile(
                         sessionId = sessionId,
@@ -344,10 +346,19 @@ class ComposerAttachments(
                         mimeType = mimeType,
                         onProgress = { written, total -> updateProgress(id, written, total) },
                     )
-                    if (response.success) response.path else null
+                    if (response.success) response.path else {
+                        failure = "Mac"
+                        null
+                    }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    failure = when (error) {
+                        is app.hapi.data.api.ApiError -> "HTTP ${error.status}"
+                        is java.net.SocketTimeoutException -> "Timeout"
+                        is java.io.IOException -> "Network"
+                        else -> null
+                    }
                     null
                 }
 
@@ -363,6 +374,7 @@ class ComposerAttachments(
                             path != null -> Entry(
                                 entry.ui.copy(
                                     status = ComposerAttachmentStatus.Ready,
+                                    failureCode = null,
                                     uploadProgress = null,
                                 ),
                                 path = path,
@@ -371,6 +383,7 @@ class ComposerAttachments(
                             else -> Entry(
                                 entry.ui.copy(
                                     status = ComposerAttachmentStatus.Failed,
+                                    failureCode = failure,
                                     uploadProgress = null,
                                 ),
                                 bytes = entry.bytes,

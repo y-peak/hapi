@@ -49,6 +49,24 @@ class HapiApiTest {
     }
 
     @Test
+    fun attachmentUploadDrainsSegmentedResponseAwayFromTheCallingThread() = runBlocking {
+        // A UI coroutine resumes on its caller after OkHttp delivers the headers.
+        val caller = Thread.currentThread()
+        val reads = java.util.concurrent.CopyOnWriteArrayList<Thread>()
+        val client = session.apiClient.newBuilder().eventListener(object : okhttp3.EventListener() {
+            override fun responseBodyStart(call: okhttp3.Call) {
+                reads.add(Thread.currentThread())
+            }
+        }).build()
+        val api = HapiApi(baseUrl = server.url("/"), client = client)
+        server.enqueue(MockResponse().setBody("""{"success":true,"path":"/tmp/file"}""")
+            .throttleBody(5, 10, java.util.concurrent.TimeUnit.MILLISECONDS))
+        assertEquals("/tmp/file", api.uploadFile("s", "file", "YQ==", "text/plain").path)
+        assertEquals("/api/sessions/s/upload", server.takeRequest().path)
+        assertTrue(reads.isNotEmpty() && reads.none { it === caller })
+    }
+
+    @Test
     fun peakMonitorDrainsSegmentedResponseAwayFromTheCallingThread() = runBlocking {
         // A UI coroutine resumes on its caller after OkHttp delivers the headers.
         val caller = Thread.currentThread()

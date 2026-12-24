@@ -677,7 +677,12 @@ private fun ComposerAttachmentChip(
                                 stringResource(R.string.chat_attachment_uploading)
                             }
                         }
-                        ComposerAttachmentStatus.Failed -> stringResource(R.string.chat_attachment_failed_retry)
+                        ComposerAttachmentStatus.Failed -> when (val code = attachment.failureCode) {
+                            null -> stringResource(R.string.chat_attachment_failed_retry)
+                            "Timeout" -> stringResource(R.string.chat_upload_timeout)
+                            "Network" -> stringResource(R.string.chat_upload_network)
+                            else -> stringResource(R.string.chat_upload_status, code)
+                        }
                         ComposerAttachmentStatus.Ready -> formatChipSize(attachment.sizeBytes)
                     },
                     style = HapiTypography.caption,

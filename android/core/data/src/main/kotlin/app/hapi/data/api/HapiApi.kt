@@ -1160,14 +1160,15 @@ class HapiApi internal constructor(
         contentBase64: String,
         mimeType: String,
         onProgress: ((bytesWritten: Long, totalBytes: Long) -> Unit)?,
-    ): UploadFileResponse {
+    ): UploadFileResponse = withContext(Dispatchers.IO) {
+        // Both the Base64 JSON envelope and the response body can span many buffers.
         val rawBody = UploadFileRequest(filename, contentBase64, mimeType).toJsonBody()
         val body = if (onProgress != null) {
             app.hapi.data.net.CountingRequestBody(rawBody, onProgress)
         } else {
             rawBody
         }
-        return request(
+        request<UploadFileResponse>(
             "POST",
             url("api", "sessions", sessionId, "upload").build(),
             body,
