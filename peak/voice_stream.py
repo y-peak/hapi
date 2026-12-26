@@ -132,8 +132,13 @@ class VoiceStream:
                 raise ValueError()
             offset = data['offset']
             pcm = base64.b64decode(data['audio'], validate=True)
+            if type(offset) is not int or type(data.get('final', False)) is not bool:
+                raise ValueError()
             end = offset + len(pcm)
             final = data.get('final') is True
+
+            def ack(text):
+                return dict(ok=True, nextOffset=end, final=final, **({'text': text} if final else {}))
             if offset < 0 or len(pcm) % 2 or end > SECOND * 300 or len(pcm) > 16 * SECOND:
                 raise ValueError()
             if not folder.exists():
@@ -143,7 +148,12 @@ class VoiceStream:
             prev = json.loads(state.read_text()) if state.exists() else dict(end=0, start=0, prefix='', done=False)
             if offset != prev['end'] or prev['done']:
                 if end == prev['end'] and prev.get('offset') == offset and prev['done'] == final:
-                    return dict(ok=True, text=prev['text'])
+                    # An identical offset and length do not prove an identical frame.
+                    with raw.open('rb') as f:
+                        f.seek(offset)
+                        if f.read(len(pcm)) != pcm:
+                            raise ValueError()
+                    return ack(prev['text'])
                 raise ValueError()
             with open(raw, 'r+b' if raw.exists() else 'wb') as f:
                 f.seek(offset)
@@ -162,4 +172,4 @@ class VoiceStream:
             text = (prefix + ' ' + self.decode(auth, tail)).strip() if final and tail else prefix
             atomic(state, json.dumps(dict(start=start, prefix=prefix, end=end, offset=offset,
                                           text=text, time=int(time.time()), done=final)).encode())
-            return dict(ok=True, text=text)
+            return ack(text)

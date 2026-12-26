@@ -279,9 +279,15 @@ previous.apk 应为登录后从当前更新入口下载并核对过的版本。�
 
 ## 消息回执与状态刷新
 
-1. 先备份并更新 Hub 的 server.py、preview.py，复核现有 worker.key、数据库只读路径及 /api/peak/ 反代，重载 peak-index。保留官方 Hub 和桌面中继进程。原 worker 仍可取任务。代理等待时间须大于 4.5 秒。用授权账号检查 status、monitor 和 tasks。
-2. 按上文的 bridge.sh 构建。使用正常安装的 Node.js 22 或 24 运行 Vitest，应用内嵌的 Node 可能无法加载原生 Rollup。Mac 通过 deploy/mac.py 交付 delivery.py、worker.py、preview.py、select_session.py 及原有依赖。原地升级时先保留这四个文件、桥接及清单，原子替换后只重载索引任务。确认 worker 仍使用先前核对过的解释器。
-3. 取任务时最多等待 4 秒，有工作即唤醒。慢读取和回执分别使用有限线程，返回结果的连接不取下一条任务。手机用主账号请求 POST /api/peak/delivery，传入已绑定的 sid 和最多 32 个本地消息编号 ids。接口仅核对原编号，不触发发送。只有 Hub 的 invoked_at 是执行证据。没有回执时保留未确认状态。15 秒后仅检查对应工作目录，目录检查结果缓存 30 秒，超时与明确拒绝分开处理。项目目录名和消息正文均不上传到诊断接口。
-4. 确认 Mac 和 Hub 配套后，可对单个已空闲进程运行 "$INDEX_PYTHON" -B peak/deploy/reload_idle_bridge.py "$tid" "$sid" "$pid"。只传入刚核对的原绑定。脚本二次检查 Hub 未确认输入、待授权、任务、原生回合和本地队列。未确认旧进程退出时不可强制重启或转发。检查旧 sid 仍在线、非冻结。重复上述步骤前先确认当前会话已经恢复。
+1. 先复核现有 worker.key、数据库只读路径及 /api/peak/ 反代。已有分离部署的 Linux Hub 使用 Python 3.12，在没有进行中的语音上传、文件传输或会话变更时，用管理员账号执行 `python3 -B peak/deploy/refresh_index.py --hub`。它只更新 server.py、preview.py、voice_stream.py 并重载 peak-index，保留官方 Hub 和桌面中继进程。保留原目录结构即可从只含这三个文件和更新脚本的临时目录运行。原 worker 仍可取任务。代理等待时间须大于 4.5 秒。用授权账号检查 status、monitor 和 tasks。
+2. 按上文的 bridge.sh 构建。使用正常安装的 Node.js 22 或 24 运行 Vitest，应用内嵌的 Node 可能无法加载原生 Rollup。Mac 首次部署用 deploy/mac.py。原地更新用 `python3.12 -B peak/deploy/refresh_index.py --mac "$BRIDGE_DIR"`，传入 bridge.sh 产物目录。它检查既有解释器、签名和构建清单，替换 delivery.py、worker.py、preview.py、reconnect.py、select_session.py、空闲升级脚本、桥接及清单。只重载索引任务，保留原启动项和运行中的附加进程。两端都在安装目录生成私有 .index-before-* 备份，启动探测失败时还原原文件。之后仍须独立确认 Mac 在线、会话绑定不变和账号访问正常。
+3. 取任务时最多等待 4 秒，有工作即唤醒。慢读取和回执分别使用有限线程，返回结果的连接不取下一条任务。手机用主账号请求 POST /api/peak/delivery，传入已绑定的 sid 和最多 32 个本地消息编号 ids。接口仅核对原编号，不触发发送。只有 Hub 的 invoked_at 是执行证据。没有回执时保留未确认状态。15 秒后或重连前仅检查对应工作目录，结果缓存 30 秒。明确拒绝、找不到目录、超时分别处理。自动重连只暂停受影响的目录，30 秒后再查，保留原投递状态。项目目录名和消息正文均不上传到诊断接口。
+4. 确认 Mac 和 Hub 配套后，可对单个已空闲进程运行 `"$INDEX_PYTHON" -B peak/deploy/reload_idle_bridge.py "$tid" "$sid" "$pid" --if-idle`。此参数让仍在运行的会话立即跳过。只传入刚核对的原绑定。脚本二次检查 Hub 未确认输入、待授权、任务、原生回合和本地队列。未确认旧进程退出时不可强制重启或转发。检查旧 sid 仍在线、非冻结。重复上述步骤前先确认当前会话已经恢复。
 5. 新连接的私有日志在当前视图 logs/peak-bridge.log，仅记录阶段、耗时和错误类别，单文件 2 MiB，保留两份轮转文件。旧日志不做清理。*.delivery.json 只存最近 64 个消息编号。请勿使用这些诊断文件恢复、清空或重发队列。正常运行中回合开始和结束会先验证轮次索引，再读尾部重叠内容。发生缺口、写入和重连时执行完整校验。
 6. 回退时先恢复 Mac 旧脚本、二进制和清单，再恢复 Hub 备份。不得删除连接目录或重置数据库。离线测试可在 peak/ 运行 python3 -B -m unittest discover。检查断网、单个项目不可读以及两个会话并行时，使用隔离的测试目录与虚构数据。
+
+## 端侧续传和预览验收
+
+- 先升级 Hub，再更新 Mac，最后发布安卓。语音分段按录音编号、起始字节及原始 PCM 核对。服务端确认 nextOffset 和 final，只有结束分段返回 text。模拟丢失结束确认时，必须复用原分段，禁止将同一次录音重新作为完整文件发送。用户点对号后检查文字，再决定是否发送。断网时保留当前录音面板，支持继续或取消，不承诺杀进程后恢复录音。
+- 图片及 HTML 仍沿用会话授权和原文件限制，编码响应上限 16 MiB，按会话分开读取。用测试文件验证权限、缺失、超限和中断，核对手机只显示原因与可执行提示。没有总大小的下载只展示已收字节。附件请求写完后仍要等上传成功回执。
+- 远控通过已有播放器统计获取实际显示帧数与可用的视频链路往返时间。中转显示手机本地解码绘制耗时，小图模式只显示分辨率。测试用 `bash peak/desktop/tests/check-peer.sh`，依赖原有 WebRTC、Swift、Chrome 和 Playwright，使用合成视频，无需开启屏幕共享。

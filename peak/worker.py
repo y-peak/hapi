@@ -10,7 +10,7 @@ from mac_workspace import workspace
 from memory_policy import prepare
 from quota import read_quota
 from monitor import Monitor
-from preview import PreviewStore, MIB
+from preview import PreviewStore, PreviewTooLarge, MIB, preview_failure
 from turn_questions import latest
 from thread_actions import OPERATIONS, organize, snapshot
 import time
@@ -252,7 +252,7 @@ def task_states(ids, inspect_questions=False, *, allowed=None, timeout=5):
                     raise TimeoutError()
                 r = json.loads(ws.recv(timeout=remaining))
                 if r.get("id") == i and "method" not in r:
-                    if "error" in r and timeout < 5:
+                    if "error" in r and (timeout < 5 or i == 1 or len(ids) == 1):
                         raise OSError("native read unavailable")
                     return r.get("result") or {}
 
@@ -269,8 +269,18 @@ def task_states(ids, inspect_questions=False, *, allowed=None, timeout=5):
     return dict(ok=True, now=int(time.time()), states=states)
 
 
-def reconnect_one(tid, sid=None, repair_sid=None):
+def reconnect_one(tid, sid=None, repair_sid=None, *, workspaces=None):
     try:
+        # Check in the isolated helper before acquiring the attachment lock or
+        # touching native state. A disconnected disk cannot stall the index loop.
+        issue = workspaces.check(tid) if workspaces else "unknown"
+        message = {
+            "timeout": "Mac 读取项目目录超时，已暂停本项目的恢复，请检查磁盘连接",
+            "denied": "Mac 无权读取项目目录，请确认访问权限后重试",
+            "missing": "Mac 上找不到项目目录，请检查磁盘和项目位置",
+        }.get(issue)
+        if message:
+            return dict(ok=False, paused=True, error=message)
         return restore(tid, expected_sid=sid, repair_sid=repair_sid)
     except ActiveWriter:
         return dict(ok=False, error="Mac 正在独立使用，请完全退出并重新打开 ChatGPT 后再恢复")
@@ -287,9 +297,9 @@ def upload_preview(store, task, allowed):
         value = store.read(task["tid"], task["kind"], task["ref"])
         raw = json.dumps(dict(ok=True, **value), ensure_ascii=False).encode()
         if len(raw) > 16*MIB:
-            raise ValueError()
-    except Exception:
-        raw = b'{"ok":false}'
+            raise PreviewTooLarge()
+    except Exception as error:
+        raw = json.dumps(preview_failure(error)).encode()
     try:
         for offset in range(0, len(raw), MIB):
             last = int(offset+MIB >= len(raw))
@@ -441,6 +451,8 @@ def run():
                         print("reconnect confirmed", flush=True)
                 elif result.get("skip"):
                     recovery.forget(tid)
+                elif not key and result.get("paused"):
+                    recovery.pause(tid, now)
                 elif not key:
                     recovery.failed(tid, now)
                 next_scan = 0
@@ -455,7 +467,7 @@ def run():
                 body.update(key=key, result=result)
                 previous = None
             if long_poll and not body:
-                body["waitMs"] = 400 if operation or job or recovery.pending else 4000
+                body["waitMs"] = 400 if operation or job or recovery.next(now) else 4000
             response = post(body)
             long_poll = response.get("longPoll") is True
             last_contact = time.monotonic()
@@ -500,7 +512,7 @@ def run():
                         else:
                             tid = response["id"]
                             repair = str(uuid.UUID(response["payload"]["sid"])) if response["op"] == "repair" else None
-                            job = (pool.submit(reconnect_one, tid, repair_sid=repair), tid, response["key"])
+                            job = (pool.submit(reconnect_one, tid, repair_sid=repair, workspaces=reads.workspaces), tid, response["key"])
                             continue
                     else:
                         result = dict(ok=False, error="无法识别的操作，请更新 Mac 服务")
@@ -519,7 +531,7 @@ def run():
                 continue
             if not job and not operation and next_scan and (candidate := recovery.next(time.monotonic())):
                 tid, sid = candidate
-                job = (pool.submit(reconnect_one, tid, sid), tid, None)
+                job = (pool.submit(reconnect_one, tid, sid, workspaces=reads.workspaces), tid, None)
             if not long_poll:
                 time.sleep(.65 if operation or job or recovery.pending else 4)
         except Exception as e:

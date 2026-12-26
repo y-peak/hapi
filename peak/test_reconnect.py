@@ -104,9 +104,40 @@ class RecoveryTest(unittest.TestCase):
         modules = {'api': Mock(), 'select_session': local, 'websockets.sync.client': Mock()}
         with patch.dict(sys.modules, modules), patch.object(Path, "resolve", return_value=self.base / "worker.py"), patch.object(sys, 'path', list(sys.path)):
             spec.loader.exec_module(worker)
+        worker.codex = self.base
         worker.snapshot = lambda _: ({self.tid: "Fixture"}, {})
         worker.prepare = lambda _: dict(ok=True)
         return worker, local
+
+    def test_blocked_folder_only_pauses_affected_attachments_and_resumes_on_recovery(self):
+        import sqlite3
+        from unittest.mock import Mock, patch
+        worker, _ = self.worker_fixture()
+        ws = worker.delivery.Workspaces(self.base)
+        self.addCleanup(ws.close)
+        same, other = str(uuid.uuid4()), str(uuid.uuid4())
+        with sqlite3.connect(self.base / "state_5.sqlite") as db:
+            db.execute("CREATE TABLE threads(id TEXT, cwd TEXT, archived INTEGER)")
+            db.executemany("INSERT INTO threads VALUES(?,?,0)", [(self.tid,"/denied"),(same,"/denied"),(other,"/allowed")])
+        worker.restore = Mock(return_value=dict(ok=True, sid=self.sid))
+        with patch("delivery.probe", side_effect=lambda p: "timeout" if p == "/denied" else "ok") as probe:
+            for tid in (self.tid, same):
+                call = worker.reconnect_one(tid, self.sid, workspaces=ws)
+                self.assertTrue(call["paused"])
+                self.assertIn("超时", call["error"])
+                self.assertNotIn("授权", call["error"])
+            worker.restore.assert_not_called()
+            self.assertTrue(worker.reconnect_one(other, self.sid, workspaces=ws)["ok"])
+            self.assertEqual(probe.call_count, 2)
+        state = Recovery(self.path)
+        state.pending = {self.tid:self.sid, other:self.sid}
+        state.pause(self.tid, 1)
+        self.assertEqual(state.next(2), (other, self.sid))
+        state.confirm(other, self.sid)
+        self.assertIsNone(state.next(25))
+        self.assertEqual(state.next(35), (self.tid, self.sid))
+        with patch("delivery.time.monotonic", return_value=10**10), patch("delivery.probe", return_value="ok"):
+            self.assertTrue(worker.reconnect_one(self.tid, self.sid, workspaces=ws)["ok"])
 
     def test_blocked_quota_does_not_delay_receipts_or_consume_next_command(self):
         import threading

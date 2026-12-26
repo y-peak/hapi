@@ -1,5 +1,6 @@
 """Local-only recovery of Codex previews. Never accept a phone-supplied image path."""
 import base64
+from contextlib import contextmanager
 from datetime import datetime
 import hashlib
 from html.parser import HTMLParser
@@ -21,6 +22,20 @@ MIME = {".css": "text/css", ".js": "application/javascript", ".mjs": "applicatio
 CSS_URL = re.compile(r"""(?:url\(\s*|@import\s+)["']?([^"')\s]+)""", re.I)
 
 
+class PreviewTooLarge(ValueError):
+    pass
+
+
+def preview_failure(error):
+    # No exception strings, source paths or file names cross the relay.
+    reason = ("large" if isinstance(error, PreviewTooLarge)
+              else "denied" if isinstance(error, PermissionError)
+              else "missing" if isinstance(error, FileNotFoundError)
+              else "timeout" if isinstance(error, TimeoutError)
+              else "unsupported")
+    return dict(ok=False, reason=reason)
+
+
 def encode(data):
     return base64.b64encode(data).decode("ascii")
 
@@ -29,7 +44,9 @@ def read(path, limit):
     flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
     with os.fdopen(os.open(path, flags), "rb") as f:
         st = os.fstat(f.fileno())
-        if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+        if st.st_size > limit:
+            raise PreviewTooLarge()
+        if not stat.S_ISREG(st.st_mode):
             raise ValueError()
         data = f.read(limit+1)
         if len(data) != st.st_size:
@@ -147,9 +164,27 @@ class PreviewStore:
         self.codex, self.cache = codex.resolve(), cache
         self.indexes = {}
         self.files = {}
-        self.lock = threading.Lock()
+        self.guard = threading.Lock()
+        self.locks = {}
+        self.cache_lock = threading.Lock()
         self.cache.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.trim()
+
+    def lock(self, tid):
+        # A filesystem authorization prompt on one volume must not hold all
+        # Mac image and page requests under a single mutex.
+        with self.guard:
+            return self.locks.setdefault(tid, threading.Lock())
+
+    @contextmanager
+    def access(self, tid, timeout):
+        lock = self.lock(tid)
+        if not lock.acquire(timeout=timeout):
+            raise TimeoutError()
+        try:
+            yield
+        finally:
+            lock.release()
 
     def capture(self, idx, ref, cache):
         if ref not in idx.images:
@@ -164,7 +199,8 @@ class PreviewStore:
             tmp.write(b"1" if changed else b"0")
             tmp.write(data)
         os.replace(tmp.name, cache)
-        self.trim()
+        with self.cache_lock:
+            self.trim()
         return data, changed
 
     def follow(self, tids):
@@ -180,7 +216,7 @@ class PreviewStore:
                 if not file or file.is_symlink() or not file.resolve().is_relative_to(sessions):
                     continue
                 self.files[tid] = file
-                with self.lock:
+                with self.access(tid, 0):
                     idx = self.indexes.setdefault(tid, Index())
                     st = file.stat()
                     if idx.offset == st.st_size and idx.inode == st.st_ino:
@@ -205,7 +241,7 @@ class PreviewStore:
             raise ValueError()
         if kind == "image" and not re.fullmatch("[0-9a-f]{64}", ref):
             raise ValueError()
-        with self.lock:
+        with self.access(tid, .55):
             if kind == "image":
                 cache = self.cache / (tid + "-" + ref + ".bin")
                 if cache.is_file() and time.time()-cache.stat().st_mtime < 7*86400:

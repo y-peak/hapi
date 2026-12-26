@@ -83,6 +83,7 @@ class IndexTest(unittest.TestCase):
                 self.assertEqual(rows["a"]["delayed"], not busy)
                 self.assertEqual(rows["b"]["stage"], "hub")
                 self.assertEqual(rows["sent"]["stage"], "invoked")
+                self.assertEqual(rows["sent"]["invokedAt"], now)
                 self.assertEqual(rows["unsure"]["stage"], "unknown")
                 self.assertNotIn("later", rows)
                 self.assertNotIn("other", rows)

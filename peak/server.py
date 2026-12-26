@@ -304,7 +304,7 @@ def delivery_rows(sid, ids):
                           WHERE session_id=? AND local_id IN ({','.join('?' for _ in ids)})
                           AND scheduled_at IS NULL""", [sid, *ids])
         return {key: dict(stage="invoked" if called is not None else "hub" if state == "queued" else "unknown",
-                          at=at, ageSec=max(0, (now-at)//1000)) for key, at, called, state in rows}
+                          at=at, invokedAt=called, ageSec=max(0, (now-at)//1000)) for key, at, called, state in rows}
 
 
 def query_delivery(tid, sid, ids, probe):

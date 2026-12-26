@@ -103,6 +103,21 @@ class Workspaces:
             self.paths[tid] = path
             return self.recent[path][1]
 
+    @staticmethod
+    def result(check):
+        if check is None:
+            return "unknown"
+        try:
+            return check.result(timeout=1.1)
+        except TimeoutError:
+            # A queued check cannot attest to a problem with this directory.
+            return "timeout" if check.running() else "unavailable"
+        except Exception:
+            return "unavailable"
+
+    def check(self, tid):
+        return self.result(self.start(tid))
+
     def known(self, tids):
         with self.lock:
             now = time.monotonic()
@@ -133,9 +148,6 @@ def inspect(base, request, workspaces, reader):
     state = states.get(tid, {})
     health = dict(bridge="online", codex=codex)
     if check:
-        try:
-            health["workspace"] = check.result(timeout=1.1)
-        except TimeoutError:
-            health["workspace"] = "timeout"
+        health["workspace"] = workspaces.result(check)
     return dict(ok=True, received=ids, health=health,
                 activeSince=state.get("startedAt") if state.get("status") == "inProgress" else None)

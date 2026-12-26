@@ -39,7 +39,7 @@ def check_idle(tid, sid, view):
     return state.get("status") in ("completed", "interrupted", "failed")
 
 
-def reload_idle(tid, sid, pid):
+def reload_idle(tid, sid, pid, *, once=False):
     local = worker.local
     root = HOME / tid
     view = root / uuid.UUID((root / "current").read_text().strip()).hex
@@ -53,11 +53,21 @@ def reload_idle(tid, sid, pid):
         if worker.reconnect.connections(HOME, [tid]).get(tid) != sid:
             raise RuntimeError("binding changed")
         if check_idle(tid, sid, view):
+            # A maintenance switch may only detach after the folder has answered.
+            checks = worker.delivery.Workspaces(worker.codex)
+            try:
+                if checks.check(tid) != "ok":
+                    print("Skipped, workspace not confirmed", flush=True)
+                    return False
+            finally:
+                checks.close()
             with open(HOME / "lock", "w") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 if (root / "current").read_text().strip() != view.name or (root / "session").read_text().strip() != sid:
                     raise RuntimeError("binding changed")
                 if not check_idle(tid, sid, view):
+                    if once:
+                        return False
                     continue
                 subprocess.run([local.hapi, "detach", sid], env=dict(os.environ, HAPI_HOME=str(view)),
                                timeout=15, check=True, capture_output=True)
@@ -72,10 +82,13 @@ def reload_idle(tid, sid, pid):
             if not result.get("ok") or result.get("sid") != sid:
                 raise RuntimeError("could not verify original session")
             print("Original session reconnected", flush=True)
-            return
+            return True
+        if once:
+            print("Skipped, attachment is busy", flush=True)
+            return False
         time.sleep(8)
     raise TimeoutError("still busy, left connected")
 
 
 if __name__ == "__main__":
-    reload_idle(str(uuid.UUID(sys.argv[1])), str(uuid.UUID(sys.argv[2])), int(sys.argv[3]))
+    reload_idle(str(uuid.UUID(sys.argv[1])), str(uuid.UUID(sys.argv[2])), int(sys.argv[3]), once="--if-idle" in sys.argv[4:])

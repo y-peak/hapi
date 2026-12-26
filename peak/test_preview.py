@@ -32,6 +32,24 @@ class PreviewTest(unittest.TestCase):
         with self.log.open("a") as f:
             print(json.dumps(dict(type=kind, payload=payload)), file=f)
 
+    def test_preview_limits_and_errors_have_distinct_non_private_reasons(self):
+        from preview import read, preview_failure
+        with self.assertRaises(ValueError) as size:
+            read(self.png, 4)
+        for error, reason in [(size.exception, "large"), (PermissionError("/private"), "denied"),
+                              (FileNotFoundError("/private"), "missing"), (ValueError("/private"), "unsupported")]:
+            self.assertEqual(preview_failure(error), dict(ok=False, reason=reason))
+
+    def test_unresponsive_folder_does_not_hold_the_other_session_or_all_readers(self):
+        from concurrent.futures import ThreadPoolExecutor
+        other = "22222222-2222-3333-4444-555555555555"
+        with ThreadPoolExecutor(2) as pool:
+            with self.store.lock(other):
+                stalled = pool.submit(self.store.read, other, "image", "0"*64)
+                healthy = pool.submit(self.store.read, self.tid, "image", self.image)
+                self.assertEqual(base64.b64decode(healthy.result(1)["body"]), self.data)
+                self.assertIsInstance(stalled.exception(1.5), TimeoutError)
+
     def test_capture_before_first_phone_request(self):
         self.store.follow([self.tid])
         self.add("event_msg", dict(type="item_completed", thread_id=self.tid, turn_id="a",

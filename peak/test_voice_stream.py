@@ -37,6 +37,25 @@ class StreamTest(unittest.TestCase):
             self.assertEqual(b"".join(decoded), pcm)
             self.send("accurate")
 
+    def test_five_lost_responses_replay_only_the_same_segment_and_never_duplicate_audio(self):
+        decoded = []
+        self.stream.decode = lambda _, data: decoded.append(data) or "skill"
+        audio = b"\x10\x20" * SECOND
+        for i in range(5):
+            payload = dict(offset=i*len(audio), audio=base64.b64encode(audio).decode(), final=i==4)
+            first = self.send("chunk", **payload)
+            again = self.send("chunk", **payload)
+            self.assertEqual(first, again)
+            self.assertEqual(first["nextOffset"], (i+1)*len(audio))
+            self.assertEqual(first["final"], i==4)
+            if i != 4:
+                self.assertNotIn("text", first)
+        self.assertEqual(b"".join(decoded), audio*5)
+        self.assertEqual(first["text"], "skill")
+        conflict = dict(payload, audio=base64.b64encode(bytes(len(audio))).decode())
+        self.assertRaises(ValueError, self.send, "chunk", **conflict)
+        self.assertEqual(b"".join(decoded), audio*5)
+
     def test_order_and_ack(self):
         pcm = b'\x00\x01'*SECOND
         chunk = dict(audio=base64.b64encode(pcm).decode(), offset=0)

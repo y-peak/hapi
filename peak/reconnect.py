@@ -124,6 +124,10 @@ class Recovery:
             table.pop(tid, None)
         self.save()
 
+    def pause(self, tid, now):
+        # Waiting for a volume must not exhaust the retry budget or delay other folders.
+        self.retry[tid] = self.retry.get(tid, (0, 0))[0], now + 30
+
     def failed(self, tid, now):
         count = self.retry.get(tid, (0, 0))[0] + 1
         if count >= 3:
