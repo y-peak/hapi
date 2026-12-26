@@ -70,6 +70,7 @@ private class FakeGateway : NewSessionGateway {
     var existsAnswer: (String) -> Boolean? = { true }
     var spawnResult: SpawnResponse = SpawnResponse(type = "success", sessionId = "s-new")
     var codexResult: CodexModelsResponse = CodexModelsResponse(success = true, models = emptyList())
+    var codexHandler: (suspend (String) -> CodexModelsResponse)? = null
     var codexThrows: Exception? = null
     var availabilityResult = AgentAvailabilityResponse(
         AgentFlavor.CREATABLE.map { AgentAvailabilityEntry(agent = it.id, available = true) },
@@ -110,6 +111,7 @@ private class FakeGateway : NewSessionGateway {
 
     override suspend fun codexModels(machineId: String): CodexModelsResponse {
         codexCalls.add(machineId)
+        codexHandler?.let { return it(machineId) }
         codexThrows?.let { throw it }
         return codexResult
     }
@@ -1188,6 +1190,85 @@ class NewSessionViewModelTest {
         vm.setAgent("agy")
         advanceUntilIdle()
         assertEquals("gemini-3.7-flash-high", vm.uiState.value.form.model)
+    }
+
+    private fun kotlinx.coroutines.test.TestScope.verifyLateCodexResult(
+        switch: (NewSessionViewModel) -> Unit,
+        failLate: Boolean = false,
+    ) {
+        var stale: Continuation<CodexModelsResponse>? = null
+        val gateway = FakeGateway().apply {
+            codexHandler = {
+                if (codexCalls.size == 1) {
+                    // Simulate transport callbacks that arrive after cancellation.
+                    suspendCoroutine { stale = it }
+                } else {
+                    CodexModelsResponse(
+                        success = true,
+                        models = listOf(
+                            CodexModelSummary(
+                                id = "fresh",
+                                displayName = "Fresh",
+                                isDefault = true,
+                                supportedReasoningEfforts = listOf("low", "high"),
+                            ),
+                        ),
+                    )
+                }
+            }
+        }
+        val machines = FakeMachineStore(listOf(machine("m1"), machine("m2")))
+        val draft = NewSessionForm(machineId = "m1", agent = "codex")
+        val vm = buildViewModel(gateway, machines, FakePrefs(draft = draft))
+        advanceUntilIdle()
+        assertNotNull(stale)
+        switch(vm)
+        advanceUntilIdle()
+        vm.setModel("fresh")
+        vm.setModelReasoningEffort("high")
+        advanceUntilIdle()
+        val current = vm.uiState.value
+        assertTrue(current.modelOptions.orEmpty().any { it.value == "fresh" })
+        assertEquals("fresh", current.form.model)
+
+        val late = if (failLate) {
+            Result.failure(IllegalStateException("late response"))
+        } else {
+            Result.success(
+                CodexModelsResponse(
+                    success = true,
+                    models = listOf(CodexModelSummary("old", "Old", true)),
+                ),
+            )
+        }
+        stale!!.resumeWith(late)
+        advanceUntilIdle()
+        val after = vm.uiState.value
+        assertEquals(current.modelOptions, after.modelOptions)
+        assertEquals("fresh", after.form.model)
+        assertEquals("high", after.form.modelReasoningEffort)
+    }
+
+    @Test
+    fun `late Codex success after switching machines preserves the new catalog`() = runTest {
+        verifyLateCodexResult({ it.setMachine("m2") })
+    }
+
+    @Test
+    fun `late Codex success after a same machine retry preserves the selected model`() = runTest {
+        verifyLateCodexResult({ it.retryCodexModels() })
+    }
+
+    @Test
+    fun `late Codex error after returning to a machine cannot hide the new catalog`() = runTest {
+        verifyLateCodexResult(
+            switch = {
+                it.setMachine("m2")
+                advanceUntilIdle()
+                it.setMachine("m1")
+            },
+            failLate = true,
+        )
     }
 
     @Test

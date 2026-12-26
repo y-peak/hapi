@@ -45,6 +45,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -871,14 +872,10 @@ class NewSessionViewModel(
 
     private fun refreshCodexModelsIfNeeded() {
         val current = form.value
-        if (current.agent != "codex") {
+        val machineId = current.machineId
+        if (current.agent != "codex" || machineId == null) {
             codexJob?.cancel()
             codexFetchedForMachine = null
-            codexModels.value = CodexModelsUi.Hidden
-            return
-        }
-        val machineId = current.machineId
-        if (machineId == null) {
             codexModels.value = CodexModelsUi.Hidden
             return
         }
@@ -905,6 +902,9 @@ class NewSessionViewModel(
             } catch (error: Exception) {
                 CodexModelsUi.Failed(error.message ?: strings.codexModelsFailed)
             }
+            // A late transport result may still arrive after a retry on the same machine.
+            coroutineContext.ensureActive()
+            if (form.value.machineId != machineId || form.value.agent != "codex") return@launch
             codexModels.value = state
             if (state is CodexModelsUi.Loaded) {
                 // Reconcile restored selections with the live catalog (web
