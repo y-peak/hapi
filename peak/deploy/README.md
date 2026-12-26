@@ -63,10 +63,24 @@ python3.12 peak/deploy/mac.py "$HOME/.hapi/peak-build" --activate
 launchctl print "gui/$(id -u)/com.ypeak.peak-index" | grep 'program ='
 ```
 
+#### 已有安装怎样避免重复 Python
+
+在已有 Mac 上，先从仓库根执行只读检查。使用工作室入口时，可将下例中的 `/usr/bin/python3` 替换为 `"$HOME/.local/bin/peak-python"`。后文的 `INDEX_PYTHON` 指检查通过的本机索引程序，运行前确认路径与本机预期相符。
+
+```sh
+/usr/bin/python3 -B peak/install_agent.py --check &&
+  INDEX_PYTHON=$(/usr/bin/plutil -extract ProgramArguments.0 raw -o - "$HOME/Library/LaunchAgents/com.ypeak.peak-index.plist")
+```
+
+- 已经迁到 `PeakRuntime/3.12.x/bin/PeakStudioPython` 的索引，试装和正式更新均保留原来的版本、目录与启动参数。只有原登录项明确选择了它，才会复用。安装器核对文件所有者、权限、实际路径、签名、动态库以及隔离导入结果。保留索引自己的 `libs/websockets` 17.4，验证通过的正式更新跳过重复安装。已存在且内容相同、可以执行的 hapi 文件保留原位。
+- 共享入口缺失、路径被重定向、校验不通过或安装期间登录项发生变化时，停止并核对原配置。不要删除登录项后重试。全新安装和原本就用独立目录的 Mac 继续使用 `~/.hapi/peak/python-3.12/bin/python3.12`，不会扫描并自动选用其他项目的 Python。
+- 使用 `--stage` 时始终指定独立的空目录。共享模式的试装目录只在当前 Mac 验证，引用现有解释器，不能作为完整的离线发行包。`--check` 不会加载服务。`--activate` 和实际安装会重载指定启动项，需先备份并避开正在使用的任务。
+- 更新启动项不会改变既有连接的权限归属。需要切换某一条时，先查对应 Mac 任务、待确认输入、消息队列和原绑定。确认旧连接已退出才从索引恢复原会话。遇到长会话超时，先核对实际进程、原绑定、连接日志和手机收发，避免再次发起恢复。不要批量撤销同名授权。
+
 #### 仅迁移现有索引服务
 
-1. 保留已配对的 ~/.hapi/peak、原 com.ypeak.peak-index.plist 以及原 mac_workspace.py 的私有备份。确认没有正在进行的恢复或归档。同步本仓库的 mac_workspace.py 至 ~/.hapi/peak。已安装的 libs/websockets 需为 17.4。离线迁移可使用上面 stage 生成的 python-3.12 与 libs 目录。离线包须单独校验 SHA-256，不含任何配对文件。
-2. 用 `/usr/bin/python3 -B peak/install_agent.py --source "$stage/python-3.12"` 单独安装用户索引启动项。该脚本实际复制解释器、标准库和动态库，排除第三方 site-packages。用隔离模式检查导入和原生依赖，检查通过才切换。启动项固定使用 ~/.hapi/peak/python-3.12/bin/python3.12，禁用用户环境和 site 初始化。重跑会检查并复用，避免覆盖正在运行的程序。需要换 Python 时先停索引服务并移走旧 python-3.12 目录留作回退。
+1. 保留已配对的 `~/.hapi/peak`、原 `com.ypeak.peak-index.plist` 以及旧工作文件的私有备份。确认没有正在进行的恢复或归档。需要更新工作文件时，先验证共享入口和本机 `libs/websockets` 17.4。离线包须单独校验 SHA-256，排除配对文件。
+2. 对已通过检查的共享安装，使用 `"$INDEX_PYTHON" -B peak/install_agent.py`。原独立安装可以用 `/usr/bin/python3 -B peak/install_agent.py --source "$stage/python-3.12"`，独立发行包应提供解释器、标准库和动态库。已验证的旧程序要保留以便回退。两种入口均禁用用户环境和 site 初始化。
 3. 运行上述 --check 和 launchctl 进行检查。手机进入新建对话，选择项目，再分别点进 Codex 文件夹与外接盘。首次使用新路径时，macOS 可能分别询问对文稿和可移动宗卷的授权。只允许需要的目录。初次加载只返回项目和位置，显式点进文件夹才列目录。默认新对话的工作目录仍为 ~/Documents/Codex。
 4. 若 bootstrap 失败，脚本尝试恢复旧启动项。若启动后需人工回退，先用 launchctl bootout 卸载该索引任务，还原已备份的 plist 和 mac_workspace.py，核实原解释器仍有效，再用 launchctl bootstrap 加载。整个过程不停止 Codex 共享守护进程。运行 `cd peak && python3.12 -B -m unittest discover` 验证离线回归。
 
@@ -187,15 +201,15 @@ bridge.sh 同时复制 settings.ts 并应用 bridge-settings.patch。临时 CODE
 ### Codex 后台重启后的会话重连
 
 - 运行环境沿用 Mac 索引服务的 CPython 3.12、websockets 17.4 和系统自带的 pgrep、ps。用本目录 mac.py 部署，已有环境可一起备份和替换 ~/.hapi/peak 下的 reconnect.py、select_session.py、worker.py，再运行 `launchctl kickstart -k gui/$(id -u)/com.ypeak.peak-index`。无需重启 Codex 或更换 Hub 和安卓包。
-- ~/.hapi/peak/reconnect.json 仅在绑定变化时原子写入会话 ID 对，权限 0600。首次升级前若已有在线连接，在项目 peak 目录用独立解释器执行 `~/.hapi/peak/python-3.12/bin/python3.12 -B -c 'import reconnect as r, select_session as l; p=l.base/"reconnect.json"; assert not p.exists(); r.Recovery(p).observe(1,r.connections(l.base,r.running(l.hapi,l.sock)),0)'` 初始化。该文件仅留在本机。回退先恢复之前的两个脚本并重启索引，另存重连清单以免再次升级误用旧状态。
+- ~/.hapi/peak/reconnect.json 仅在绑定变化时原子写入会话 ID 对，权限 0600。首次升级前若已有在线连接，在项目 peak 目录用已核验的索引解释器执行 `"$INDEX_PYTHON" -B -c 'import reconnect as r, select_session as l; p=l.base/"reconnect.json"; assert not p.exists(); r.Recovery(p).observe(1,r.connections(l.base,r.running(l.hapi,l.sock)),0)'` 初始化。该文件仅留在本机。回退先恢复之前的两个脚本并重启索引，另存重连清单以免再次升级误用旧状态。
 - 恢复依据为上次确认连接的进程、当前目录和原 Hub 绑定。控制套接字更换或索引服务启动时逐一核对。旧进程退出与新套接字出现允许相差 15 秒。临时失败最多尝试三次，间隔 10、20 秒。已移除、已冻结、身份不符或有待处理请求的副本不自动重建。显式释放成功时立即移出清单。
-- 验证用 `cd peak && ~/.hapi/peak/python-3.12/bin/python3.12 -B -m unittest discover`。模拟新套接字与长会话，确认轮询没有停顿，并确认移除后不会重建。部署后核对 Hub 在线状态、活跃绑定与清单，检查手机项目列表和记忆设置。长会话的单次手动恢复请求仍受 Hub 23 秒等待限制，超时后可刷新查看后台结果。仅用隔离的 CODEX_HOME、测试 Hub 和虚构会话演练中断。
+- 验证用 `cd peak && "$INDEX_PYTHON" -B -m unittest discover`。模拟新套接字与长会话，确认轮询没有停顿，并确认移除后不会重建。部署后核对 Hub 在线状态、活跃绑定与清单，检查手机项目列表和记忆设置。长会话的单次手动恢复请求仍受 Hub 23 秒等待限制，超时后可刷新查看后台结果。仅用隔离的 CODEX_HOME、测试 Hub 和虚构会话演练中断。
 
 ### ChatGPT 本期有效期与 Codex 额度（安卓 peak.59）
 
 1. 先备份并更新 Hub 的 /opt/peak-hapi/server.py，重启 peak-index，确认主账号配置与余额接口一致。GET /api/peak/quota 的可选 subscriptionUntil 字段为 Unix 秒。只向主账号投递，其他账号继续接收原额度字段。沿用现有内存缓存。
-2. 备份并更新 Mac 的 ~/.hapi/peak/quota.py，执行 `launchctl kickstart -k gui/$(id -u)/com.ypeak.peak-index`。沿用独立 CPython 3.12 和 websockets 17.4，无新依赖。Mac 只从本机 Codex 登录资料读取缓存的本期截止时间，与实时额度的账号 ID、套餐类型核对后附带日期。缓存资料仅用于展示，不参与认证。不要上传或输出登录文件、令牌和账号标识。此日期可能随登录资料刷新而变化，不推断自动续费或扣款。无资料、订阅周期结束、模式不支持或账号不符时省略日期。
-3. 在 peak 目录运行 `~/.hapi/peak/python-3.12/bin/python3.12 -B -m unittest discover`，安卓运行 :app:testDebugUnitTest --tests '*TokenMetersTest'。用主账号确认额度入口、每周窗口和本期日期。手机客户端按剩余秒数向上取整为天，日期按手机时区显示。回滚时先还原 Mac，再等 Hub 额度缓存过期后还原 Hub，防止旧服务直接返回未过滤的新增字段。
+2. 备份并更新 Mac 的 ~/.hapi/peak/quota.py，执行 `launchctl kickstart -k gui/$(id -u)/com.ypeak.peak-index`。沿用已验证的 CPython 3.12 和 websockets 17.4，无新依赖。Mac 只从本机 Codex 登录资料读取缓存的本期截止时间，与实时额度的账号 ID、套餐类型核对后附带日期。缓存资料仅用于展示，不参与认证。不要上传或输出登录文件、令牌和账号标识。此日期可能随登录资料刷新而变化，不推断自动续费或扣款。无资料、订阅周期结束、模式不支持或账号不符时省略日期。
+3. 在 peak 目录运行 `"$INDEX_PYTHON" -B -m unittest discover`，安卓运行 :app:testDebugUnitTest --tests '*TokenMetersTest'。用主账号确认额度入口、每周窗口和本期日期。手机客户端按剩余秒数向上取整为天，日期按手机时区显示。回滚时先还原 Mac，再等 Hub 额度缓存过期后还原 Hub，防止旧服务直接返回未过滤的新增字段。
 
 ### 显示 ChatGPT 套餐名称（安卓 peak.60）
 
@@ -211,19 +225,19 @@ bridge.sh 复制仓库中的 cli/src/codex/shared/projection.ts，使用原有�
 
 ## 运行监控（peak.63）
 
-- Mac 沿用本项目的独立 Python 3.12 环境。把 `peak/monitor.py` 和 `peak/worker.py` 一起安装到 `~/.hapi/peak/` 后运行 `launchctl kickstart -k gui/$(id -u)/com.ypeak.peak-index`。全新部署的 mac.py 已包含两者。无需改动 Codex、模型或各会话的 attach 进程。
+- Mac 沿用已验证的索引 Python 3.12 环境。把 `peak/monitor.py` 和 `peak/worker.py` 一起安装到 `~/.hapi/peak/` 后运行 `launchctl kickstart -k gui/$(id -u)/com.ypeak.peak-index`。全新部署的 mac.py 已包含两者。无需改动 Codex、模型或各会话的 attach 进程。
 - Hub 备份并替换 `/opt/peak-hapi/server.py`，使用 `python3 -m py_compile server.py` 检查后运行 `systemctl restart peak-index`。重启会中断该进程持有的语音和远控连接，选空闲时操作。沿用现有 /api/peak/ 代理、只读 Hub 数据库和主账号校验。没有新端口、密钥、数据库迁移或第三方依赖。回滚时还原两个服务的上版文件并重启对应索引进程。
-- 在 peak 目录用 `~/.hapi/peak/python-3.12/bin/python3.12 -B -m unittest discover` 验证。主账号请求 GET /api/peak/monitor 时，冷启动可能先返回 loading，稍后应返回 ok、mac、hub 和 sessions。非主账号不可读取。断开 Mac 时应返回 offline。手机端在 android 目录运行 `gradle :app:testDebugUnitTest --tests '*MonitorTest'`。首页点击山景打开监控，点更新按钮走原下载流程，聊天页点击额度进入会话统计。
+- 在 peak 目录用 `"$INDEX_PYTHON" -B -m unittest discover` 验证。主账号请求 GET /api/peak/monitor 时，冷启动可能先返回 loading，稍后应返回 ok、mac、hub 和 sessions。非主账号不可读取。断开 Mac 时应返回 offline。手机端在 android 目录运行 `gradle :app:testDebugUnitTest --tests '*MonitorTest'`。首页点击山景打开监控，点更新按钮走原下载流程，聊天页点击额度进入会话统计。
 - 只统计已绑定且未冻结的原生 Codex 会话。Mac 对本地 sessions 下的 rollout 按文件增量读取，以线程和响应 ID 去重。只回传数字、模型、推理强度和模式等统计字段。Hub 补上已有的标题、项目和即时队列条数。按北京时间划分日期，缓存属于输入，推理属于输出。缺少 token_usage_record 的旧会话可能少计。速度按响应间隔扣除已记录工具区间后估算，其他等待仍可能影响结果。首个 Token 等待取自已结束轮次的原生计时。
 - 前台打开面板每次请求完成约 3 秒后再刷新。应用内提醒开启时面板外约 90 秒检查一次，退到后台暂停。手机按 Hub 在私有偏好中记录最多 3 天的每小时周额度百分比、时间及重置时间，跨周期或额度回升重新积累。至少 3 个采样点且跨度满 24 小时才外推。DeepSeek 余额沿用原查询缓存。监控不额外发起推理。
 
 ## 会话图片恢复与 HTML 预览（peak.65）
 
-使用现有独立 Python 3.12、安卓 WebView 和 /api/peak/ 反代，不增加运行依赖、端口和模型调用。
+使用现有索引 Python 3.12、安卓 WebView 和 /api/peak/ 反代，不增加运行依赖、端口和模型调用。
 
 1. 升级前备份 Mac 的 worker.py 和 Hub 的 server.py。选择没有语音或远控传输时操作。先把 peak/preview.py 和 peak/worker.py 安装到 Mac 的 ~/.hapi/peak/，运行 `launchctl kickstart -k gui/$(id -u)/com.ypeak.peak-index`。只重载索引，保留 attach 进程。
 2. 把 peak/preview.py 和 peak/server.py 安装到 Hub 的 /opt/peak-hapi/。在该目录运行 `python3 -m py_compile preview.py server.py` 和 `systemctl restart peak-index`。全新部署使用本目录 mac.py 和 server.sh 已包含所需模块。回滚先还原 Hub，再还原 Mac，重启对应索引服务。缓存不需要迁移。
-3. 在 peak 目录执行 `~/.hapi/peak/python-3.12/bin/python3.12 -B -m unittest discover`。在 android 目录执行 `gradle :app:testDebugUnitTest --tests '*PreviewTest' :core:data:testDebugUnitTest --tests '*HapiApiTest'`。检查主账号打开原图、同名覆盖提示、失败重试、会话 HTML 卡片、文件页预览及源码切换。不要把真实会话、图片、网页或令牌写进测试夹具。
+3. 在 peak 目录执行 `"$INDEX_PYTHON" -B -m unittest discover`。在 android 目录执行 `gradle :app:testDebugUnitTest --tests '*PreviewTest' :core:data:testDebugUnitTest --tests '*HapiApiTest'`。检查主账号打开原图、同名覆盖提示、失败重试、会话 HTML 卡片、文件页预览及源码切换。不要把真实会话、图片、网页或令牌写进测试夹具。
 4. 安卓先走原图片接口，失败时用主账号 POST /api/peak/preview 请求当前同步会话的图片编号。Hub 核对绑定，Mac 从对应会话的 ImageView 等事件按编号定位路径，只读取匹配的图片。恢复单图上限 10 MiB。取回时发现文件比原事件明显更新会标注。Mac 私有目录 ~/.hapi/peak/preview-cache 存放首次成功取回的图片，限 128 MiB，超过 7 天的快照不再复用，启动和写入时清理。安卓同一聊天内复用最多 16 MiB 的恢复数据。原文件已删除且尚无快照时无法恢复。
 5. 点击 HTML 卡片才读取文件。支持会话工作目录及该会话助手明确引用的 Codex visualizations、下载和临时目录 HTML。主文件 UTF-8，最多 3 MiB。静态引用的同目录、子目录 CSS、JS、图片及字体按白名单打包，资源和页面总计最多 10 MiB。Hub 按一次请求临时接收分片，Mac 上传单片最多 1 MiB，沿用原代理设置。内嵌 HTML 直接在手机处理。每次预览使用独立离线域名，无原生脚本桥接。外部资源、动态请求、远程接口及依赖本地服务器的页面功能会受限。
 

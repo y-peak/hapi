@@ -7,9 +7,13 @@ import plistlib
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import install_agent as index
+
 FILES = ("api.py", "monitor.py", "preview.py", "memory_policy.py", "mac_workspace.py", "project_sidebar.py", "quota.py",
          "reconnect.py", "select_session.py", "start.sh", "thread_actions.py", "turn_questions.py", "worker.py")
 
@@ -46,22 +50,37 @@ def main():
     if not (args.bridge / binary).is_file():
         parser.error("Build bridge.sh first")
     manifest = args.bridge / "bridge-manifest.txt"
-    expected = hashlib.sha256((args.bridge / binary).read_bytes()).hexdigest() + "  " + str(binary)
+    digest = hashlib.sha256((args.bridge / binary).read_bytes()).hexdigest()
+    expected = digest + "  " + str(binary)
     if not manifest.is_file() or expected not in manifest.read_text().splitlines():
         parser.error("Bridge manifest missing or executable changed. Rebuild with bridge.sh")
-    dest.mkdir(parents=True, exist_ok=True)
-    subprocess.run([sys.executable, "-m", "pip", "install", "--target", str(dest / "libs"),
-                    "--upgrade", "websockets==17.4"], check=True)
+    # Verify an existing shared installation before touching any live files.
+    job = Path.home() / "Library/LaunchAgents" / (index.NAME + ".plist")
+    previous = index.read_job(job)
+    studio = index.configured_studio(Path.home(), live, previous)
+    if studio is not None and args.activate:
+        index.verify(studio, live / "libs", index.STUDIO_BINARY)
+    else:
+        dest.mkdir(parents=True, exist_ok=True)
+        subprocess.run([sys.executable, "-m", "pip", "install", "--target", str(dest / "libs"),
+                        "--upgrade", "websockets==17.4"], check=True)
+    if index.read_job(job) != previous:
+        raise RuntimeError("Index LaunchAgent changed during upgrade")
     for source in FILES:
         shutil.copy2(ROOT / source, dest / source)
     target = dest / "cli" / binary
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(args.bridge / binary, target.with_suffix(".new"))
-    target.with_suffix(".new").replace(target)
+    if (target.is_symlink() or not target.is_file() or not os.access(target, os.X_OK)
+            or hashlib.sha256(target.read_bytes()).hexdigest() != digest):
+        with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+            candidate = Path(temp) / "hapi"
+            shutil.copy2(args.bridge / binary, candidate)
+            if hashlib.sha256(candidate.read_bytes()).hexdigest() != digest:
+                raise RuntimeError("Bridge changed during upgrade")
+            candidate.replace(target)
     shutil.copy2(manifest, dest / "cli" / manifest.name)
-    # Validate the private interpreter before changing any launch agents.
-    command = [sys.executable, "-B", str(ROOT / "install_agent.py"), "--source", str(args.source)]
-    subprocess.run(command + ([] if args.activate else ["--stage", str(dest)]), check=True)
+    # Recheck the selected runtime immediately before loading any agents.
+    index.configure(Path.home(), args.stage, args.source, previous)
     agents = [agent("desktop", ["/bin/sh", str(dest / "start.sh")], RunAtLoad=True)]
     if args.tunnel:
         agents.append(agent("web", ["/usr/bin/ssh", "-NT", "-M", "-S", str(dest / "tunnel.sock"),
