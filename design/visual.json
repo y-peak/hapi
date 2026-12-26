@@ -1,0 +1,19 @@
+{
+  "product": "remote",
+  "engine": "native",
+  "name": "Peak Remote",
+  "shots": [
+    "projects-light",
+    "projects-dark",
+    "collapsed-light",
+    "collapsed-dark",
+    "composer-states-light",
+    "composer-states-dark"
+  ],
+  "tokens": {
+    "source": "android/app/src/main/kotlin/app/hapi/companion/feature/home/PeakListTokens.kt",
+    "consumers": [
+      "android/app/src/main/kotlin/app/hapi/companion/feature/home/PeakDesign.kt"
+    ]
+  }
+}

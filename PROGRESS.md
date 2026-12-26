@@ -342,3 +342,8 @@
 ### peak.68 更新入口核验
 
 - 功能提交 35a49d5f 已推送自有 master 和 peak-android。安卓 0.37.3-peak.68（2280）已发布，旧清单备份为 latest.before-2280.json。登录后更新清单与候选清单一致，实际 /api/peak/apk/2280 返回 HTTP 200，下载与本地签名包逐字节相同。独立下载复核包名 io.github.ypeak.remote、版本、签名与摘要均通过，SHA-256 为 cac282bda298bbaa158c482c06960c2d3e50431b4ee3183eab6fce23c92e6f90。
+
+## 2026-12-26 · 项目列表视觉验收
+
+- 根目录 DESIGN.md 记录主题和适配边界。PeakListTokens 集中列表与筛选的尺寸，沿用原值。PeakListSpecimenTest 用离线会话验证恢复入口、空项目和折叠展开。
+- 在根目录运行 ./design/check。项目列表 4 张与输入组件 2 张，日夜、窄屏大字与基线比较通过。共享检查器见外接盘 Skills/peak-app-design。系统手势、输入法、同步链路与其他客户端另验。本次未发布。

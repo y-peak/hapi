@@ -1,0 +1,9 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/.."
+skill="${PEAK_DESIGN_SKILL:-$HOME/.codex/skills/peak-app-design}"
+if ! test -x "$skill/scripts/visual"; then
+  echo "需要 peak-app-design 技能。用 PEAK_DESIGN_SKILL 指定技能目录。" >&2
+  exit 2
+fi
+exec "$skill/scripts/visual" "$@"

@@ -45,7 +45,7 @@ internal fun PeakHeader(status: String, online: Boolean, updateLabel: String?, m
     val backdrop = LocalDaylight.current.sky.titleSky(LocalNightAmount.current)
     val dark = backdrop.luminance() < .179f
     val ink = (if (dark) Color.White else Color(0xFF23355A)).readableOn(backdrop)
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(23.dp))
+    Box(Modifier.fillMaxWidth().padding(horizontal = PeakListTokens.pageInset, vertical = 4.dp).clip(RoundedCornerShape(PeakListTokens.heroRadius))
         .then(if (monitor != null) Modifier.clickable(onClickLabel = "查看运行监控") { monitor.open() } else Modifier)) {
         PeakLandscape(Modifier.matchParentSize(), reserveEnd = updateLabel != null)
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
@@ -79,7 +79,7 @@ internal fun FeedTabs(feed: PeakFeed, selected: FeedTab, select: (FeedTab) -> Un
     val labelStyle = MaterialTheme.typography.labelLarge.copy(letterSpacing = 0.sp)
     val countStyle = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp)
     BoxWithConstraints(
-        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth()
+        Modifier.padding(horizontal = PeakListTokens.pageInset, vertical = 6.dp).fillMaxWidth()
             .background(colors.surfaceContainer, RoundedCornerShape(15.dp)),
     ) {
         // Keep digits together and give all three tabs the same layout at high font scales.
@@ -100,7 +100,7 @@ internal fun FeedTabs(feed: PeakFeed, selected: FeedTab, select: (FeedTab) -> Un
                     Modifier.weight(if (all) 1.18f else 1f)
                         .selectable(chosen, role = Role.Tab, onClick = { select(tab) })
                         .padding(3.dp).heightIn(min = 42.dp)
-                        .background(if (chosen) colors.surface else Color.Transparent, RoundedCornerShape(12.dp)),
+                        .background(if (chosen) colors.surface else Color.Transparent, RoundedCornerShape(PeakListTokens.actionRadius)),
                     contentAlignment = Alignment.Center,
                 ) {
                     val cell = if (stacked) Modifier.fillMaxWidth() else Modifier
@@ -146,7 +146,7 @@ internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boo
     )
     val x = if (dragging) drag else slide
     val canRemove = !busy && !failed
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).semantics {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(PeakListTokens.rowRadius)).semantics {
         if (canRemove) customActions = listOf(CustomAccessibilityAction("删除") { remove(); true })
     }) {
         if (x < 0f) Box(Modifier.matchParentSize().background(colors.error), contentAlignment = Alignment.CenterEnd) {
@@ -155,7 +155,7 @@ internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boo
                 remove()
             }, contentAlignment = Alignment.Center) { Text("删除", color = colors.onError) }
         }
-        Row(Modifier.offset { IntOffset(x.roundToInt(), 0) }.fillMaxWidth().heightIn(min = 56.dp)
+        Row(Modifier.offset { IntOffset(x.roundToInt(), 0) }.fillMaxWidth().heightIn(min = PeakListTokens.rowMin)
             .background(colors.surface)
             .draggable(rememberDraggableState { delta -> drag = (drag + delta).coerceIn(-width, 0f) },
                 Orientation.Horizontal, enabled = canRemove,
@@ -183,7 +183,7 @@ internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boo
                 },
             ).padding(horizontal = 14.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            AgentFlavorIcon("codex", Modifier.size(24.dp))
+            AgentFlavorIcon("codex", Modifier.size(PeakListTokens.icon))
             val stacked = LocalDensity.current.fontScale > 1.2f ||
                 androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 340
             val showBelow = stacked && item.active && !restoring && !justRestored
@@ -192,7 +192,7 @@ internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boo
                 Text(
                     item.title,
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 15.sp, lineHeight = 21.sp, letterSpacing = 0.sp, lineBreak = LineBreak.Heading,
+                        fontSize = PeakListTokens.titleSize, lineHeight = PeakListTokens.titleLeading, letterSpacing = 0.sp, lineBreak = LineBreak.Heading,
                     ),
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
@@ -203,7 +203,7 @@ internal fun MacRow(item: MacThread, online: Boolean, busy: Boolean, failed: Boo
             } else if (!showBelow && item.active && badge != null) {
                 TurnLabel(badge)
             } else if (!item.active) FilledTonalButton(onClick = restore, enabled = online && !busy && !revealed,
-                contentPadding = PaddingValues(horizontal = 12.dp), shape = RoundedCornerShape(12.dp)) {
+                contentPadding = PaddingValues(horizontal = 12.dp), shape = RoundedCornerShape(PeakListTokens.actionRadius)) {
                 Text(if (item.frozen) "重新连接" else "恢复", fontSize = 13.sp, maxLines = 1)
             }
         }
