@@ -269,8 +269,23 @@ bridge.sh 复制仓库中的 cli/src/codex/shared/projection.ts，使用原有�
 
 先部署服务，再从 android/ 执行 README 中的单元及设备测试。验证黑白主题、授权、重连、附件和 HTML 刷新。用原签名显式指定递增的 peakVersionCode 与 hapiVersionName 构建 release。以下命令从项目根目录运行，依赖 Android Build Tools 的 apksigner 和 aapt。
 
+在本机载入既有签名环境，设置下一版本码 PEAK_NEXT_CODE、版本名 PEAK_NEXT_NAME 和当前线上包的本地路径 PEAK_PREVIOUS_APK。2281 已用于 0.37.3-peak.69。修改跨文件的 Kotlin 函数类型别名后，旧版 release 编译结果可能仍引用之前的参数列表。可单次关闭构建缓存和 Kotlin 增量编译，保留日常调试构建的设置。
+
 ```sh
-python3 peak/deploy/android-release.py prepare /path/to/previous.apk /path/to/2279.apk '更新说明'
+(
+set -eu
+code="${PEAK_NEXT_CODE:?请先设置下一版本码}"
+name="${PEAK_NEXT_NAME:?请先设置下一版本名}"
+previous="${PEAK_PREVIOUS_APK:?请先下载并核对当前线上包}"
+test -s "$previous"
+(cd android && ./gradlew --no-configuration-cache --no-build-cache -Pkotlin.incremental=false \
+    -PpeakVersionCode="$code" -PhapiVersionName="$name" :app:assembleRelease)
+# 构建成功后，将正式包放入全新的暂存目录，单独保管 android/app/build/outputs/mapping/release/mapping.txt
+stage="$(mktemp -d)"
+cp android/app/build/outputs/apk/release/app-release.apk "$stage/$code.apk"
+python3 peak/deploy/android-release.py prepare "$previous" "$stage/$code.apk" '更新说明'
+printf '本机暂存目录 %s\n' "$stage"
+)
 # 将数字命名的 APK 和同目录生成的 candidate.json 传到服务器私有暂存目录。服务器运行
 sudo python3 peak/deploy/android-release.py publish /path/to/stage
 ```
