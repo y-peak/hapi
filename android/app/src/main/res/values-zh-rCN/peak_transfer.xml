@@ -1,0 +1,10 @@
+<resources>
+    <string name="peak_voice_waiting">上传暂停 · 录音已保留</string>
+    <string name="peak_voice_resume">继续上传</string>
+    <string name="peak_upload_confirm">等待确认</string>
+    <string name="peak_upload_mac">Mac 未接收 · 重试</string>
+    <string name="peak_upload_login">请重新登录</string>
+    <string name="peak_upload_access">没有上传权限</string>
+    <string name="peak_upload_large">文件过大</string>
+    <string name="peak_upload_busy">服务繁忙 · 重试</string>
+</resources>

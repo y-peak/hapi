@@ -26,7 +26,57 @@ import java.io.ByteArrayInputStream
 import java.util.Base64
 import java.util.UUID
 
-typealias PreviewFetch = suspend (kind: String, ref: String) -> String
+typealias PreviewProgress = (Long, Long) -> Unit
+typealias PreviewFetch = suspend (kind: String, ref: String, progress: PreviewProgress) -> String
+
+internal data class PreviewBytes(val downloaded: Long, val total: Long)
+private class PreviewFailure(val reason: String) : Exception()
+
+internal fun previewPayload(raw: String): JSONObject {
+    val response = JSONObject(raw)
+    if (!response.optBoolean("ok")) throw PreviewFailure(response.optString("reason"))
+    return response
+}
+
+internal fun previewIssue(error: Exception): String = when (error) {
+    is ApiError -> when (error.status) {
+        401 -> "请重新登录 Hub"
+        403 -> "请使用 Hub 主账号查看"
+        404 -> "会话已变更，请重新打开"
+        413 -> "文件过大，请在 Mac 查看"
+        503 -> "Mac 已离线，请检查连接"
+        504 -> "Mac 取回文件超时，请重试"
+        else -> "未能取回文件，请重试"
+    }
+    is app.hapi.data.api.PreviewTooLarge -> "文件过大，请在 Mac 查看"
+    is PreviewFailure -> when (error.reason) {
+        "missing" -> "找不到原文件，请在 Mac 检查文件位置"
+        "denied" -> "请在 Mac 上允许访问文件所在的目录"
+        "large" -> "文件过大，请在 Mac 查看"
+        "timeout" -> "Mac 读取文件超时，请重试"
+        else -> "请检查原文件及其格式"
+    }
+    is java.net.SocketTimeoutException, is app.hapi.data.api.RequestTimedOutException -> "取回文件超时，请重试"
+    is java.io.IOException -> "连接中断，请检查网络后重试"
+    else -> "无法解析文件，请检查格式"
+}
+
+@Composable
+internal fun PreviewTransfer(bytes: PreviewBytes?, kind: String, modifier: Modifier = Modifier) {
+    val fraction = bytes?.takeIf { it.total > 0L }?.let { (it.downloaded.toFloat()/it.total).coerceIn(0f,1f) }
+    val label = when {
+        bytes == null -> "正在从 Mac 取回$kind…"
+        fraction == 1f -> "正在解析$kind…"
+        fraction != null -> "下载$kind · " + (fraction*100).toInt() + "%"
+        else -> "下载$kind · " + app.hapi.companion.feature.chat.composer.formatChipSize(bytes.downloaded)
+    }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (fraction != null && fraction < 1f) {
+            LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+        } else LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+}
 data class Page(val title: String, val path: String? = null, val source: String? = null)
 internal data class Part(val text: String? = null, val page: Page? = null)
 
@@ -133,10 +183,9 @@ internal fun previewParts(raw: String): List<Part> {
 internal data class Asset(val mime: String, val bytes: ByteArray)
 internal data class Document(val html: String, val assets: Map<String, Asset> = emptyMap(), val missing: Int = 0)
 
-internal suspend fun readPage(page: Page, fetch: PreviewFetch): Document = withContext(Dispatchers.IO) {
+internal suspend fun readPage(page: Page, progress: PreviewProgress = { _, _ -> }, fetch: PreviewFetch): Document = withContext(Dispatchers.IO) {
     page.source?.let { return@withContext Document(it) }
-    val payload = JSONObject(fetch("html", requireNotNull(page.path)))
-    require(payload.optBoolean("ok"))
+    val payload = previewPayload(fetch("html", requireNotNull(page.path), progress))
     val array = payload.getJSONArray("assets")
     val assets = buildMap {
         for (i in 0 until array.length()) {
@@ -154,20 +203,16 @@ internal suspend fun readPage(page: Page, fetch: PreviewFetch): Document = withC
     var revision by remember(page) { mutableIntStateOf(0) }
     var loading by remember(page, reload) { mutableStateOf(true) }
     var error by remember(page, reload) { mutableStateOf<String?>(null) }
+    var bytes by remember(page, reload) { mutableStateOf<PreviewBytes?>(null) }
     LaunchedEffect(page, reload) {
         try {
-            data = readPage(page, fetch)
+            data = readPage(page, { n, total -> bytes = PreviewBytes(n, total) }, fetch)
             revision++
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             val code = (e as? ApiError)?.status
-            if (code in listOf(401, 403, 404)) data = null
-            error = when (code) {
-                401 -> "请重新登录 Hub"
-                403 -> "请使用 Hub 主账号查看"
-                503, 504 -> "Mac 暂未响应，请稍后重试"
-                else -> "无法打开预览，请检查源文件"
-            }
+            if (code in listOf(401, 403, 404) || e is PreviewFailure && e.reason == "denied") data = null
+            error = previewIssue(e)
         } finally { loading = false }
     }
     Dialog(onDismissRequest = close,
@@ -182,15 +227,15 @@ internal suspend fun readPage(page: Page, fetch: PreviewFetch): Document = withC
                     IconButton(onClick = { reload++ }, enabled = !loading) { Icon(painterResource(R.drawable.ic_sym_refresh), "重新加载") }
                 }
                 val doc = data
-                if (doc != null && error != null) Text("刷新失败 · 保留上次预览",
+                if (doc != null && error != null) Text("刷新失败 · $error，保留上次预览",
                     Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
-                if (loading && doc != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (loading) PreviewTransfer(bytes, "页面", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                 when {
                     error != null && doc == null -> Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(error!!)
                         TextButton(onClick = { reload++ }) { Text("重试") }
                     }
-                    doc == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    doc == null -> Unit
                     source -> SelectionContainer {
                         Text(doc.html, Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),
                             fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)

@@ -340,6 +340,7 @@ data class QueuedRowUi(
     val canSteer: Boolean,
     /** Native delivery outcome is unknown; show explicit retry instead of normal Steer. */
     val indeterminate: Boolean = false,
+    val receipt: DeliveryReceipt? = null,
 )
 
 /** Session config sheet model (M3b switching; slice C adds the breadth sections). */
@@ -603,6 +604,7 @@ class ChatViewModel(
     private val loadPeakQuestions: (suspend (Collection<String>) -> String)? = null,
     private val loadPeakTasks: (suspend (Collection<String>) -> String)? = null,
     private val prepareTaskNotification: () -> Unit = {},
+    private val deliveries: DeliveryTracker? = null,
     private val coldOpenRetryDelaysMs: List<Long> = DEFAULT_COLD_OPEN_RETRY_DELAYS_MS,
     private val composerLabels: CodexComposerLabels = CodexComposerLabels(),
 ) {
@@ -1171,7 +1173,7 @@ class ChatViewModel(
 
     /** Uninvoked sends for the queued bar, ordered like the web (immediate first, then scheduled). */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val queuedRows: StateFlow<List<QueuedRowUi>> = windowStore
+    private val queueSnapshot: StateFlow<List<QueuedRowUi>> = windowStore
         .filterNotNull()
         .flatMapLatest { store ->
             combine(store.state, queuedOpPending, sessionStateFlow()) { window, opPending, session ->
@@ -1179,6 +1181,86 @@ class ChatViewModel(
             }
         }
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun deliveryUpdates() = combine(queueSnapshot, lifecycleForeground, transcriptVisible,
+        sessionStore.sessionDetail(sessionId)) { rows, foreground, visible, detail ->
+        if (deliveries == null || !foreground || !visible || detail?.metadata?.codexRuntime == null) emptyList()
+        else rows.filter { it.scheduledAt == null && (it.receipt?.stage != DeliveryStage.Sending || it.indeterminate) }
+            .mapNotNull { it.localId }
+    }.distinctUntilChanged().flatMapLatest { ids ->
+        flow<Map<String, DeliveryReceipt>> {
+            emit(emptyMap())
+            val tracker = deliveries ?: return@flow
+            if (ids.isEmpty()) return@flow
+            var attempt = 0
+            var waited = 0L
+            var lastMissing = emptySet<String>()
+            val requestedEcho = mutableSetOf<String>()
+            // SSE is authoritative and cancels this flow as soon as the row settles.
+            // Avoid a round trip entirely for the fastest messages.
+            delay(280)
+            while (true) {
+                val result = tracker.check(sessionId, ids)
+                val missing = if (result == null) emptySet() else ids.toSet() - result.keys
+                if (result != null) {
+                    emit(result)
+                    val store = windowStore.value
+                    var needEcho = false
+                    for ((id, receipt) in result) {
+                        if (receipt.invokedAt != null) {
+                            store?.markConsumed(listOf(id), receipt.invokedAt)
+                        } else if (store != null && store.state.value.messages.any {
+                                it.localId == id && it.isOptimistic && it.isQueuedForInvocation
+                            }) {
+                            if (receipt.stage != DeliveryStage.Unconfirmed) {
+                                store.updatePendingSend(id, MessageStatus.Indeterminate, MessageStatus.Queued)
+                            }
+                            if (requestedEcho.add(id)) needEcho = true
+                        }
+                    }
+                    // Only a positive Hub response can say the original ID is absent.
+                    // Wait for two such reads and a grace period, then offer manual
+                    // retry with the same ID. An echoed or invoked message always wins.
+                    if (waited >= 15_000 && store != null) {
+                        for (id in missing.intersect(lastMissing)) {
+                            if (store.updatePendingSend(id, MessageStatus.Indeterminate, MessageStatus.Failed)) {
+                                tracker.finish(sessionId, id)
+                            }
+                        }
+                    }
+                    if (missing.isNotEmpty() && attempt == 2) {
+                        runCatching { store?.reconcileQueuedState() }
+                    } else if (needEcho) {
+                        runCatching { store?.syncTail(ensureAfterCurrent = true) }
+                    }
+                }
+                lastMissing = missing
+                val next = when {
+                    result == null -> 5_000L
+                    result.isNotEmpty() && result.values.all { it.stage == DeliveryStage.Waiting } -> 5_000L
+                    attempt < 3 -> 1_000L
+                    attempt < 8 -> 2_500L
+                    else -> 8_000L
+                }
+                val beforeWarning = result?.values?.filter {
+                    it.ageSec < 15 && it.stage in setOf(DeliveryStage.Hub, DeliveryStage.Mac)
+                }?.minOfOrNull { (15 - it.ageSec) * 1_000L }
+                val interval = minOf(next, beforeWarning ?: next)
+                delay(interval)
+                waited += interval
+                attempt++
+            }
+        }
+    }
+
+    val queuedRows: StateFlow<List<QueuedRowUi>> = if (deliveries == null) queueSnapshot
+        else combine(queueSnapshot, deliveryUpdates()) { rows, receipts ->
+            rows.map { row ->
+                val receipt = row.localId?.let { receipts[it] }
+                if (receipt == null || row.scheduledAt != null) row else row.copy(receipt = receipt)
+            }
+        }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Plan availability updates independently of the transcript pipeline. */
     val codexPlanActions: StateFlow<CodexPlanActions> = combine(
@@ -2493,7 +2575,10 @@ class ChatViewModel(
                 deliveryMode = deliveryMode,
             )
             return try {
-                if (scheduledAt == null) prepareTaskNotification()
+                if (scheduledAt == null) {
+                    if (currentDetail()?.metadata?.codexRuntime != null) deliveries?.track(sessionId, localId)
+                    prepareTaskNotification()
+                }
                 api.sendMessage(sessionId, request)
                 store.updateStatus(localId, successStatus())
                 true
@@ -2501,15 +2586,37 @@ class ChatViewModel(
                 throw cancellation
             } catch (error: Exception) {
                 if (error.isSessionInactive()) {
+                    deliveries?.finish(sessionId, localId)
                     resumeAndRetry(store, request, localId)
                 } else {
-                    store.updateStatus(localId, MessageStatus.Failed)
-                    false
+                    resolveSendError(sessionId, localId, store, error)
                 }
             }
         } finally {
             sendInFlight.value = false
         }
+    }
+
+    private suspend fun resolveSendError(sid: String, id: String, store: MessageWindowStore, error: Exception): Boolean {
+        val tracker = deliveries
+        val ambiguous = error is java.io.IOException || error is app.hapi.data.api.RequestTimedOutException ||
+            error is app.hapi.data.api.ApiError && (error.status >= 500 || error.status == 408)
+        if (tracker != null && ambiguous && id in tracker.pending(sid)) {
+            // A lost HTTP response is not a failed instruction. Read the original
+            // ID before offering retry. No second POST is issued on uncertainty.
+            val receipt = tracker.check(sid, listOf(id))?.get(id)
+            if (receipt != null && receipt.stage != DeliveryStage.Unconfirmed) {
+                if (receipt.invokedAt != null) store.markConsumed(listOf(id), receipt.invokedAt)
+                else store.updatePendingSend(id, MessageStatus.Sending, MessageStatus.Queued)
+                return true
+            }
+            store.updatePendingSend(id, MessageStatus.Sending, MessageStatus.Indeterminate)
+            return store.state.value.messages.any { it.localId == id && (!it.isOptimistic || it.invokedAtOrNull != null) }
+        }
+        if (store.state.value.messages.any { it.localId == id && it.invokedAtOrNull != null }) return true
+        tracker?.finish(sid, id)
+        store.updateStatus(id, MessageStatus.Failed)
+        return false
     }
 
     /** Queued while a turn is active, sent otherwise (web `onMutate` successStatus). */
@@ -2576,13 +2683,15 @@ class ChatViewModel(
 
         var accepted = false
         try {
+            if (request.scheduledAt == null && currentDetail()?.metadata?.codexRuntime != null)
+                deliveries?.track(targetSessionId, localId)
             api.sendMessage(targetSessionId, request)
             targetStore.updateStatus(localId, successStatus())
             accepted = true
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
-            targetStore.updateStatus(localId, MessageStatus.Failed)
+            accepted = resolveSendError(targetSessionId, localId, targetStore, error)
         }
         if (targetSessionId != sessionId) {
             emitSuperseded(targetSessionId)
@@ -2914,6 +3023,7 @@ class ChatViewModel(
         store.removeMessage(localId)
         return try {
             val response = api.cancelMessage(sessionId, messageId)
+            if (response.status == "cancelled" || response.status == "invoked") deliveries?.finish(sessionId, localId)
             val invokedMessage = response.message
             if (response.status == "invoked" && invokedMessage != null) {
                 store.appendOptimistic(invokedMessage.asWindowMessage(MessageStatus.Sent))

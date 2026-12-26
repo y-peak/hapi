@@ -166,6 +166,7 @@ internal fun RemotePage(
             }
             Screen(link, touch, pad, if (fullscreen) null else page, Modifier.padding(horizontal = 12.dp).fillMaxWidth().aspectRatio(1.48f).clip(RoundedCornerShape(18.dp)))
             Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                var showStats by remember(link.offerKey) { mutableStateOf(false) }
                 val transport = when {
                     !link.direct && link.route == "hub" -> "H.264 中转"
                     !link.direct -> "Hub 预览"
@@ -173,8 +174,29 @@ internal fun RemotePage(
                     link.route == "p2p" -> "H.264 直连"
                     else -> "H.264 视频"
                 }
-                Text(if (pad == null) "$transport · 双指缩放" else "滑动画面移动光标", Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val frame = link.frame
+                Column(Modifier.weight(1f).clickable(enabled = frame != null,
+                    onClickLabel = if (showStats) "收起画面详情" else "画面详情") { showStats = !showStats }
+                    .heightIn(min = 48.dp).padding(vertical = 6.dp), verticalArrangement = Arrangement.Center) {
+                    val color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (pad == null) "$transport · 双指缩放" else "滑动画面移动光标",
+                            style = MaterialTheme.typography.labelMedium, color = color)
+                        if (frame != null) Icon(painterResource(R.drawable.ic_sym_info),
+                            if (showStats) "收起画面详情" else "画面详情",
+                            Modifier.padding(start = 5.dp).size(16.dp), tint = color)
+                    }
+                    if (showStats && frame != null) {
+                        val stats = link.videoStats
+                        val metrics = buildList {
+                            add("${frame.width} × ${frame.height}")
+                            stats.fps?.let { add("$it 帧/秒") }
+                            stats.rttMs?.let { add("视频往返 $it ms") }
+                            stats.decodeMs?.let { add("本地解码绘制 $it ms") }
+                        }
+                        Text(metrics.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = color)
+                    }
+                }
                 if (link.control) {
                     Text("远程点按", style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.width(8.dp))

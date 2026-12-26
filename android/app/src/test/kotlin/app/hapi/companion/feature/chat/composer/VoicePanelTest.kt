@@ -9,6 +9,8 @@ import app.hapi.companion.feature.chat.QueuedRowUi
 import app.hapi.companion.feature.chat.attachments.ComposerAttachmentStatus
 import app.hapi.companion.feature.chat.attachments.ComposerAttachmentUi
 import app.hapi.companion.ui.theme.HapiTheme
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.robolectric.annotation.GraphicsMode
 import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -64,6 +66,24 @@ class VoicePanelTest {
         val stopped = compose.runOnIdle { samples }
         compose.mainClock.advanceTimeBy(300)
         compose.runOnIdle { assertEquals(stopped, samples) }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test fun pauseShowsTheRetainedTakeAndOffersResume() {
+        var continued = false
+        compose.setContent {
+            HapiTheme(darkTheme = true, dynamicColor = false) {
+                androidx.compose.material3.Surface {
+                    VoicePanel(DictationState.UploadPaused, { error("not recording") }, {}, { continued = true })
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(30_000)
+        compose.onNodeWithText("录音已保留", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("取消").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/voice-paused.png")
+        compose.onNodeWithText("继续上传").performClick()
+        compose.runOnIdle { check(continued) }
     }
 
     @Test fun fileStaysVisibleThroughVoiceAndCancel() {

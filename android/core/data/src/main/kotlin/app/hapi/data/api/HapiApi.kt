@@ -258,6 +258,15 @@ class HapiApi internal constructor(
 
     suspend fun peakStatus(): String = requestText("GET", url("api", "peak", "status").build())
 
+    suspend fun peakDelivery(sessionId: String, ids: Collection<String>): String {
+        require(ids.size in 1..32)
+        val body = buildJsonObject {
+            put("sid", sessionId)
+            put("ids", kotlinx.serialization.json.JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        }
+        return requestText("POST", url("api", "peak", "delivery").build(), jsonBody(body))
+    }
+
     suspend fun peakTasks(ids: Collection<String>): String = requestText(
         "POST", url("api", "peak", "tasks").build(),
         kotlinx.serialization.json.JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) })
@@ -282,13 +291,14 @@ class HapiApi internal constructor(
         return requestText("GET", endpoint.build(), tier = CallTimeoutTier.ARCHIVE)
     }
 
-    suspend fun peakPreview(sessionId: String, kind: String, ref: String): String {
+    suspend fun peakPreview(sessionId: String, kind: String, ref: String, progress: (Long, Long) -> Unit = { _, _ -> }): String {
         val body = buildJsonObject {
             put("sid", sessionId)
             put("kind", kind)
             put("ref", ref)
         }
-        return requestText("POST", url("api", "peak", "preview").build(), jsonBody(body))
+        return executeRaw("POST", url("api", "peak", "preview").build(), jsonBody(body),
+            client, CallTimeoutTier.ARCHIVE, previewProgress = progress)
     }
 
     suspend fun peakMonitor(): String = requestText("GET", url("api", "peak", "monitor").build(), tier = CallTimeoutTier.ARCHIVE)
@@ -407,6 +417,7 @@ class HapiApi internal constructor(
         baseClient: OkHttpClient,
         tier: CallTimeoutTier,
         operation: String? = null,
+        previewProgress: ((Long, Long) -> Unit)? = null,
     ): String {
         val (callClient, timeoutMs) = resolveClientAndTimeout(method, baseClient, tier)
         val request = Request.Builder().url(url).method(method, body).apply {
@@ -416,9 +427,14 @@ class HapiApi internal constructor(
         val startedNanos = System.nanoTime()
         try {
             return call.consume { response ->
-                val text = response.body?.string().orEmpty()
-                if (!response.isSuccessful) throw ApiError.from(response.code, text)
-                text
+                val body = response.body
+                if (previewProgress != null && body != null && response.isSuccessful) {
+                    readPreview(body.byteStream(), body.contentLength(), previewProgress)
+                } else {
+                    val text = body?.string().orEmpty()
+                    if (!response.isSuccessful) throw ApiError.from(response.code, text)
+                    text
+                }
             }
         } catch (cancellation: CancellationException) {
             throw cancellation

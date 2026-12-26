@@ -250,6 +250,11 @@ class RemotePageTest {
         compose.onNodeWithText("无线麦").assertIsNotEnabled()
         compose.onNodeWithText("文件").assertIsNotEnabled()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/remote-media.png")
+        compose.onNodeWithContentDescription("画面详情").performClick()
+        compose.onNodeWithText("480 × 270", substring = true).assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/remote-quality.png")
+        compose.onNodeWithContentDescription("收起画面详情").performClick()
+        assertTrue(commands.isEmpty())
         screen.performTouchInput { click(center) }
         assertTrue(commands.isEmpty())
         compose.onNode(isToggleable()).performClick()

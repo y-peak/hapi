@@ -1,5 +1,6 @@
 package app.hapi.companion.fcm
 
+import androidx.core.content.edit
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
@@ -13,6 +14,8 @@ import app.hapi.companion.feature.sessions.currentQuestions
 import app.hapi.protocol.wire.SessionSummary
 import app.hapi.data.push.PushPayload
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import app.hapi.companion.di.HubGraph
 import app.hapi.companion.push.PushBinding
 import kotlinx.coroutines.CancellationException
@@ -29,6 +32,7 @@ import org.json.JSONObject
 
 internal enum class SyncStatus(val label: Int) {
     Approval(R.string.peak_task_approval), Reply(R.string.peak_task_reply),
+    Delayed(R.string.peak_delivery_alert), Waiting(R.string.peak_delivery_waiting),
     Running(R.string.peak_task_running), Checking(R.string.peak_task_checking),
     Reconnecting(R.string.peak_task_reconnecting), Done(R.string.peak_task_completed_label)
 }
@@ -59,6 +63,7 @@ class TaskSyncService : Service() {
     private fun now() = SystemClock.elapsedRealtime() / 1000
 
     private var shown = emptyList<SyncLine>()
+    private val lastSubmission = mutableMapOf<String, Long>()
 
     private fun showTasks(hub: HubGraph, states: Map<String, SyncLine>, reconnecting: Boolean = false) {
         val ids = tasks.ids
@@ -68,7 +73,9 @@ class TaskSyncService : Service() {
                 val row = hub.sessionStore.sessions.value.firstOrNull { it.id == id }
                 syncLine(id, row, emptySet(), row?.thinking == true)
             }
-            if (reconnecting) line.copy(status = SyncStatus.Reconnecting) else line
+            if (reconnecting && line.status in setOf(SyncStatus.Checking, SyncStatus.Running)) {
+                line.copy(status = SyncStatus.Reconnecting)
+            } else line
         }
         if (lines == shown) return
         val notification = PushNotifications.taskSync(this, lines)
@@ -88,11 +95,17 @@ class TaskSyncService : Service() {
         if (owner !== hub) {
             polling?.cancel()
             clearAlerts()
+            lastSubmission.clear()
             owner = hub
             tasks = TaskTracker()
             shown = emptyList()
         }
-        tasks.watch(intent.getStringArrayExtra("ids").orEmpty().toList(), intent.getLongExtra("since", now()))
+        val ids = intent.getStringArrayExtra("ids").orEmpty().toList()
+        tasks.watch(ids, intent.getLongExtra("since", now()))
+        for (id in ids) {
+            val since = hub.deliveries.pendingSince(id) ?: continue
+            if (lastSubmission.put(id, since) != since) tasks.pending(id, now())
+        }
         try {
             showTasks(hub, shown.associateBy { it.id })
         } catch (_: RuntimeException) {
@@ -109,6 +122,7 @@ class TaskSyncService : Service() {
             val fresh = syncApprovals(hub)
             val summaries = fresh ?: hub.sessionStore.sessions.value.associateBy { it.id }
             val states = mutableMapOf<String, SyncLine>()
+            var incomplete = false
             try {
                 for (ids in tasks.ids.chunked(16)) {
                     val inspectQuestions = ids.any { id ->
@@ -117,11 +131,33 @@ class TaskSyncService : Service() {
                         } == true
                     }
                     val api = hub.session.api
-                    val response = JSONObject(if (inspectQuestions) api.peakQuestions(ids) else api.peakTasks(ids))
+                    // The Hub may know about a stalled input even when native status times out.
+                    // Check pending IDs independently, without serializing one timeout per chat.
+                    val (response, checked) = coroutineScope {
+                        val turns = async {
+                            try {
+                                withTimeoutOrNull(6_000) {
+                                    JSONObject(if (inspectQuestions) api.peakQuestions(ids) else api.peakTasks(ids))
+                                }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                        val pending = ids.filter { hub.deliveries.pending(it).isNotEmpty() }
+                        val checks = pending.chunked(3).flatMap { batch ->
+                            batch.map { id -> async { id to withTimeoutOrNull(4_500) { hub.deliveries.check(id) } } }
+                                .map { it.await() }
+                        }.toMap()
+                        (turns.await() ?: JSONObject()) to checks
+                    }
                     currentCoroutineContext().ensureActive()
                     if (graph.activeHubGraph.value !== hub) return stopSelf()
-                    check(response.getBoolean("ok"))
-                    val rows = response.getJSONObject("states")
+                    val offline = response.optBoolean("offline")
+                    val valid = response.optBoolean("ok") && response.optJSONObject("states") != null
+                    if (!offline && !valid) incomplete = true
+                    val rows = if (valid) response.getJSONObject("states") else JSONObject()
                     for (id in ids) {
                         val row = rows.optJSONObject(id)
                         // A failed fetch is unknown. A completed / missing turn is definitive.
@@ -129,7 +165,24 @@ class TaskSyncService : Service() {
                         val summary = summaries[id]
                         val running = row?.optString("status") == "inProgress"
                         val line = syncLine(id, summary, confirmed, running)
-                        states[id] = if (row == null) line.copy(status = SyncStatus.Checking) else line
+                        val receipts = checked[id]
+                        val pending = hub.deliveries.pending(id)
+                        val delayed = pending.filter { receipts?.get(it)?.issue != null }
+                        val priority = line.status == SyncStatus.Approval || line.status == SyncStatus.Reply
+                        states[id] = when {
+                            priority -> line
+                            delayed.isNotEmpty() -> line.copy(status = SyncStatus.Delayed)
+                            running && pending.any { receipts?.get(it)?.stage ==
+                                app.hapi.companion.feature.chat.DeliveryStage.Waiting } -> line.copy(status = SyncStatus.Waiting)
+                            row == null -> line.copy(status = SyncStatus.Checking)
+                            else -> line
+                        }
+                        if (!graph.foreground && !priority && delayed.count { hub.deliveries.claimAlert(id, it) } > 0) {
+                            PushNotifications.deliveryDelayed(this, id, summary?.metadata?.name)
+                        } else if (pending.isEmpty() && lastSubmission.remove(id) != null) {
+                            PushNotifications.cancel(this, "delivery-$id")
+                        }
+                        if (!valid && !offline) continue
                         if (fresh != null || confirmed.isEmpty()) {
                             questions.update(id, fresh?.get(id), confirmed, graph.foreground,
                                 { PushNotifications.question(this, it, summary?.metadata?.name) }, ::cancelQuestion)
@@ -142,16 +195,20 @@ class TaskSyncService : Service() {
                         val turn = row.getString("id")
                         val age = if (row.isNull("completedAt")) null else
                             response.getLong("now") - row.getLong("completedAt")
-                        if (tasks.sample(id, turn, row.getString("status"), age, now())) {
+                        val startedAge = if (row.isNull("startedAt")) null else
+                            response.getLong("now") - row.getLong("startedAt")
+                        if (tasks.sample(id, turn, row.getString("status"), age, now(),
+                                awaitingDelivery = pending.isNotEmpty(), startedAge = startedAge)) {
                             val prefs = getSharedPreferences("peak-task-alerts", MODE_PRIVATE)
                             if (prefs.getString(id, null) != turn) {
                                 PushNotifications.taskComplete(this, id, summary?.metadata?.name)
-                                prefs.edit().putString(id, turn).apply()
+                                prefs.edit { putString(id, turn) }
                             }
                         }
                     }
                 }
-                retry = 0
+                retry = if (incomplete) retry + 1 else 0
+                if (retry >= 10) break
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

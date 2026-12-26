@@ -36,6 +36,7 @@ internal fun VoicePanel(
     val recording = state as? DictationState.Recording
     val label = when (state) {
         is DictationState.Recording -> stringResource(if (forAnswer) R.string.question_voice_listening else R.string.voice_listening)
+        DictationState.UploadPaused -> stringResource(R.string.peak_voice_waiting)
         DictationState.Transcribing -> stringResource(R.string.voice_transcribing)
         else -> stringResource(R.string.voice_starting)
     }
@@ -59,13 +60,17 @@ internal fun VoicePanel(
                 }
                 if (recording != null) {
                     MicHistory(recording.startedAtMs, level, ink)
-                } else {
+                } else if (state != DictationState.UploadPaused) {
                     Box(Modifier.fillMaxWidth().height(34.dp), contentAlignment = Alignment.Center) {
                         LinearProgressIndicator(Modifier.fillMaxWidth(.65f))
                     }
                 }
             }
-            if (recording != null) {
+            if (state == DictationState.UploadPaused) {
+                Button(onClick = onFinish, contentPadding = PaddingValues(horizontal = 14.dp)) {
+                    Text(stringResource(R.string.peak_voice_resume))
+                }
+            } else if (recording != null) {
                 FilledIconButton(onClick = onFinish) {
                     Icon(painterResource(R.drawable.ic_sym_check),
                         stringResource(if (forAnswer) R.string.question_voice_fill else R.string.chat_composer_stop_recording), Modifier.size(20.dp))

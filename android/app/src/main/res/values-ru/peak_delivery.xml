@@ -1,0 +1,18 @@
+<resources>
+    <string name="peak_delivery_sending">Отправка в Hub</string>
+    <string name="peak_delivery_hub">Получено в Hub</string>
+    <string name="peak_delivery_mac">Получено на Mac</string>
+    <string name="peak_delivery_waiting">Ожидание предыдущей задачи</string>
+    <string name="peak_delivery_invoked">Выполняется</string>
+    <string name="peak_delivery_unknown">Нет подтверждения. Проверьте статус перед повторной отправкой</string>
+    <string name="peak_delivery_late">%1$s · %2$d с</string>
+    <string name="peak_delivery_await_mac">Нет подтверждения от Mac</string>
+    <string name="peak_delivery_await_codex">Ожидание запуска Codex</string>
+    <string name="peak_delivery_offline">Индекс Mac не в сети</string>
+    <string name="peak_delivery_bridge">Сеанс отключён</string>
+    <string name="peak_delivery_codex">Codex не отвечает</string>
+    <string name="peak_delivery_timeout">Истекло время проверки папки</string>
+    <string name="peak_delivery_denied">Разрешите доступ к папке на Mac</string>
+    <string name="peak_delivery_missing">Папка проекта не найдена</string>
+    <string name="peak_delivery_alert">Доставка не подтверждена</string>
+</resources>

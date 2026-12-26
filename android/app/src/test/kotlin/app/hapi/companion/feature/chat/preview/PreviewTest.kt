@@ -53,7 +53,7 @@ class PreviewTest {
         val visible = androidx.compose.runtime.mutableStateOf(true)
         val count = java.util.concurrent.atomic.AtomicInteger()
         val media = app.hapi.companion.feature.chat.ChatMedia(loader, { "https://fixture.invalid/a" },
-            preview = { _, _ ->
+            preview = { _, _, _ ->
                 if (count.incrementAndGet() == 1) """{"ok":false}"""
                 else """{"ok":true,"body":"$encoded","changed":true}"""
             })
@@ -75,6 +75,25 @@ class PreviewTest {
         compose.onNodeWithContentDescription("mock.png").assertIsDisplayed()
         assertEquals(2, count.get())
         loader.shutdown()
+    }
+
+    @Test fun visibleTransferShowsRealProgressThenAnActionablePrivateFailure() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        compose.setContent {
+            HapiTheme(darkTheme = true) {
+                PreviewDialog(Page("示例", "demo.html"), { _, _, progress ->
+                    progress(23L, 100L)
+                    gate.await()
+                    """{"ok":false,"reason":"missing"}"""
+                }) {}
+            }
+        }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("23%", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/preview-download.png")
+        gate.complete(Unit)
+        compose.waitUntil(5000) { compose.onAllNodesWithText("原文件", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("重试").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/preview-missing.png")
     }
 
     @Test fun isolatedResources() {
@@ -110,7 +129,7 @@ class PreviewTest {
         val count = java.util.concurrent.atomic.AtomicInteger()
         compose.setContent {
             HapiTheme {
-                PreviewDialog(Page("测试", "index.html"), { _, _ ->
+                PreviewDialog(Page("测试", "index.html"), { _, _, _ ->
                     when (count.incrementAndGet()) {
                         2 -> throw java.io.IOException("offline")
                         3 -> throw app.hapi.data.api.ApiError(403)
@@ -134,7 +153,7 @@ class PreviewTest {
 
     @Test fun fetchAndRenderSource() {
         val doc = kotlinx.coroutines.runBlocking {
-            readPage(Page("mock", "index.html")) { _, _ ->
+            readPage(Page("mock", "index.html")) { _, _, _ ->
                 """{"ok":true,"html":"<html>预览</html>","assets":[{"path":"a.js","mime":"application/javascript","body":"YWJj"}]}"""
             }
         }

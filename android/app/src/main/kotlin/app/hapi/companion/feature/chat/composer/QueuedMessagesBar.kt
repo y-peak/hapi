@@ -53,6 +53,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.hapi.companion.R
+import app.hapi.companion.feature.chat.DeliveryIssue
+import app.hapi.companion.feature.chat.DeliveryReceipt
+import app.hapi.companion.feature.chat.DeliveryStage
 import app.hapi.companion.feature.chat.QueuedRowUi
 import app.hapi.companion.ui.theme.HapiTheme
 import app.hapi.companion.ui.theme.HapiTypography
@@ -115,6 +118,30 @@ fun QueuedMessagesBar(
     }
 }
 
+@Composable
+private fun deliveryLabel(delivery: DeliveryReceipt): String {
+    val issue = when (delivery.issue) {
+        DeliveryIssue.AgentOffline -> R.string.peak_delivery_offline
+        DeliveryIssue.BridgeOffline -> R.string.peak_delivery_bridge
+        DeliveryIssue.CodexTimeout -> R.string.peak_delivery_codex
+        DeliveryIssue.DirectoryTimeout -> R.string.peak_delivery_timeout
+        DeliveryIssue.Denied -> R.string.peak_delivery_denied
+        DeliveryIssue.Missing -> R.string.peak_delivery_missing
+        DeliveryIssue.AwaitingMac -> R.string.peak_delivery_await_mac
+        DeliveryIssue.AwaitingCodex -> R.string.peak_delivery_await_codex
+        null -> null
+    }
+    if (issue != null) return stringResource(R.string.peak_delivery_late, stringResource(issue), delivery.ageSec)
+    return stringResource(when (delivery.stage) {
+        DeliveryStage.Sending -> R.string.peak_delivery_sending
+        DeliveryStage.Hub -> R.string.peak_delivery_hub
+        DeliveryStage.Mac -> R.string.peak_delivery_mac
+        DeliveryStage.Waiting -> R.string.peak_delivery_waiting
+        DeliveryStage.Invoked -> R.string.peak_delivery_invoked
+        DeliveryStage.Unconfirmed -> R.string.peak_delivery_unknown
+    })
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun QueuedRow(
@@ -162,11 +189,16 @@ private fun QueuedRow(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (row.indeterminate) {
+                if (row.indeterminate || row.receipt != null) {
+                    val delivery = row.receipt ?: DeliveryReceipt(DeliveryStage.Unconfirmed)
+                    val alert = delivery.issue != null || delivery.stage == DeliveryStage.Unconfirmed
                     Text(
-                        text = "Delivery outcome unknown",
+                        text = deliveryLabel(delivery),
                         style = HapiTypography.caption,
-                        color = MaterialTheme.colorScheme.error,
+                        color = if (alert) MaterialTheme.colorScheme.error else secondary,
+                        maxLines = if (alert) 3 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("chat-delivery"),
                     )
                 }
                 row.scheduledAt?.let { scheduledAt ->

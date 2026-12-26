@@ -13,6 +13,7 @@ internal object TaskCards {
     private fun badge(status: SyncStatus) = when (status) {
         SyncStatus.Running -> Badge(R.color.task_sky, R.drawable.task_sky, R.drawable.task_wave_1)
         SyncStatus.Reply -> Badge(R.color.task_iris, R.drawable.task_iris, R.drawable.ic_sym_chat_bubble)
+        SyncStatus.Delayed -> Badge(R.color.task_amber, R.drawable.task_amber, R.drawable.ic_sym_refresh)
         SyncStatus.Approval -> Badge(R.color.task_amber, R.drawable.task_amber, R.drawable.ic_peak_shield)
         SyncStatus.Done -> Badge(R.color.task_mint, R.drawable.task_mint, R.drawable.ic_sym_check_circle)
         else -> Badge(R.color.task_gray, R.drawable.task_gray, R.drawable.ic_sym_refresh)

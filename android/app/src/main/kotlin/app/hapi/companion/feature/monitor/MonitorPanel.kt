@@ -121,6 +121,18 @@ private fun clock(seconds: Long) = when {
     }
 }
 
+private fun JSONObject.queueAge(): String {
+    val count = optInt("queued")
+    return if (count <= 0 || isNull("oldestSec")) "$count 条" else "$count 条 · 最早已等 " + clock(optLong("oldestSec"))
+}
+
+private fun JSONObject.workspaceIssue(): String? = when (optString("workspace")) {
+    "timeout" -> "项目目录读取超时，其他项目可继续使用"
+    "denied" -> "未获项目目录读取权限，请在 Mac 核对授权"
+    "missing" -> "找不到项目目录，请检查磁盘连接"
+    else -> null
+}
+
 private fun JSONObject.status() = when (label("state")) {
     "running" -> "进行中"
     "tool" -> "执行工具"
@@ -132,6 +144,7 @@ private fun JSONObject.status() = when (label("state")) {
 
 @Composable private fun Live(c: MonitorController, rows: List<JSONObject>, now: Long, meter: DeliveryMeter) {
     val active = rows.filter { it.busy() }
+    val queued = rows.filter { it.optInt("queued") > 0 }.sortedByDescending { it.optLong("oldestSec") }
     val wait = active.count { it.waiting() }
     val recent = rows.filter { it.latest() != null }.maxByOrNull { it.latest()!!.optLong("last") }
     val target = active.filterNot { it.waiting() }.maxByOrNull { it.latest()?.optLong("last") ?: 0 } ?: recent
@@ -153,8 +166,29 @@ private fun JSONObject.status() = when (label("state")) {
         Hint(if (row.waiting()) "请在会话中处理" else if (t != null && t.isNull("end"))
             "本轮输出 " + count(t.optLong("output")) + " tokens" else "等待本轮统计")
     }
+    if (queued.isNotEmpty()) {
+        Title("等待执行")
+        for (row in queued) Block({ c.selected = row.label("sid") }) {
+            val issue = row.workspaceIssue()
+            val stalled = row.optLong("oldestSec") >= 15 && !row.busy()
+            Split(row.label("title"), row.queueAge(), if (stalled) colors.error else colors.primary)
+            if (issue != null) Hint(issue)
+            else if (stalled) Hint("执行尚未确认，请进入会话核对")
+        }
+    }
     if (c.data?.has("mac") == true || c.data?.has("hub") == true || rows.any { it.has("process") }) Block {
         Title("连接与设备")
+        val mac = c.data?.optJSONObject("mac")
+        if (mac?.has("agent") == true) {
+            Split("Mac 索引", if (mac.optString("agent") == "online") "在线" else "离线")
+            val codex = when (mac.optString("codex")) {
+                "ok" -> "响应正常"
+                "timeout" -> "响应超时"
+                "unavailable" -> "暂不可用"
+                else -> "未检测"
+            }
+            Split("Codex 服务", codex, if (codex in listOf("响应超时", "暂不可用")) colors.error else colors.onSurface)
+        }
         for ((key, name) in listOf("mac" to "Mac", "hub" to "Hub")) {
             val node = c.data?.optJSONObject(key) ?: continue
             Split(name, "负载 " + node.optDouble("load") + " / " + node.optInt("cores") + " 核  ·  可用 " + node.optLong("disk") + " GiB")
@@ -201,7 +235,8 @@ private fun describe(t: JSONObject) = listOf(t.label("model"), effort(t.label("e
             }
             if (!t.isNull("first")) Split("首个 Token", count(t.optLong("first")) + " ms")
         }
-        if (action == null && !row.isNull("queued")) Split("排队消息", row.optInt("queued").toString() + " 条")
+        if (action == null && !row.isNull("queued")) Split("排队消息", row.queueAge())
+        if (action == null) row.workspaceIssue()?.let { Hint(it) }
         if (lag != null) Split("Hub 至手机", "≈ $lag ms")
         if (action == null) row.optJSONObject("process")?.let { process ->
             Split("Mac 会话进程", "CPU " + decimal(process.optDouble("cpu")) +

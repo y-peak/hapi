@@ -4,6 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RemoteTest {
+    @Test fun videoStatsOnlyCountPresentedFramesAndResetAfterSwitchOrStall() {
+        val meter = FrameMeter()
+        assertNull(meter.presented("p2p", 0, 30, 18).fps)
+        for (i in 1..4) assertNull(meter.presented("p2p", i*200L, 30L+3*i, 18).fps)
+        val result = meter.presented("p2p", 1_000, 45, 18)
+        assertEquals(15, result.fps)
+        assertEquals(18, result.rttMs)
+        assertNull(meter.presented("turn", 1_100, 47, 180).fps)
+        assertNull(meter.presented("turn", 1_300, 1, 180).fps)
+        assertNull(meter.presented("turn", 4_800, 25, 180).fps)
+        val relay = meter.relayed(4_900, 30)
+        assertNull(relay.rttMs)
+        assertEquals(30L, relay.decodeMs)
+        assertNull(relay.fps)
+        for (i in 1..9) meter.relayed(4_900L + i*100, 30)
+        assertEquals(10, meter.relayed(5_900, 30).fps)
+        meter.clear()
+        assertNull(meter.relayed(6_100, 20).fps)
+    }
+
     @Test fun offlineStatusUsesOnlyKnownReasonsAndBoundedTimes() {
         assertEquals("Mac 已锁屏", offlineStatus("locked", true))
         assertEquals("共享已到期", offlineStatus("expired", false))

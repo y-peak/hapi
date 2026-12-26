@@ -149,6 +149,21 @@ class MonitorTest {
         assertTrue(c.shown)
     }
 
+    @Test fun idleQueueAndHealthAreVisibleWithoutFakeActivity() {
+        val c = MonitorController().apply {
+            open()
+            data = JSONObject("""{"at":10,"ok":true,"mac":{"load":1,"cores":8,"disk":440,
+                "agent":"online","codex":"timeout"},"sessions":[{"sid":"s","state":"idle","title":"项目一",
+                "queued":1,"oldestSec":23,"workspace":"timeout","report":{}}]}""")
+        }
+        val balance = DeepSeekBalance { """{"ok":false}""" }
+        val meter = DeliveryMeter()
+        compose.setContent { HapiTheme(darkTheme = true) { MonitorPanel(c, meter, balance) {} } }
+        compose.onNodeWithText("1 条 · 最早已等 23 秒").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("响应超时").performScrollTo().assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/delivery-monitor.png")
+    }
+
     @Test fun light() = view(false)
     @Test fun night() = view(true)
 }

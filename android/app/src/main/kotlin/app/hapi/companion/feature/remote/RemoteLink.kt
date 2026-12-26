@@ -106,6 +106,13 @@ internal class RemoteLink(
         private set
     var route by mutableStateOf("")
         private set
+    private val meter = FrameMeter()
+    var videoStats by mutableStateOf(VideoStats())
+        private set
+    private fun clearVideoStats() {
+        meter.clear()
+        videoStats = VideoStats()
+    }
     private var switching = false
     private var lastFrame = 0L
     private var peerCurrent = false
@@ -162,6 +169,7 @@ internal class RemoteLink(
         val now = SystemClock.elapsedRealtime()
         if (width !in 1..4096 || height !in 1..4096 || now - time > 2500) return
         route = "hub"
+        videoStats = meter.relayed(now, now - time)
         frame = Frame(id, null, time, width, height)
         lastFrame = now
         firstPacket = 0L
@@ -185,6 +193,7 @@ internal class RemoteLink(
     private fun restartPeer() {
         allowRelay(false)
         offerKey = token()
+        clearVideoStats()
         route = ""
         offer = null
         answer = null
@@ -220,13 +229,14 @@ internal class RemoteLink(
         val width = video.optInt("width")
         val height = video.optInt("height")
         if (width !in 1..4096 || height !in 1..4096) return
-        route = video.optString("route")
+        route = video.optString("route").takeIf { it == "p2p" || it == "turn" } ?: "rtc"
         val prev = frame
         if (!direct || prev == null || prev.width != width || prev.height != height) {
             frame = Frame("", null, 0L, width, height)
             control = false
         }
         lastFrame = SystemClock.elapsedRealtime()
+        videoStats = meter.presented(route, lastFrame, video.optLong("count"), video.optInt("rttMs", -1))
         directAt = lastFrame
         if (!direct) stopVideo()
         direct = true
@@ -352,6 +362,7 @@ internal class RemoteLink(
         stopVideo()
         epoch++
         peerCurrent = false
+        clearVideoStats()
         route = ""
         directAt = -10000L
         direct = false
@@ -483,6 +494,7 @@ internal class RemoteLink(
                         if (update.has("image") && !direct) {
                             val image = withContext(Dispatchers.Default) { decode(update) }
                             if (epoch != expectedEpoch || direct) continue
+                            if (route.isNotEmpty()) clearVideoStats()
                             route = ""
                             frame = image
                             lastFrame = SystemClock.elapsedRealtime()
@@ -492,6 +504,7 @@ internal class RemoteLink(
                             status = "Mac 未传回画面，请检查录屏权限"
                             break
                         }
+                        if (age > 2500 && videoStats != VideoStats()) clearVideoStats()
                         if (age > 6000 && frame != null) invalidateFrame()
                         control = window.isEmpty() && frame?.let {
                             it.id.isNotBlank() && SystemClock.elapsedRealtime() - it.time <= 4000

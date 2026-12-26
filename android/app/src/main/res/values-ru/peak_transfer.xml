@@ -1,0 +1,10 @@
+<resources>
+    <string name="peak_voice_waiting">Загрузка приостановлена · Запись сохранена</string>
+    <string name="peak_voice_resume">Продолжить</string>
+    <string name="peak_upload_confirm">Ждём ответа</string>
+    <string name="peak_upload_mac">Mac недоступен · Повторить</string>
+    <string name="peak_upload_login">Войдите снова</string>
+    <string name="peak_upload_access">Нет доступа</string>
+    <string name="peak_upload_large">Файл слишком большой</string>
+    <string name="peak_upload_busy">Сервер занят · Повторить</string>
+</resources>

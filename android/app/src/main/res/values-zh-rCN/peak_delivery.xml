@@ -1,0 +1,18 @@
+<resources>
+    <string name="peak_delivery_sending">正在发送</string>
+    <string name="peak_delivery_hub">Hub 已收</string>
+    <string name="peak_delivery_mac">Mac 已接收</string>
+    <string name="peak_delivery_waiting">等上一轮结束</string>
+    <string name="peak_delivery_invoked">正在执行</string>
+    <string name="peak_delivery_unknown">结果未确认，请勿重复发送</string>
+    <string name="peak_delivery_late">%1$s · %2$d 秒</string>
+    <string name="peak_delivery_await_mac">Mac 尚未确认</string>
+    <string name="peak_delivery_await_codex">Codex 尚未执行</string>
+    <string name="peak_delivery_offline">Mac 索引离线</string>
+    <string name="peak_delivery_bridge">会话连接已断开</string>
+    <string name="peak_delivery_codex">Codex 暂未响应</string>
+    <string name="peak_delivery_timeout">项目目录读取超时</string>
+    <string name="peak_delivery_denied">请在 Mac 允许访问项目目录</string>
+    <string name="peak_delivery_missing">找不到项目目录</string>
+    <string name="peak_delivery_alert">消息尚未确认</string>
+</resources>

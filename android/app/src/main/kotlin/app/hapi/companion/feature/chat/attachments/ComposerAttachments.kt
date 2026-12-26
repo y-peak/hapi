@@ -355,7 +355,7 @@ class ComposerAttachments(
                 } catch (error: Exception) {
                     failure = when (error) {
                         is app.hapi.data.api.ApiError -> "HTTP ${error.status}"
-                        is java.net.SocketTimeoutException -> "Timeout"
+                        is java.net.SocketTimeoutException, is app.hapi.data.api.RequestTimedOutException -> "Timeout"
                         is java.io.IOException -> "Network"
                         else -> null
                     }

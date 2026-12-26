@@ -43,6 +43,12 @@ internal fun buildQueuedRows(
             canSteer = canAct && thinking && row.wire.scheduledAt == null
                 && row.status != MessageStatus.Indeterminate,
             indeterminate = row.status == MessageStatus.Indeterminate,
+            receipt = when {
+                row.wire.scheduledAt != null -> null
+                row.status == MessageStatus.Indeterminate -> DeliveryReceipt(DeliveryStage.Unconfirmed)
+                row.isOptimistic && row.status == MessageStatus.Sending -> DeliveryReceipt(DeliveryStage.Sending)
+                else -> DeliveryReceipt(DeliveryStage.Hub)
+            },
         )
     }
 }

@@ -34,6 +34,9 @@ async function probe() {
                 bytes:stream.bytesReceived, codec:stats.get(stream.codecId).mimeType }
         })
         console.log(result)
+        if (!(result.count > 0) || (result.rttMs !== undefined && (!Number.isInteger(result.rttMs) || result.rttMs < 0))) {
+            throw Error('Missing presented frame count or invalid round trip')
+        }
         if (result.codec!=='video/H264' || result.frames<30 || result.width!==640 || result.height!==360 ||
             (fs.existsSync(dir+'/ice') && result.route!=='turn')) throw Error('Unexpected video result')
         const packets = JSON.parse(fs.readFileSync(dir+'/packets','utf8'))

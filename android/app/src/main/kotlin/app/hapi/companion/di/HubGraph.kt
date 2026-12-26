@@ -1,5 +1,6 @@
 package app.hapi.companion.di
 
+import androidx.core.content.edit
 import app.hapi.companion.feature.home.HomeTabSelection
 import app.hapi.companion.feature.chat.attachments.AttachmentVault
 import app.hapi.companion.feature.chat.attachments.ComposerAttachments
@@ -54,6 +55,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -222,7 +224,16 @@ class HubGraph(
 
     val machineStore: MachineStore = MachineStore(session.api, scope, snapshotDir)
 
-    private val readNamespace = credentialStore.get(session.hubUrl)?.jwt?.let { JwtPeek.peek(it)?.ns }
+    private val account = credentialStore.get(session.hubUrl)?.jwt?.let(JwtPeek::peek)
+    private val readNamespace = account?.ns
+    internal val deliveries by lazy {
+        val prefs = context.getSharedPreferences("peak-delivery", Context.MODE_PRIVATE)
+        val key = listOf(session.hubUrl, readNamespace, account?.uid).joinToString("|")
+        app.hapi.companion.feature.chat.DeliveryTracker(
+            prefs.getStringSet(key, emptySet()).orEmpty().toSet(),
+            { saved -> prefs.edit { putStringSet(key, saved) } }, session.api::peakDelivery,
+        )
+    }
     val lastSeenStore: LastSeenStore = LastSeenStore(scope, snapshotDir, namespace = readNamespace)
 
     private fun configureReadState() {
@@ -288,6 +299,39 @@ class HubGraph(
         override fun onMessageEvent(scope: SseSubscriptionKey, event: SyncEvent) {
             storeTargets.onMessageEvent(scope, event)
             deliveryMeter.observe(event)
+            when (event) {
+                is SyncEvent.MessagesConsumed -> settle(event.sessionId, event.localIds)
+                is SyncEvent.MessageCancelled -> event.localId?.let { settle(event.sessionId, listOf(it)) }
+                else -> Unit
+            }
+        }
+    }
+
+    private fun settle(sid: String, ids: List<String>) {
+        val pending = deliveries.pending(sid)
+        if (pending.isEmpty()) return
+        for (id in ids) deliveries.finish(sid, id)
+        if (deliveries.pending(sid).isEmpty()) {
+            app.hapi.companion.fcm.PushNotifications.cancel(deliveryContext, "delivery-$sid")
+        }
+    }
+
+    private val deliveryContext = context.applicationContext
+
+    // Foreground recovery is a bounded read, including after process death.
+    // It never creates a foreground service solely for a stale pending ID.
+    init {
+        scope.launch {
+            lifecycleForeground.collectLatest { visible ->
+                if (visible) for (sid in deliveries.sessions()) {
+                    val rows = deliveries.check(sid) ?: continue
+                    val store = messageWindows.peek(sid)
+                    for ((id, row) in rows) row.invokedAt?.let { store?.markConsumed(listOf(id), it) }
+                    if (deliveries.pending(sid).isEmpty()) {
+                        app.hapi.companion.fcm.PushNotifications.cancel(context, "delivery-$sid")
+                    }
+                }
+            }
         }
     }
 

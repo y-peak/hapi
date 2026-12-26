@@ -1,0 +1,21 @@
+<resources>
+    <string name="question_voice">音声で回答</string>
+    <string name="question_voice_closed">質問が変更されたか終了しました。送信していません。</string>
+    <string name="question_voice_listening">録音中 · ✓ で回答に入力</string>
+    <string name="question_voice_fill">録音を終了して回答に入力</string>
+    <string name="voice_rating">文字起こし</string>
+    <string name="voice_correct">正確</string>
+    <string name="voice_wrong">不正確</string>
+    <string name="voice_discarded">一時録音を削除しました</string>
+    <string name="voice_archiving">Mac への保存待ち</string>
+    <string name="voice_expired">録音の保存期限が切れました</string>
+    <string name="voice_rate_failed">送信できませんでした。もう一度お試しください。</string>
+    <string name="voice_listening">録音中 · ✓ で入力</string>
+    <string name="voice_starting">マイクを起動中</string>
+    <string name="voice_transcribing">文字起こし中</string>
+    <string name="chat_queued_files">添付ファイル %1$d 件 · %2$s</string>
+    <string name="chat_edit_files_unavailable">一部のファイルを復元できませんでした。メッセージはキューに残っています。添付ファイルと予約時刻をご確認ください。</string>
+    <string name="chat_upload_timeout">タイムアウト · 再試行</string>
+    <string name="chat_upload_network">オフライン · 再試行</string>
+    <string name="chat_upload_status">%1$s · 再試行</string>
+</resources>

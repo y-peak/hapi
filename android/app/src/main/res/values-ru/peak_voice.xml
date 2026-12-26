@@ -1,0 +1,21 @@
+<resources>
+    <string name="question_voice">Продиктовать ответ</string>
+    <string name="question_voice_closed">Вопрос изменён или закрыт. Ничего не отправлено.</string>
+    <string name="question_voice_listening">Идёт запись · Нажмите ✓ для вставки</string>
+    <string name="question_voice_fill">Завершить запись и вставить ответ</string>
+    <string name="voice_rating">Расшифровка</string>
+    <string name="voice_correct">Точно</string>
+    <string name="voice_wrong">Неточно</string>
+    <string name="voice_discarded">Временная запись удалена</string>
+    <string name="voice_archiving">Ожидает сохранения на Mac</string>
+    <string name="voice_expired">Срок хранения записи истёк</string>
+    <string name="voice_rate_failed">Не удалось отправить. Повторите попытку.</string>
+    <string name="voice_listening">Идёт запись · Нажмите ✓ для вставки</string>
+    <string name="voice_starting">Включение микрофона</string>
+    <string name="voice_transcribing">Распознавание речи</string>
+    <string name="chat_queued_files">Вложений — %1$d · %2$s</string>
+    <string name="chat_edit_files_unavailable">Не все файлы восстановлены. Сообщение осталось в очереди. Проверьте вложения и время отправки.</string>
+    <string name="chat_upload_timeout">Время вышло · Повторить</string>
+    <string name="chat_upload_network">Нет сети · Повторить</string>
+    <string name="chat_upload_status">%1$s · Повторить</string>
+</resources>

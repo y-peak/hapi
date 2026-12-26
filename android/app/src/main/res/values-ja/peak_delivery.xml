@@ -1,0 +1,18 @@
+<resources>
+    <string name="peak_delivery_sending">Hub に送信中</string>
+    <string name="peak_delivery_hub">Hub が受信しました</string>
+    <string name="peak_delivery_mac">Mac が受信しました</string>
+    <string name="peak_delivery_waiting">前の処理の完了待ち</string>
+    <string name="peak_delivery_invoked">実行中</string>
+    <string name="peak_delivery_unknown">未確認です。再送前に状態を確認してください</string>
+    <string name="peak_delivery_late">%1$s · %2$d 秒</string>
+    <string name="peak_delivery_await_mac">Mac の受信確認待ち</string>
+    <string name="peak_delivery_await_codex">Codex の実行待ち</string>
+    <string name="peak_delivery_offline">Mac のインデックスがオフラインです</string>
+    <string name="peak_delivery_bridge">セッションが切断されました</string>
+    <string name="peak_delivery_codex">Codex が応答していません</string>
+    <string name="peak_delivery_timeout">フォルダの確認がタイムアウトしました</string>
+    <string name="peak_delivery_denied">Mac でフォルダへのアクセスを許可してください</string>
+    <string name="peak_delivery_missing">プロジェクトのフォルダが見つかりません</string>
+    <string name="peak_delivery_alert">配信未確認</string>
+</resources>

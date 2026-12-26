@@ -41,6 +41,20 @@ class TaskNotificationTest {
         assertEquals(legacy, PushNotifications.taskSync(app).channelId)
     }
 
+    @Test fun delayedReceiptDoesNotReplaceCompletionAndOpeningOnlyClearsThisConversation() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        NotificationChannels.ensureCreated(app)
+        val manager = app.getSystemService(NotificationManager::class.java)!!
+        PushNotifications.deliveryDelayed(app, "a", "Private")
+        PushNotifications.deliveryDelayed(app, "a", "Private")
+        PushNotifications.taskComplete(app, "b", "Other")
+        assertEquals(setOf("delivery-a", "task-b"), manager.activeNotifications.map { it.tag }.toSet())
+        PushNotifications.taskOpened(app, "a")
+        assertEquals(listOf("task-b"), manager.activeNotifications.map { it.tag })
+        manager.cancelAll()
+    }
+
     @Test fun resultsSurviveProgressRemovalUntilTheirOwnChatOpens() {
         val app = RuntimeEnvironment.getApplication()
         shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)

@@ -1,0 +1,10 @@
+<resources>
+    <string name="peak_voice_waiting">Paused · Audio retained</string>
+    <string name="peak_voice_resume">Resume</string>
+    <string name="peak_upload_confirm">Awaiting confirmation</string>
+    <string name="peak_upload_mac">Mac unavailable · Retry</string>
+    <string name="peak_upload_login">Sign in again</string>
+    <string name="peak_upload_access">Access denied</string>
+    <string name="peak_upload_large">File too large</string>
+    <string name="peak_upload_busy">Server busy · Retry</string>
+</resources>

@@ -641,7 +641,7 @@ fun HapiNavigation() {
                     media = remember(hubGraph, sessionId, appContext) {
                         ChatMedia(
                             imageLoader = hubGraph.imageLoader,
-                            preview = { kind, ref -> hubGraph.session.api.peakPreview(sessionId, kind, ref) },
+                            preview = { kind, ref, progress -> hubGraph.session.api.peakPreview(sessionId, kind, ref, progress) },
                             generatedImageUrl = { imageId ->
                                 hubGraph.generatedImageUrl(sessionId, imageId)
                             },
@@ -803,7 +803,7 @@ fun HapiNavigation() {
             )
             FileViewerScreen(
                 viewModel = holder.viewModel,
-                preview = { kind, ref -> hubGraph.session.api.peakPreview(sessionId, kind, ref) },
+                preview = { kind, ref, progress -> hubGraph.session.api.peakPreview(sessionId, kind, ref, progress) },
                 onBack = { navController.popBackStack() },
             )
         }
@@ -1169,6 +1169,7 @@ private class ChatViewModelHolder(
         loadPeakQuota = hubGraph.session.api::peakQuota,
         loadPeakQuestions = hubGraph.session.api::peakQuestions,
         loadPeakTasks = hubGraph.session.api::peakTasks,
+        deliveries = hubGraph.deliveries,
         prepareTaskNotification = {
             app.hapi.companion.fcm.TaskSyncService.watch(appContext, hubGraph, setOf(sessionId))
         },

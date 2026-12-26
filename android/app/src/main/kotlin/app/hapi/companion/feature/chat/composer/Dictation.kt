@@ -6,6 +6,8 @@ import app.hapi.protocol.wire.TranscriptionProvidersResponse
 import app.hapi.protocol.wire.TranscriptionResponse
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +84,13 @@ interface DictationRecorder {
     fun cancel()
 }
 
+internal interface StreamingRecorder : DictationRecorder {
+    val pendingId: String?
+    fun finishCapture(): Boolean
+    fun fallbackAudio(): ByteArray?
+    suspend fun result(retry: Boolean): Pair<String, String>?
+}
+
 /** The mic button / recording chip state machine. */
 sealed interface DictationState {
     /** No take in progress — mic button shows the idle glyph. */
@@ -95,6 +104,9 @@ sealed interface DictationState {
 
     /** Upload + transcription in flight — mic button shows a spinner. */
     data object Transcribing : DictationState
+
+    /** Capture has stopped. Retain this take until the user resumes it or explicitly cancels. */
+    data object UploadPaused : DictationState
 }
 
 /** One-shot dictation outcomes for the screen. */
@@ -159,7 +171,7 @@ class DictationController(
     private val preferredProviderId: () -> String? = { null },
     private val languageCode: () -> String? = { null },
 ) {
-    private val stream = (api as? HapiDictationApi)?.let { PeakRecorder(it.api, scope) }
+    private val stream = (recorder as? StreamingRecorder) ?: (api as? HapiDictationApi)?.let { PeakRecorder(it.api, scope) }
     private var activeRecorder: DictationRecorder = recorder
     private val _state = MutableStateFlow<DictationState>(DictationState.Idle)
     val state: StateFlow<DictationState> = _state.asStateFlow()
@@ -217,7 +229,7 @@ class DictationController(
     fun toggle() {
         when (_state.value) {
             DictationState.Idle -> startRecording()
-            is DictationState.Recording -> stopAndTranscribe()
+            is DictationState.Recording, DictationState.UploadPaused -> confirm()
             // Starting/Transcribing: an operation is already in flight.
             DictationState.Starting, DictationState.Transcribing -> Unit
         }
@@ -225,6 +237,7 @@ class DictationController(
 
     fun confirm() {
         if (_state.value is DictationState.Recording) stopAndTranscribe()
+        else if (_state.value == DictationState.UploadPaused) stopAndTranscribe(retry = true)
     }
 
     /** Discard a recording or stop waiting for its transcript. */
@@ -234,7 +247,7 @@ class DictationController(
             _state.value = DictationState.Idle
             return
         }
-        if (_state.value == DictationState.Transcribing) {
+        if (_state.value == DictationState.Transcribing || _state.value == DictationState.UploadPaused) {
             job?.cancel()
             if (activeRecorder === stream) stream?.cancel()
             _state.value = DictationState.Idle
@@ -297,45 +310,52 @@ class DictationController(
         return chosen?.id
     }
 
-    private fun stopAndTranscribe() {
-        val provider = cachedProviderId ?: return // unreachable: set before Recording
+    private fun stopAndTranscribe(retry: Boolean = false) {
+        val provider = cachedProviderId ?: return
+        val streaming = stream?.takeIf { activeRecorder === it }
         _state.value = DictationState.Transcribing
         job = scope.launch {
-            val audio = try {
-                activeRecorder.stop()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                _events.tryEmit(DictationEvent.Error(DictationErrorKind.RecordingFailed, error.message))
-                _state.value = DictationState.Idle
-                return@launch
-            }
-            if (audio == null || audio.isEmpty()) {
-                _events.tryEmit(DictationEvent.Error(DictationErrorKind.NoAudio))
-                _state.value = DictationState.Idle
-                return@launch
-            }
+            var capturing = !retry
+            var paused = false
             try {
-                val live = if (activeRecorder === stream) stream?.result() else null
-                val text = live?.first ?: api.transcribe(
-                    audio = audio,
-                    filename = activeRecorder.filename,
-                    mimeType = activeRecorder.mimeType,
-                    provider = provider,
-                    language = languageCode(),
-                ).text
-                if (!isActive) return@launch
-                if (text.isBlank()) {
-                    _events.tryEmit(DictationEvent.Error(DictationErrorKind.NoAudio))
-                } else {
-                    _events.tryEmit(DictationEvent.Transcribed(text, live?.second))
+                val audio = if (streaming != null) {
+                    if (!retry && !withContext(Dispatchers.IO) { streaming.finishCapture() }) {
+                        _events.tryEmit(DictationEvent.Error(DictationErrorKind.NoAudio))
+                        return@launch
+                    }
+                    null
+                } else activeRecorder.stop()
+                capturing = false
+                val live = streaming?.result(retry)
+                val text = if (live != null) live.first else {
+                    val wav = audio ?: withContext(Dispatchers.IO) { streaming?.fallbackAudio() }
+                    if (wav == null || wav.isEmpty()) {
+                        _events.tryEmit(DictationEvent.Error(DictationErrorKind.NoAudio))
+                        return@launch
+                    }
+                    api.transcribe(
+                        audio = wav,
+                        filename = activeRecorder.filename,
+                        mimeType = activeRecorder.mimeType,
+                        provider = provider,
+                        language = languageCode(),
+                    ).text
                 }
+                if (!isActive) return@launch
+                if (text.isBlank()) _events.tryEmit(DictationEvent.Error(DictationErrorKind.NoAudio))
+                else _events.tryEmit(DictationEvent.Transcribed(text, live?.second))
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (error: Exception) {
-                _events.tryEmit(DictationEvent.Error(DictationErrorKind.TranscriptionFailed, error.message))
+                if (!capturing && streaming?.pendingId != null && transientVoiceError(error)) {
+                    paused = true
+                } else {
+                    streaming?.cancel()
+                    val kind = if (capturing) DictationErrorKind.RecordingFailed else DictationErrorKind.TranscriptionFailed
+                    _events.tryEmit(DictationEvent.Error(kind, if (streaming == null) error.message else null))
+                }
             } finally {
-                _state.value = DictationState.Idle
+                if (isActive) _state.value = if (paused) DictationState.UploadPaused else DictationState.Idle
             }
         }
     }

@@ -121,6 +121,41 @@ private class Harness(testScope: kotlinx.coroutines.test.TestScope) {
 // ------------------------------------------------------------------ tests --
 
 class DictationControllerTest {
+    @Test fun anInterruptedStreamStaysPausedUntilExplicitResumeOrCancel() = runTest {
+        val api = FakeDictationApi()
+        api.providersResult = TranscriptionProvidersResponse(providers = listOf(
+            TranscriptionProviderInfo(id = "openai-compatible", label = "Speech", modes = listOf("standard")),
+        ))
+        val base = FakeRecorder()
+        val stream = object : StreamingRecorder, DictationRecorder by base {
+            override val pendingId = "same"
+            override fun finishCapture() = true
+            override fun fallbackAudio(): ByteArray = error("No whole-file upload on disconnect")
+            override suspend fun result(retry: Boolean): Pair<String, String> {
+                if (!retry) throw java.io.IOException("lost")
+                return "recovered" to pendingId
+            }
+        }
+        val controller = DictationController(api, stream, backgroundScope)
+        val events = mutableListOf<DictationEvent>()
+        backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { controller.events.collect { events += it } }
+        repeat(2) { i ->
+            controller.toggle()
+            controller.state.first { it is DictationState.Recording }
+            controller.confirm()
+            controller.state.first { it is DictationState.UploadPaused }
+            kotlinx.coroutines.delay(30_000)
+            assertEquals(DictationState.UploadPaused, controller.state.value)
+            if (i == 0) controller.confirm() else controller.cancel()
+            controller.state.first { it == DictationState.Idle }
+            yield()
+        }
+        assertEquals(2, base.startCalls)
+        assertEquals(1, base.cancelCalls)
+        assertTrue(api.transcribeCalls.isEmpty())
+        assertEquals(listOf<DictationEvent>(DictationEvent.Transcribed("recovered", "same")), events)
+    }
+
     @Test fun cancelBeforeProviderReadyDoesNotStartMicrophone() = runTest {
         val h = Harness(this)
         h.controller.toggle()

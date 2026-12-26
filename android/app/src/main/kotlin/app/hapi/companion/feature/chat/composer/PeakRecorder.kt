@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import app.hapi.data.api.ApiError
 import app.hapi.data.api.HapiApi
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
@@ -26,23 +27,25 @@ internal fun pcmWave(pcm: ByteArray): ByteArray {
 }
 
 /** Send in order while capture continues. A slow network never blocks the microphone. */
-internal class PeakRecorder(private val api: HapiApi, private val scope: CoroutineScope) : DictationRecorder {
+internal class PeakRecorder(private val api: HapiApi, private val scope: CoroutineScope) : StreamingRecorder {
     override val filename = "speech.wav"
     override val mimeType = "audio/wav"
     private val peak = AtomicInteger()
-    private var take: Take? = null
+    @Volatile private var take: Take? = null
+    override val pendingId: String? get() = take?.id
 
     private class PcmBuffer : ByteArrayOutputStream() {
         @Synchronized fun segment(offset: Int, size: Int) = buf.copyOfRange(offset, offset + size)
     }
 
-    private class Take {
+    private inner class Take {
         val id = UUID.randomUUID().toString().replace("-", "")
         val bytes = PcmBuffer()
+        val chunks = VoiceChunks(id, api::peakVoice)
         @Volatile var running = true
         @Volatile var done = false
         @Volatile var failed = false
-        lateinit var upload: Deferred<String?>
+        lateinit var upload: Deferred<Result<String?>>
         lateinit var reader: Thread
     }
 
@@ -50,6 +53,7 @@ internal class PeakRecorder(private val api: HapiApi, private val scope: Corouti
 
     @SuppressLint("MissingPermission")
     override fun start() {
+        if (take != null) cancel()
         val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         check(min > 0)
         val mic = AudioRecord(MediaRecorder.AudioSource.MIC, RATE, AudioFormat.CHANNEL_IN_MONO,
@@ -92,55 +96,72 @@ internal class PeakRecorder(private val api: HapiApi, private val scope: Corouti
                 t.done = true
             }
         }
-        t.upload = scope.async(Dispatchers.IO) {
+        t.upload = upload(t)
+    }
+
+    private fun upload(t: Take) = scope.async(Dispatchers.IO) {
+        // Keep failures as values until the user stops capture. A failing network
+        // must not cancel the microphone or its owning screen.
+        try {
+            Result.success(sendRemaining(t))
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+    }
+
+    private suspend fun sendRemaining(t: Take): String? {
+        val chunks = t.chunks
+        chunks.resumePending()?.let { return it }
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            check(!t.failed)
+            val done = t.done
+            val available = t.bytes.size() - chunks.offset
+            if (!done && available < 2 * SECOND) {
+                delay(75)
+                continue
+            }
+            val size = minOf(available, SECOND * 10)
+            val last = done && size == available
+            val segment = t.bytes.segment(chunks.offset, size)
             try {
-                var offset = 0
-                while (isActive) {
-                    if (t.failed) break
-                    val done = t.done
-                    val available = t.bytes.size() - offset
-                    if (!done && available < 2 * SECOND) {
-                        delay(75)
-                        continue
-                    }
-                    val size = minOf(available, SECOND * 10)
-                    val last = done && size == available
-                    val chunk = t.bytes.segment(offset, size)
-                    val req = JSONObject().put("op", "chunk").put("id", t.id).put("offset", offset)
-                        .put("audio", java.util.Base64.getEncoder().encodeToString(chunk)).put("final", last)
-                    val result = JSONObject(api.peakVoice(req.toString()))
-                    check(result.getBoolean("ok"))
-                    ensureActive()
-                    if (last) return@async result.getString("text")
-                    offset += size
-                }
-                null
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
-                null // Existing standard WAV upload remains available on older hubs.
+                chunks.send(segment, last)?.let { return it }
+            } catch (error: ApiError) {
+                // Only a definitive refusal of the first segment by a non-Peak
+                // provider can switch to standard dictation, never a lost ACK.
+                if (chunks.offset == 0 && error.status in setOf(404, 409)) return null
+                throw error
             }
         }
     }
 
-    override fun stop(): ByteArray? {
-        val t = take ?: return null
+    override fun finishCapture(): Boolean {
+        val t = take ?: return false
         t.running = false
         t.reader.join(800)
         if (!t.done || t.failed || t.bytes.size() < SECOND / 8) {
             cancel()
-            return null
+            return false
         }
+        return true
+    }
+
+    override fun stop(): ByteArray? = if (finishCapture()) fallbackAudio() else null
+
+    override fun fallbackAudio(): ByteArray? {
+        val t = take ?: return null
+        take = null
         return pcmWave(t.bytes.toByteArray())
     }
 
-    suspend fun result(): Pair<String, String>? {
+    override suspend fun result(retry: Boolean): Pair<String, String>? {
         val t = take ?: return null
-        return try {
-            t.upload.await()?.let { it to t.id }
-        } finally {
-            if (take === t) take = null
-        }
+        if (retry) t.upload = upload(t)
+        val text = t.upload.await().getOrThrow() ?: return null
+        if (take === t) take = null
+        return text to t.id
     }
 
     override fun cancel() {

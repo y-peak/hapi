@@ -659,6 +659,19 @@ class MessageWindowStore(
         )
     }
 
+    /** A network lookup may finish after the SSE echo. Never change an authoritative row back. */
+    suspend fun updatePendingSend(localId: String, expected: MessageStatus, status: MessageStatus): Boolean {
+        var changed = false
+        update { state ->
+            changed = state.messages.any {
+                it.localId == localId && it.isOptimistic && it.isQueuedForInvocation && it.status == expected
+            }
+            if (changed) MessageWindowLogic.updateStatus(state, localId, status) else state
+        }
+        if (changed) persist()
+        return changed
+    }
+
     suspend fun updateStatus(localId: String, status: MessageStatus) {
         update { MessageWindowLogic.updateStatus(it, localId, status) }
         persist()

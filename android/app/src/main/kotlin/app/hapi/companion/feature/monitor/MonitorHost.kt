@@ -1,5 +1,6 @@
 package app.hapi.companion.feature.monitor
 
+import androidx.core.content.edit
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.runtime.*
@@ -129,7 +130,7 @@ internal fun MonitorHost(hub: HubGraph?, content: @Composable () -> Unit) {
                 }
                 checked = if (snapshot?.optBoolean("loading") == true) now - 87 else now
                 unavailable = false
-                if (snapshot?.optBoolean("ok") == true) c.data = snapshot
+                if (snapshot?.optBoolean("ok") == true || snapshot?.optBoolean("offline") == true) c.data = snapshot
                 if (snapshot != null) c.notice = when {
                     snapshot.optBoolean("offline") -> "Mac 已离线"
                     snapshot.optBoolean("loading") -> ""
@@ -147,7 +148,7 @@ internal fun MonitorHost(hub: HubGraph?, content: @Composable () -> Unit) {
                         c.forecast = week?.let {
                             val key = "weekly/" + hub.hubUrl
                             val history = weeklyHistory(prefs.getString(key, null), now, it.reset, it.free)
-                            prefs.edit().putString(key, history.first).apply()
+                            prefs.edit { putString(key, history.first) }
                             history.second
                         }
                         balance.load(false)
@@ -168,7 +169,7 @@ internal fun MonitorHost(hub: HubGraph?, content: @Composable () -> Unit) {
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         MonitorPanel(c, hub.deliveryMeter, balance) {
             c.reminders = it
-            prefs.edit().putBoolean(hub.hubUrl, it).apply()
+            prefs.edit { putBoolean(hub.hubUrl, it) }
         }
     }
 }

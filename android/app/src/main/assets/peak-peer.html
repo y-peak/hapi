@@ -104,17 +104,20 @@ async function start(iceServers = [], forceRelay = false) {
             try {
                 const stats = await p.getStats()
                 if (epoch !== id) return
+                let rttMs
                 for (const row of stats.values()) {
                     if (row.type === 'transport' && row.selectedCandidatePairId) {
                         const pair = stats.get(row.selectedCandidatePairId)
+                        if (Number.isFinite(pair?.currentRoundTripTime)) rttMs = Math.round(pair.currentRoundTripTime * 1000)
                         if (pair) route = [pair.localCandidateId,pair.remoteCandidateId].some(k => stats.get(k)?.candidateType==='relay') ? 'turn' : 'p2p'
                     }
                 }
-                const count = player.requestVideoFrameCallback ? presented : player.getVideoPlaybackQuality().totalVideoFrames
+                const quality = player.requestVideoFrameCallback ? null : player.getVideoPlaybackQuality()
+                const count = quality ? quality.totalVideoFrames - quality.droppedVideoFrames : presented
                 if (count <= last || !player.videoWidth || player.readyState < 2) return
                 last = count
                 if (!playingDirect) { playingDirect = true; endRelay() }
-                notify('video',JSON.stringify({width:player.videoWidth,height:player.videoHeight,route}))
+                notify('video',JSON.stringify({width:player.videoWidth,height:player.videoHeight,route,count,rttMs}))
             } finally { checking = false }
         },180)
     }

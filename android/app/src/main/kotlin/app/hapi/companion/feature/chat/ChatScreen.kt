@@ -304,7 +304,8 @@ internal fun ChatScreen(
     }
     val onDictationToggle: (String?) -> Unit = toggle@{ target ->
         if (voiceState != DictationState.Idle) {
-            if (voiceState is DictationState.Recording) {
+            if (voiceState == DictationState.UploadPaused) dictation?.confirm()
+            else if (voiceState is DictationState.Recording) {
                 if (voice?.state is DictationState.Recording) voice.finish()
                 else if (dictation?.state?.value is DictationState.Recording) dictation.confirm()
             }
@@ -328,7 +329,7 @@ internal fun ChatScreen(
     val cancelVoice: () -> Unit = {
         if (voice != null && voice.state != DictationState.Idle) voice.cancel() else dictation?.cancel()
     }
-    val canCancelVoice = voiceState is DictationState.Recording ||
+    val canCancelVoice = voiceState is DictationState.Recording || voiceState == DictationState.UploadPaused ||
         voiceState == DictationState.Transcribing || voice?.state == DictationState.Starting
     androidx.activity.compose.BackHandler(enabled = canCancelVoice, onBack = cancelVoice)
     val slashSuggestions by viewModel.slashSuggestions.collectAsState()

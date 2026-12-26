@@ -1,0 +1,21 @@
+<resources>
+    <string name="peak_task_done">Задача выполнена</string>
+    <string name="peak_task_open">Нажмите, чтобы открыть чат</string>
+    <string name="peak_task_progress">Ход выполнения</string>
+    <string name="peak_task_sync">Синхронизация задач</string>
+    <string name="peak_task_approval">Нужно разрешение</string>
+    <string name="peak_task_review">Нажмите, чтобы проверить запрос</string>
+    <string name="peak_task_question">Codex ждёт ответа</string>
+    <string name="peak_task_reply">Ожидается ответ</string>
+    <string name="peak_task_running">Выполняется</string>
+    <string name="peak_task_checking">Проверка статуса</string>
+    <string name="peak_task_reconnecting">Переподключение…</string>
+    <string name="peak_task_untitled">Сеанс Codex</string>
+    <string name="peak_task_count">Всего задач — %1$d</string>
+    <string name="peak_task_more">Ещё %1$d</string>
+    <string name="peak_task_summary">Требуют внимания — %1$d · Выполняются — %2$d</string>
+    <string name="peak_task_other">Прочие — %1$d</string>
+    <string name="peak_task_answer">Ответить</string>
+    <string name="peak_task_result">Посмотреть результат</string>
+    <string name="peak_task_completed_label">Выполнено</string>
+</resources>

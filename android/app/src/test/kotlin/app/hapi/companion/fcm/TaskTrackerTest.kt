@@ -46,3 +46,46 @@ class TaskTrackerTest {
         assertTrue(tracker.ids.isEmpty())
     }
 }
+
+class PendingWatchTest {
+    @Test fun fastNewTurnFinishingBeforeItsDelayedReceiptStillNotifiesOnce() {
+        val tracker = TaskTracker()
+        tracker.watch(listOf("s"), 0)
+        tracker.sample("s", "old", "inProgress", null, 1)
+        tracker.pending("s", 40)
+        assertFalse(tracker.sample("s", "new", "completed", 0, 44, awaitingDelivery = true, startedAge = 2))
+        assertTrue(tracker.sample("s", "new", "completed", 4, 48, startedAge = 6))
+        assertFalse(tracker.sample("s", "new", "completed", 5, 49, startedAge = 7))
+    }
+
+    @Test fun stillRunningPreviousTurnCannotUseTheNextReceipt() {
+        val tracker = TaskTracker()
+        tracker.watch(listOf("s"), 0)
+        tracker.sample("s", "old", "inProgress", null, 1)
+        tracker.pending("s", 40)
+        tracker.sample("s", "old", "inProgress", null, 41, awaitingDelivery = true, startedAge = 40)
+        assertFalse(tracker.sample("s", "old", "completed", 0, 45, startedAge = 44))
+        assertTrue(tracker.sample("s", "new", "completed", 0, 55, startedAge = 4))
+    }
+
+    @Test fun earlierCompletionDoesNotFinishANewUnconfirmedMessage() {
+        val tracker = TaskTracker()
+        tracker.watch(listOf("s"), 0)
+        tracker.sample("s", "old", "inProgress", null, 1)
+        tracker.pending("s", 40)
+        assertFalse(tracker.sample("s", "old", "completed", 0, 45, awaitingDelivery = true))
+        assertTrue("s" in tracker.ids)
+        assertFalse(tracker.sample("s", "new", "inProgress", null, 47))
+        assertTrue(tracker.sample("s", "new", "completed", 0, 51))
+    }
+
+    @Test fun delaysAreBoundedEvenAfterThePreviousTurnWasRunning() {
+        val tracker = TaskTracker()
+        tracker.watch(listOf("s"), 0)
+        tracker.sample("s", "old", "inProgress", null, 2)
+        tracker.pending("s", 20)
+        tracker.sample("s", "old", "completed", 1, 24, awaitingDelivery = true)
+        tracker.expire(85)
+        assertTrue(tracker.ids.isEmpty())
+    }
+}

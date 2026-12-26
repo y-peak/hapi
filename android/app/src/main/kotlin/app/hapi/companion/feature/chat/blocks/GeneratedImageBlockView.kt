@@ -8,6 +8,10 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import app.hapi.companion.feature.chat.preview.PreviewBytes
+import app.hapi.companion.feature.chat.preview.PreviewTransfer
+import app.hapi.companion.feature.chat.preview.previewIssue
+import app.hapi.companion.feature.chat.preview.previewPayload
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -166,6 +170,8 @@ private fun GeneratedImageCardContent(block: GeneratedImageBlock, modifier: Modi
     var cached by remember(media, url, attempt) { mutableStateOf(url?.let { media.recoveredImages.get(it) }) }
     val recovered = cached?.first
     var unavailable by remember(url, attempt) { mutableStateOf(false) }
+    var reason by remember(url, attempt) { mutableStateOf("图片格式不受支持或原文件已失效") }
+    var bytes by remember(url, attempt) { mutableStateOf<PreviewBytes?>(null) }
     val label = mediaLabel(block)
     val loader = media.imageLoader
 
@@ -191,22 +197,20 @@ private fun GeneratedImageCardContent(block: GeneratedImageBlock, modifier: Modi
                 }
                 try {
                     val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        val raw = org.json.JSONObject(snapshot("image", block.imageId))
-                        require(raw.optBoolean("ok"))
+                        val raw = previewPayload(snapshot("image", block.imageId) { n, size -> bytes = PreviewBytes(n, size) })
                         java.util.Base64.getDecoder().decode(raw.getString("body")) to raw.optBoolean("changed")
                     }
                     media.recoveredImages.put(url, result)
                     cached = result
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { unavailable = true }
+                catch (error: Exception) { reason = previewIssue(error); unavailable = true }
             }
-            Text("正在从 Mac 取回图片…", style = MaterialTheme.typography.bodySmall)
-            androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+            PreviewTransfer(bytes, "图片", Modifier.padding(vertical = 8.dp))
             return@GeneratedMediaCard
         }
         if (unavailable) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GeneratedMediaErrorLine(label, "请检查 Mac 连接或原文件", Modifier.weight(1f))
+                GeneratedMediaErrorLine(label, reason, Modifier.weight(1f))
                 TextButton(onClick = { media.recoveredImages.remove(url); attempt++ }) { Text("重试") }
             }
             return@GeneratedMediaCard

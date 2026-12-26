@@ -1,0 +1,18 @@
+<resources>
+    <string name="peak_delivery_sending">Sending to Hub</string>
+    <string name="peak_delivery_hub">Received by Hub</string>
+    <string name="peak_delivery_mac">Received by Mac</string>
+    <string name="peak_delivery_waiting">Waiting for previous turn</string>
+    <string name="peak_delivery_invoked">Executing</string>
+    <string name="peak_delivery_unknown">Unconfirmed · Check before retrying</string>
+    <string name="peak_delivery_late">%1$s · %2$ds</string>
+    <string name="peak_delivery_await_mac">No Mac confirmation</string>
+    <string name="peak_delivery_await_codex">Waiting for Codex</string>
+    <string name="peak_delivery_offline">Mac index offline</string>
+    <string name="peak_delivery_bridge">Session disconnected</string>
+    <string name="peak_delivery_codex">Codex not responding</string>
+    <string name="peak_delivery_timeout">Folder check timed out</string>
+    <string name="peak_delivery_denied">Allow folder access on Mac</string>
+    <string name="peak_delivery_missing">Project folder unavailable</string>
+    <string name="peak_delivery_alert">Delivery unconfirmed</string>
+</resources>

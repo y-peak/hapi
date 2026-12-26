@@ -1,0 +1,21 @@
+<resources>
+    <string name="peak_task_done">タスクが完了しました</string>
+    <string name="peak_task_open">タップして会話を開く</string>
+    <string name="peak_task_progress">タスクの進捗</string>
+    <string name="peak_task_sync">タスクの状態を同期中</string>
+    <string name="peak_task_approval">承認が必要です</string>
+    <string name="peak_task_review">タップしてリクエストを確認</string>
+    <string name="peak_task_question">Codex が返信を求めています</string>
+    <string name="peak_task_reply">返信待ち</string>
+    <string name="peak_task_running">実行中</string>
+    <string name="peak_task_checking">状態を確認中</string>
+    <string name="peak_task_reconnecting">再接続中…</string>
+    <string name="peak_task_untitled">Codex セッション</string>
+    <string name="peak_task_count">タスク %1$d 件</string>
+    <string name="peak_task_more">ほか %1$d 件</string>
+    <string name="peak_task_summary">要確認 %1$d 件 · 実行中 %2$d 件</string>
+    <string name="peak_task_other">その他 %1$d 件</string>
+    <string name="peak_task_answer">返信</string>
+    <string name="peak_task_result">結果を表示</string>
+    <string name="peak_task_completed_label">完了</string>
+</resources>

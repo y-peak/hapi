@@ -602,6 +602,7 @@ private class InteractionHarness(
     blobFetcher: ScratchlistPromoter.AttachmentFetcher? = null,
     pickPreparer: ScratchlistPromoter.PickPreparer? = null,
     vault: app.hapi.companion.feature.chat.attachments.AttachmentVault? = null,
+    deliveries: DeliveryTracker? = null,
 ) {
     val api = RecordingChatApi()
     val scope = testScope.backgroundScope
@@ -630,6 +631,7 @@ private class InteractionHarness(
         syncTargets = StoreSyncTargets(sessionStore, machineStore, scope, messageWindows),
         scope = scope,
         drafts = drafts,
+        deliveries = deliveries,
         scratchlist = scratchlist,
         recentSkills = recentSkills,
         scratchlistBlobFetcher = blobFetcher,
@@ -650,6 +652,66 @@ private class InteractionHarness(
 // ------------------------------------------------------------------ tests --
 
 class ChatViewModelInteractionTest {
+
+    private fun attachedDetail(): Session = detail(flavor = "codex").copy(
+        metadata = SessionMetadata(path = "/test", host = "host", flavor = "codex",
+            codexRuntime = app.hapi.protocol.wire.CodexRuntimeBinding(bindingId = "fixture"))
+    )
+
+    @Test fun lostSendResponseReadsOriginalReceiptAndNeverPostsAgain() = runTest {
+        val tracker = DeliveryTracker(emptySet(), {}, { _, ids ->
+            assertEquals(listOf("local-1"), ids.toList())
+            """{"ok":true,"messages":{"local-1":{"stage":"invoked","invokedAt":4100}}}"""
+        })
+        val h = InteractionHarness(this, attachedDetail(), deliveries = tracker)
+        h.api.sendFailures += java.io.IOException("response lost")
+        h.viewModel.start()
+        h.viewModel.setComposerText("sent exactly once")
+        h.viewModel.sendMessage()
+        h.window().state.first { state ->
+            state.messages.any { it.localId == "local-1" && it.invokedAtOrNull == 4100L }
+        }
+        assertTrue(tracker.pending(IX_SESSION).isEmpty())
+        assertEquals(1, h.api.sendCalls.value.size)
+    }
+
+    @Test fun missingReceiptNeedsRepeatedSuccessfulLookupsAndManualRetryKeepsTheId() = runTest {
+        var raw = """{"ok":false}"""
+        val tracker = DeliveryTracker(emptySet(), {}, { _, _ -> raw }, { testScheduler.currentTime })
+        val h = InteractionHarness(this, attachedDetail(), deliveries = tracker)
+        h.api.sendFailures += java.io.IOException("offline")
+        h.viewModel.start()
+        h.viewModel.setComposerText("keep for manual retry")
+        h.viewModel.sendMessage()
+        val state = h.window().state
+        state.first { it.messages.singleOrNull()?.status == MessageStatus.Indeterminate }
+        kotlinx.coroutines.delay(25_000)
+        assertEquals(MessageStatus.Indeterminate, state.value.messages.single().status)
+        raw = """{"ok":true,"messages":{}}"""
+        kotlinx.coroutines.delay(25_000)
+        assertEquals(MessageStatus.Failed, state.value.messages.single().status)
+        assertEquals(1, h.api.sendCalls.value.size)
+        assertTrue(tracker.pending(IX_SESSION).isEmpty())
+        raw = """{"ok":true,"messages":{"local-1":{"stage":"invoked","invokedAt":51500}}}"""
+        h.viewModel.retryFailedMessage("local-1")
+        state.first { it.messages.singleOrNull()?.invokedAtOrNull == 51500L }
+        assertEquals(listOf("local-1", "local-1"), h.api.sendCalls.value.map { it.second.localId })
+    }
+
+    @Test fun macReceiptDoesNotConsumeTheMessageUntilNativeInvocation() = runTest {
+        var raw = """{"ok":true,"messages":{"local-1":{"stage":"mac","ageSec":3}}}"""
+        val tracker = DeliveryTracker(emptySet(), {}, { _, _ -> raw }, { testScheduler.currentTime })
+        val h = InteractionHarness(this, attachedDetail(), deliveries = tracker)
+        h.viewModel.start()
+        h.viewModel.setComposerText("observe only")
+        h.viewModel.sendMessage()
+        h.viewModel.queuedRows.first { it.singleOrNull()?.receipt?.stage == DeliveryStage.Mac }
+        assertEquals(null, h.window().state.value.messages.single().invokedAtOrNull)
+        raw = """{"ok":true,"messages":{"local-1":{"stage":"invoked","invokedAt":5000}}}"""
+        h.viewModel.queuedRows.first { it.isEmpty() }
+        assertEquals(5000L, h.window().state.value.messages.single().invokedAtOrNull)
+        assertEquals(1, h.api.sendCalls.value.size)
+    }
 
     private fun planDetail(): Session = detail(
         flavor = "codex", agentState = AgentState(codexPlanProposalId = "plan-1"),

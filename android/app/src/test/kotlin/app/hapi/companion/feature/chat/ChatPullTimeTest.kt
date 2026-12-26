@@ -141,6 +141,38 @@ class ChatPullTimeTest {
         compose.runOnIdle { assertEquals(2, calls) }
     }
 
+    @Test fun receiptProgressAndIssueKeepAttachmentsAndEditActions() {
+        var dark by mutableStateOf(false)
+        val statuses = listOf(
+            DeliveryReceipt(DeliveryStage.Hub),
+            DeliveryReceipt(DeliveryStage.Mac),
+            DeliveryReceipt(DeliveryStage.Waiting),
+            DeliveryReceipt(DeliveryStage.Mac, DeliveryIssue.DirectoryTimeout, 18),
+        )
+        compose.setContent {
+            HapiTheme(darkTheme = dark, dynamicColor = false) {
+                Surface {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                        statuses.forEachIndexed { index, value ->
+                            val row = QueuedRowUi("row$index", "local$index", "检查这次更新的状态",
+                                if (index > 1) listOf("手机界面.png") else emptyList(),
+                                null, canAct = true, canSteer = index == 2, receipt = value)
+                            app.hapi.companion.feature.chat.composer.QueuedMessagesBar(
+                                listOf(row), {}, {}, {}, {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        for (text in listOf("Hub 已收", "Mac 已接收", "等上一轮结束", "项目目录读取超时 · 18 秒", "立即发送"))
+            compose.onNodeWithText(text).assertIsDisplayed()
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/delivery-day.png")
+        compose.runOnIdle { dark = true }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/delivery-night.png")
+    }
+
     @Test fun runningAndFinishedClocksRenderWithBothThemes() {
         val answer = rows(0..0).single().apply {
             roundSummary = RoundSummary(provider = "codex", turnId = "t", durationMs = 136_120.0)

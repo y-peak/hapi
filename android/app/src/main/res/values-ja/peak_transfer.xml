@@ -1,0 +1,10 @@
+<resources>
+    <string name="peak_voice_waiting">アップロードを一時停止 · 録音を保持中</string>
+    <string name="peak_voice_resume">再開</string>
+    <string name="peak_upload_confirm">確認待ち</string>
+    <string name="peak_upload_mac">Mac が応答しません · 再試行</string>
+    <string name="peak_upload_login">再ログインしてください</string>
+    <string name="peak_upload_access">アクセスが拒否されました</string>
+    <string name="peak_upload_large">ファイルが大きすぎます</string>
+    <string name="peak_upload_busy">サーバーが混雑中 · 再試行</string>
+</resources>

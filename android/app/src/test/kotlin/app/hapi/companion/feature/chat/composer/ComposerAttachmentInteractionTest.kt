@@ -59,6 +59,34 @@ class ComposerAttachmentInteractionTest {
     )
 
     @Test
+    fun finishedRequestWaitsForConfirmationAndExplainsWhyAnUploadFailed() {
+        val item = mutableStateOf(chip("a", "a.png", ComposerAttachmentStatus.Uploading).copy(uploadProgress = 1f))
+        compose.setContent {
+            HapiTheme {
+                ChatComposer(
+                    state = ComposerUiState(text = "", isSending = false, canSteer = false),
+                    onTextChange = { _, _, _ -> },
+                    onSend = {},
+                    onSendSteer = {},
+                    onAbort = {},
+                    attachments = listOf(item.value),
+                )
+            }
+        }
+        compose.onNodeWithText("Awaiting confirmation").assertExists()
+        for ((code, message) in listOf(
+            "HTTP 413" to "File too large",
+            "HTTP 401" to "Sign in again",
+            "HTTP 403" to "Access denied",
+            "HTTP 504" to "Server busy · Retry",
+            "Mac" to "Mac unavailable · Retry",
+        )) {
+            compose.runOnIdle { item.value = item.value.copy(status = ComposerAttachmentStatus.Failed, failureCode = code) }
+            compose.onNodeWithText(message).assertExists()
+        }
+    }
+
+    @Test
     fun longPressDragWithPrecedingChipAndUnequalWidthsReordersOnceAndRetreatsCleanly() {
         val items = mutableStateOf(
             listOf(

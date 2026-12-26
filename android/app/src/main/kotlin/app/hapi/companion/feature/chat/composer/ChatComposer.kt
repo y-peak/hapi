@@ -668,7 +668,9 @@ private fun ComposerAttachmentChip(
                     text = when (attachment.status) {
                         ComposerAttachmentStatus.Uploading -> {
                             val progress = attachment.uploadProgress
-                            if (progress != null) {
+                            if (progress != null && progress >= 1f) {
+                                stringResource(R.string.peak_upload_confirm)
+                            } else if (progress != null) {
                                 stringResource(
                                     R.string.chat_attachment_uploading_percent,
                                     (progress * 100f).toInt().coerceIn(0, 100),
@@ -681,7 +683,13 @@ private fun ComposerAttachmentChip(
                             null -> stringResource(R.string.chat_attachment_failed_retry)
                             "Timeout" -> stringResource(R.string.chat_upload_timeout)
                             "Network" -> stringResource(R.string.chat_upload_network)
-                            else -> stringResource(R.string.chat_upload_status, code)
+                            "Mac" -> stringResource(R.string.peak_upload_mac)
+                            "HTTP 401" -> stringResource(R.string.peak_upload_login)
+                            "HTTP 403" -> stringResource(R.string.peak_upload_access)
+                            "HTTP 413" -> stringResource(R.string.peak_upload_large)
+                            else -> if (code.startsWith("HTTP 5") || code == "HTTP 429") {
+                                stringResource(R.string.peak_upload_busy)
+                            } else stringResource(R.string.chat_upload_status, code)
                         }
                         ComposerAttachmentStatus.Ready -> formatChipSize(attachment.sizeBytes)
                     },
@@ -735,7 +743,7 @@ private fun ChipThumb(attachment: ComposerAttachmentUi) {
         }
         if (attachment.status == ComposerAttachmentStatus.Uploading) {
             val progress = attachment.uploadProgress
-            if (progress != null && progress > 0f) {
+            if (progress != null && progress > 0f && progress < 1f) {
                 CircularProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.size(18.dp),

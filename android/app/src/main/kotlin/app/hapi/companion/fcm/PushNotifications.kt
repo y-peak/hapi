@@ -167,14 +167,21 @@ object PushNotifications {
     internal fun question(context: Context, sessionId: String, title: String? = null) =
         request(context, sessionId, "question", title, SyncStatus.Reply)
 
-    internal fun taskOpened(context: Context, sessionId: String) = cancel(context, "task-$sessionId")
+    internal fun taskOpened(context: Context, sessionId: String) {
+        cancel(context, "task-$sessionId")
+        cancel(context, "delivery-$sessionId")
+    }
+
+    internal fun deliveryDelayed(context: Context, sessionId: String, title: String? = null) =
+        request(context, sessionId, "delivery", title, SyncStatus.Delayed)
 
     internal fun taskComplete(context: Context, sessionId: String, title: String? = null) =
         request(context, sessionId, "task", title, SyncStatus.Done)
 
     private fun request(context: Context, sessionId: String, tag: String, title: String?, status: SyncStatus) {
         val done = status == SyncStatus.Done
-        val channel = if (done) NotificationChannels.TASK_DONE else PushPayload.CHANNEL_PERMISSION_REQUESTS
+        val channel = if (done || status == SyncStatus.Delayed) NotificationChannels.TASK_DONE
+            else PushPayload.CHANNEL_PERMISSION_REQUESTS
         val line = SyncLine(sessionId, title.orEmpty(), status)
         val builder = baseBuilder(context, channel, sessionId)
             .setContentTitle(TaskCards.title(context, line))
