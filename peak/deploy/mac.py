@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import install_agent as index
 
-FILES = ("api.py", "monitor.py", "preview.py", "memory_policy.py", "mac_workspace.py", "project_sidebar.py", "quota.py",
+FILES = ("api.py", "delivery.py", "monitor.py", "preview.py", "memory_policy.py", "mac_workspace.py", "project_sidebar.py", "quota.py",
          "reconnect.py", "select_session.py", "start.sh", "thread_actions.py", "turn_questions.py", "worker.py")
 
 

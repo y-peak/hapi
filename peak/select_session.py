@@ -141,7 +141,7 @@ def connect(row, repair_sid=None, expected_sid=None):
     with open(log, "w") as f:
         p = sp.Popen(
             [hapi, "attach", tid, "--socket", str(sock)] + (["--new-view"] if repair_sid else []),
-            env=dict(os.environ, HAPI_HOME=str(view)),
+            env=dict(os.environ, HAPI_HOME=str(view), PEAK_ATTACHED_LOG="1"),
             stdin=sp.DEVNULL,
             stdout=f,
             stderr=sp.STDOUT,

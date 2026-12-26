@@ -38,7 +38,6 @@ def desktop_owner(claims):
 
 
 
-previews = PreviewRelay()
 stream = VoiceStream(root / "voice")
 index = root / "titles.json"
 secret = (root / "worker.key").read_text().strip()
@@ -46,6 +45,15 @@ titles = json.loads(index.read_text()) if index.exists() else {}
 sidebar = None
 seen = 0
 lock = threading.RLock()
+dispatch = threading.Condition(lock)
+
+
+def wake_worker():
+    with dispatch:
+        dispatch.notify()
+
+
+previews = PreviewRelay(wake_worker)
 commands = {}
 confirmations = {}
 recent_requests = {}
@@ -170,6 +178,10 @@ def online():
 
 def agent(data):
     global titles, seen, sidebar
+    if "canReload" in data:
+        # A maintenance check is never a heartbeat or a command consumer.
+        sid = str(uuid.UUID(data["canReload"]))
+        return dict(ok=True, idle=not has_old_queue(sid))
     with lock:
         if data.get("heartbeat") is True:
             seen = time.monotonic()
@@ -190,6 +202,13 @@ def agent(data):
                 cmd["event"].set()
                 break
         prune_operations()
+        if data.get("resultOnly") is True:
+            return dict(ok=True)
+        wait = data.get("waitMs", 0)
+        if type(wait) is int and wait > 0:
+            dispatch.wait_for(lambda: any(not c["sent"] for c in commands.values())
+                              or previews.ready(), min(wait, 4500) / 1000)
+            prune_operations()
         for tid, cmd in commands.items():
             if not cmd["sent"]:
                 cmd["sent"] = True
@@ -221,6 +240,7 @@ def quota():
         if cmd is None:
             cmd = dict(op="quota", key=uuid.uuid4().hex, event=threading.Event(), sent=False)
             commands["quota"] = cmd
+            dispatch.notify()
     ready = cmd["event"].wait(17)
     with lock:
         if commands.get("quota") is cmd:
@@ -243,15 +263,112 @@ def visible_quota(claims):
     return data
 
 
-def queue_counts(sids):
-    # The Hub's immediate-queue partial index excludes future schedules and failed deliveries.
-    try:
-        with sqlite3.connect(database, uri=True) as db:
-            return {sid: db.execute("""SELECT count(*) FROM messages WHERE session_id=?
-                     AND invoked_at IS NULL AND local_id IS NOT NULL AND scheduled_at IS NULL
-                     AND delivery_state='queued'""", (sid,)).fetchone()[0] for sid in sids}
-    except sqlite3.Error:
+DELAY_SECONDS = 15
+
+
+def receipt_time(db):
+    # The pinned Hub stamps created_at on insert. Later builds store received_at separately.
+    fields = {row[1] for row in db.execute("PRAGMA table_info(messages)")}
+    return "coalesce(received_at,created_at)" if "received_at" in fields else "created_at"
+
+
+def queue_stats(sids):
+    ids = list(dict.fromkeys(sids))
+    if not ids:
         return {}
+    try:
+        with sqlite3.connect(database, uri=True, timeout=.4) as db:
+            # The planner otherwise prefers the much larger local_id index.
+            indexed = "INDEXED BY idx_messages_immediate_queued" if db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_messages_immediate_queued'"
+            ).fetchone() else ""
+            stamp = receipt_time(db)
+            now = int(time.time()*1000)
+            result = {sid: dict(count=0, oldestSec=None) for sid in ids}
+            for sid, count, first in db.execute(f"""SELECT session_id, count(*), min({stamp})
+                    FROM messages {indexed} WHERE session_id IN ({','.join('?' for _ in ids)})
+                    AND invoked_at IS NULL AND local_id IS NOT NULL AND scheduled_at IS NULL
+                    AND delivery_state='queued' GROUP BY session_id""", ids):
+                result[sid] = dict(count=count, oldestSec=max(0, (now-first)//1000) if first else None)
+            return result
+    except sqlite3.Error:
+        # Missing data is distinct from an empty queue.
+        return {}
+
+
+def delivery_rows(sid, ids):
+    now = int(time.time()*1000)
+    with sqlite3.connect(database, uri=True, timeout=.4) as db:
+        stamp = receipt_time(db)
+        rows = db.execute(f"""SELECT local_id, {stamp}, invoked_at, delivery_state FROM messages
+                          WHERE session_id=? AND local_id IN ({','.join('?' for _ in ids)})
+                          AND scheduled_at IS NULL""", [sid, *ids])
+        return {key: dict(stage="invoked" if called is not None else "hub" if state == "queued" else "unknown",
+                          at=at, ageSec=max(0, (now-at)//1000)) for key, at, called, state in rows}
+
+
+def query_delivery(tid, sid, ids, probe):
+    with lock:
+        if not online() or sum(c["op"] == "delivery" for c in commands.values()) >= 8:
+            return {}
+        key = uuid.uuid4().hex
+        cmd = dict(op="delivery", key=key, event=threading.Event(), sent=False,
+                   payload=dict(tid=tid, sid=sid, ids=ids, probe=probe))
+        commands[key] = cmd
+        dispatch.notify()
+    try:
+        if cmd["event"].wait(4 if probe else 2) and cmd["result"].get("ok"):
+            return cmd["result"]
+        return {}
+    finally:
+        with lock:
+            commands.pop(key, None)
+
+
+def delivery(auth, payload):
+    """Read receipts only. No write, replay or inference of invocation from queue removal."""
+    if not isinstance(payload, dict):
+        return dict(ok=False)
+    sid, ids = payload.get("sid"), payload.get("ids")
+    if (not isinstance(sid, str) or not re.fullmatch("[a-f0-9-]{36}", sid)
+            or not isinstance(ids, list) or not 1 <= len(ids) <= 32 or not all(
+                isinstance(key, str) and re.fullmatch("[a-zA-Z0-9_.:-]{1,160}", key) for key in ids)):
+        return dict(ok=False)
+    allowed = bindings(auth)
+    with lock:
+        tid = next((t for t, b in allowed.items() if b["sid"] == sid and t in titles
+                    and not b["frozen"] and sid not in retired), None)
+        if not tid:
+            return dict(ok=False)
+        active = allowed[tid]["active"]
+    try:
+        rows = delivery_rows(sid, ids)
+        pending = [k for k, r in rows.items() if r["stage"] == "hub"]
+        report = {}
+        if active and pending and online():
+            probe = any(rows[key]["ageSec"] >= DELAY_SECONDS for key in pending)
+            report = query_delivery(tid, sid, pending, probe)
+            # A native commit or user cancellation during the Mac read wins.
+            rows = delivery_rows(sid, ids)
+    except sqlite3.Error:
+        return dict(ok=False)
+    with lock:
+        if sid in retired or tid not in titles:
+            return dict(ok=False)
+    health = dict(agent="online" if online() else "offline", bridge="online" if active else "offline")
+    for key in ("bridge", "codex", "workspace"):
+        value = report.get("health", {}).get(key)
+        if value in ("online", "offline", "ok", "timeout", "denied", "missing", "unknown", "unavailable"):
+            health[key] = value
+    since = report.get("activeSince")
+    for key, row in rows.items():
+        at = row.pop("at")
+        # A turn begun after receipt may be this very message. Only its commit can tell.
+        previous = isinstance(since, (int, float)) and 0 < since*1000 < at
+        if row["stage"] == "hub" and key in report.get("received", []):
+            row["stage"] = "waiting" if previous else "mac"
+        row["delayed"] = (row["stage"] in ("hub", "mac") and not previous and row["ageSec"] >= DELAY_SECONDS)
+    return dict(ok=True, health=health, messages=rows)
 
 
 def monitor_status(auth):
@@ -270,13 +387,14 @@ def monitor_status(auth):
                    for t, s in mapping.items()}
         cmd = dict(op="monitor", key=uuid.uuid4().hex, event=threading.Event(), sent=False, payload=payload)
         commands["monitor"] = cmd
+        dispatch.notify()
     try:
         if not cmd["event"].wait(10):
             return dict(ok=False)
         result = cmd["result"]
         if not result.get("ok"):
             return dict(ok=False, loading=result.get("loading", False))
-        queues = queue_counts(mapping.values())
+        queues = queue_stats(mapping.values())
         with lock:
             layout = sidebar or {}
             projects = {p["id"]: p["name"] for p in layout.get("projects", [])}
@@ -299,9 +417,12 @@ def monitor_status(auth):
                          "question" if pending and active else "tool" if active and latest.get("working")
                          else "running" if active else "idle")
                 rows.append(dict(sid=sid, title=titles[tid], project=projects.get(project, "未分组"),
-                                 state=state, report=report, process=result.get("processes", {}).get(tid), queued=queues.get(sid), since=since))
+                                 state=state, report=report, process=result.get("processes", {}).get(tid),
+                                 queued=queues.get(sid, {}).get("count"), oldestSec=queues.get(sid, {}).get("oldestSec"),
+                                 workspace=result.get("workspaces", {}).get(tid), since=since))
             return dict(ok=True, at=result["at"], sessions=rows, hub=health,
-                        mac={k: result[k] for k in ("load", "cores", "disk")})
+                        mac=dict(agent="online", codex=result.get("codex", "unknown"),
+                                 **{k: result[k] for k in ("load", "cores", "disk")}))
     finally:
         with lock:
             commands.pop("monitor", None)
@@ -341,6 +462,7 @@ def tasks(auth, ids):
             cmd = dict(op=op, key=uuid.uuid4().hex, event=threading.Event(),
                        sent=False, payload=list(mapping), waiters=0)
             commands[slot] = cmd
+            dispatch.notify()
         cmd["waiters"] += 1
     try:
         if not cmd["event"].wait(12) or not cmd["result"].get("ok"):
@@ -421,6 +543,7 @@ def mac(payload, uid=None, asynchronous=False):
         cmd["owner_only"] = payload["op"].startswith("memory-") or "memory" in payload
         operations[identity] = (time.monotonic(), slot, cmd)
         commands[slot] = cmd
+        dispatch.notify()
     return receipt(cmd, 0 if asynchronous else 23)
 
 
@@ -488,6 +611,7 @@ def action(auth, op, tid, token="", *, background=False):
             confirmations.pop(tid)
         cmd = dict(op=op, key=uuid.uuid4().hex, event=threading.Event(), sent=native or op in ("remove", "repair"))
         commands[tid] = cmd
+        dispatch.notify()
     try:
         row = bindings(auth).get(tid)
         if op == "repair":
@@ -499,6 +623,7 @@ def action(auth, op, tid, token="", *, background=False):
             old_queue = has_old_queue(token)
             with lock:
                 cmd.update(payload={"sid": token}, sent=False)
+                dispatch.notify()
         if op == "remove" and row and row["active"]:
             snapshot = json.loads(call(auth, "sessions/" + row["sid"]))["session"]
             if (snapshot.get("thinking") or snapshot.get("pendingRequestsCount") or snapshot.get("attachedJob")
@@ -509,6 +634,7 @@ def action(auth, op, tid, token="", *, background=False):
                 return dict(ok=False, error="Mac 当前离线")
             with lock:
                 cmd["sent"] = False
+                dispatch.notify()
             if not cmd["event"].wait(80 if background else 23):
                 return dict(ok=False, error="Mac 未确认，请刷新检查会话")
             if not cmd["result"].get("ok"):
@@ -671,6 +797,7 @@ class Handler(BaseHTTPRequestHandler):
             reply = agent(json.loads(self.rfile.read(n)))
             if reply.get("ok"):
                 return self.send(reply)
+            reply["longPoll"] = True
             jobs = previews.take()
             if jobs:
                 reply["previews"] = jobs
@@ -684,6 +811,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({}, 401)
         if self.command == "POST" and path == "/api/peak/preview":
             return self.preview_request(auth, claims)
+        if self.command == "POST" and path == "/api/peak/delivery":
+            if not desktop_owner(claims):
+                return self.send({}, 403)
+            n = int(self.headers.get("Content-Length", 0))
+            if not 0 < n <= 8192:
+                return self.send({}, 400)
+            try:
+                payload = json.loads(self.rfile.read(n))
+            except ValueError:
+                return self.send({}, 400)
+            return self.send(delivery(auth, payload))
         if self.command == "GET" and path == "/api/peak/monitor":
             if not desktop_owner(claims):
                 return self.send({}, 403)

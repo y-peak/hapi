@@ -40,10 +40,10 @@ function lateResults(turn: Record<string, unknown>, previous: { hash: string | n
 }
 
 /** Durable observed-prefix guard, including rewrites missed while detached. */
-export async function validateAttachedHistory(file: string, thread: unknown): Promise<void> {
+export async function validateAttachedHistory(file: string, thread: unknown, prefix: readonly string[] = []): Promise<void> {
     const turns = record(thread).turns;
     if (!Array.isArray(turns)) throw new Error('Cannot verify attached native history');
-    const current = turns.map(record).map((turn, index) => {
+    const tail = turns.map(record).map((turn, index) => {
         const id = string(turn.id);
         if (!id || !Array.isArray(turn.items) || !['completed', 'interrupted', 'failed', 'inProgress'].includes(String(turn.status))) {
             throw new Error('Cannot verify native turn');
@@ -56,14 +56,22 @@ export async function validateAttachedHistory(file: string, thread: unknown): Pr
         // the exact item digest for every superseded turn.
         return index === turns.length - 1 && turn.status === 'inProgress' ? { id, hash: null } : { id, hash: digest(turn.items), count: turn.items.length };
     });
-    if (new Set(current.map(turn => turn.id)).size !== current.length) throw new Error('Ambiguous native turn IDs');
     let previous: z.infer<typeof SnapshotSchema> = [];
     try { previous = SnapshotSchema.parse(JSON.parse(await readFile(file, 'utf8'))); }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-    if (previous.some((turn, index) => current[index]?.id !== turn.id ||
-        (turn.hash !== null && current[index]?.hash !== turn.hash && !lateResults(record(turns[index]), turn)))) {
+    // Only an already sealed prefix of this exact view may be elided. Verify a
+    // non-empty overlap and all new items against the durable checkpoint.
+    if (prefix.length && (prefix.length >= previous.length ||
+        prefix.some((id, i) => previous[i]?.id !== id || previous[i]?.hash === null))) {
         throw new AttachedHistoryChangedError();
     }
+    const current = [...previous.slice(0, prefix.length), ...tail];
+    if (new Set(current.map(turn => turn.id)).size !== current.length) throw new Error('Ambiguous native turn IDs');
+    if (previous.some((turn, index) => current[index]?.id !== turn.id ||
+        (turn.hash !== null && current[index]?.hash !== turn.hash && !lateResults(record(turns[index - prefix.length]), turn)))) {
+        throw new AttachedHistoryChangedError();
+    }
+    if (previous.length && JSON.stringify(previous) === JSON.stringify(current)) return;
     await mkdir(dirname(file), { recursive: true, mode: 0o700 });
     const temporary = `${file}.${randomUUID()}.tmp`;
     await writeFile(temporary, JSON.stringify(current), { mode: 0o600 });

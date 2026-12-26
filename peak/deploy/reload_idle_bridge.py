@@ -32,6 +32,9 @@ def check_idle(tid, sid, view):
         ledger = json.loads(queue.read_text())
         if any(e["state"] in ("unknown", "queued") for e in ledger.get("entries", ledger).values()):
             return False
+    # Include Hub-only inputs which have not reached a local ledger yet.
+    if worker.post(dict(canReload=sid)).get("idle") is not True:
+        return False
     state = worker.task_states([tid])["states"].get(tid, {})
     return state.get("status") in ("completed", "interrupted", "failed")
 

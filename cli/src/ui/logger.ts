@@ -6,6 +6,7 @@
  */
 
 import chalk from 'chalk'
+import { BridgeLog } from './bridgeLog'
 import { appendFileSync } from 'fs'
 import { configuration } from '@/configuration'
 import { existsSync, readdirSync, statSync } from 'node:fs'
@@ -45,6 +46,7 @@ function getSessionLogPath(): string {
 }
 
 class Logger {
+  private readonly bridge = process.env.PEAK_ATTACHED_LOG === '1' ? new BridgeLog(configuration.logsDir) : undefined
   private dangerouslyUnencryptedServerLoggingUrl: string | undefined
 
   constructor(
@@ -83,6 +85,7 @@ class Logger {
     maxStringLength: number = 100,
     maxArrayLength: number = 10,
   ): void {
+    if (this.bridge) return
     if (!process.env.DEBUG) {
       this.debug(`In production, skipping message inspection`)
     }
@@ -200,6 +203,7 @@ class Logger {
   }
 
   private logToFile(prefix: string, message: string, ...args: unknown[]): void {
+    if (this.bridge) return this.bridge.append(message, args)
     const logLine = `${prefix} ${message} ${args.map(arg => 
       typeof arg === 'string' ? arg : JSON.stringify(arg)
     ).join(' ')}\n`

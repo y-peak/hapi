@@ -1527,3 +1527,62 @@ it('confirms a native default tier and avoids duplicate writes without an event'
     expect(request.mock.calls.length).toBe(before);
     expect((await f.root.applySettings({ serviceTier: 'fast' })).applied.serviceTier).toBe('fast');
 });
+
+describe('attached delivery and paginated notifications', () => {
+    it('records only the local id even while native history is blocked', async () => {
+        const f = await fixture({ attached: true });
+        await f.root.activate();
+        let unblock!: () => void;
+        const held = new Promise<void>(resolve => { unblock = resolve; });
+        const original = f.root.client.request.bind(f.root.client);
+        vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+            if (method === 'thread/read') await held;
+            return original(method, params);
+        });
+        f.submit('private body', 'local-early');
+        try {
+            await vi.waitFor(async () => {
+                const path = join(f.root.bootstrap.workingDirectory, 'sid.delivery.json');
+                expect(JSON.parse(await readFile(path, 'utf8'))).toEqual(['local-early']);
+            });
+            expect(f.native.queue).toHaveLength(0);
+            expect(f.consumed).not.toHaveBeenCalled();
+        } finally { unblock(); }
+        await vi.waitFor(() => expect(f.native.queue).toHaveLength(1));
+    });
+
+    it('reads only the overlapping tail on notifications and rechecks the whole prefix on writes and gaps', async () => {
+        const turns = Array.from({ length: 12 }, (_, i) => ({ id: 't' + i, status: 'completed', items: [] }));
+        const validate = vi.fn(async (_id: string, _thread: unknown, _prefix?: readonly string[]) => {});
+        const f = await fixture({ attached: true, turns, validateHistory: validate });
+        await f.root.activate();
+        const original = f.root.client.request.bind(f.root.client);
+        const full: number[] = [];
+        vi.spyOn(f.root.client, 'request').mockImplementation(async (method, params) => {
+            if (method === 'thread/read') return { thread: { id: 'thread', historyMode: 'paginated' } };
+            if (method !== 'thread/turns/list') return original(method, params);
+            const p = params as { itemsView: string; sortDirection: string; limit?: number };
+            if (p.itemsView === 'notLoaded') return { data: turns.map(({ id, status }) => ({ id, status })) };
+            const data = p.sortDirection === 'desc' ? [...turns].reverse().slice(0, p.limit) : turns;
+            full.push(data.length);
+            return { data };
+        });
+        await f.root.refresh();
+        full.length = 0;
+        const start = { id: 't12', status: 'inProgress', items: [] };
+        turns.push(start);
+        f.native.notify('turn/started', { threadId: 'thread', turn: start });
+        await f.drain();
+        expect(full).toHaveLength(1);
+        expect(full[0]).toBeLessThanOrEqual(3);
+        expect(validate.mock.calls.at(-1)?.[2]?.[0]).toBe('t0');
+        f.submit('verify', 'local-verify');
+        await vi.waitFor(() => expect(full.at(-1)).toBe(13));
+        turns[1].id = 'replaced';
+        start.status = 'completed';
+        full.length = 0;
+        f.native.notify('turn/completed', { threadId: 'thread', turn: start });
+        await f.drain();
+        expect(full).toEqual([13]);
+    });
+});

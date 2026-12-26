@@ -128,3 +128,14 @@ describe('shared native queue', () => {
         expect(queue.state('local')).toBe('queued');
     });
 });
+
+it('repeats the Hub receipt after a reconnect without rewriting an unchanged consumed ledger', async () => {
+    const { stat } = await import('node:fs/promises');
+    const { dir, queue, consumed } = await fixture();
+    const path = join(dir, 'ledger.json');
+    await queue.committed('already-applied');
+    const before = await stat(path);
+    await queue.committed('already-applied');
+    expect((await stat(path)).ino).toEqual(before.ino);
+    expect(consumed).toHaveBeenCalledTimes(2);
+});

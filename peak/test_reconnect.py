@@ -88,15 +88,12 @@ class RecoveryTest(unittest.TestCase):
         state.observe(2, {}, 6)
         self.assertEqual(state.next(6), (self.tid, self.sid))
 
-    def test_worker_stays_online_and_services_reads_during_replay(self):
+    def worker_fixture(self):
         import importlib.util
         import sys
         import threading
         import time
         from unittest.mock import Mock, patch
-
-        class Done(BaseException):
-            pass
 
         (self.base / 'worker.key').write_text('x' * 64)
         source = Path(__file__).with_name("worker.py")
@@ -109,6 +106,43 @@ class RecoveryTest(unittest.TestCase):
             spec.loader.exec_module(worker)
         worker.snapshot = lambda _: ({self.tid: "Fixture"}, {})
         worker.prepare = lambda _: dict(ok=True)
+        return worker, local
+
+    def test_blocked_quota_does_not_delay_receipts_or_consume_next_command(self):
+        import threading
+        from unittest.mock import Mock
+        worker, local = self.worker_fixture()
+        busy, release, receipt = threading.Event(), threading.Event(), threading.Event()
+        def slow(*args):
+            busy.set()
+            release.wait(2)
+            return dict(ok=True)
+        def post(data):
+            if data["key"] == "ack" and data.get("resultOnly") and data["result"].get("ok"):
+                receipt.set()
+            return dict(ok=True)
+        worker.read_quota = slow
+        worker.delivery = Mock(Workspaces=Mock(), inspect=Mock(return_value=dict(ok=True)))
+        worker.post = post
+        reads = worker.Reads()
+        try:
+            reads.submit(dict(op="quota", key="slow", payload=None), {self.tid})
+            self.assertTrue(busy.wait(.5))
+            reads.submit(dict(op="delivery", key="ack", payload=dict(tid=self.tid)), {self.tid})
+            self.assertTrue(receipt.wait(.5))
+            self.assertFalse(release.is_set())
+        finally:
+            release.set()
+            reads.close()
+
+    def test_worker_stays_online_and_services_reads_during_replay(self):
+        import threading
+        import time
+        from unittest.mock import Mock, patch
+        class Done(BaseException):
+            pass
+
+        worker, local = self.worker_fixture()
         started, finish = threading.Event(), threading.Event()
         polls = []
         reads = []

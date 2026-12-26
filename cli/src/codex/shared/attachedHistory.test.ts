@@ -96,3 +96,16 @@ it('preserves a sealed prefix when an older turn temporarily reports inProgress'
         .rejects.toBeInstanceOf(AttachedHistoryChangedError);
     await validateAttachedHistory(file, { turns: [...sealed, turn('new', 'prompt')] });
 });
+
+it('extends only a sealed matching prefix with a verified overlap', async () => {
+    const file = await checkpoint();
+    await validateAttachedHistory(file, { turns: [turn('a'), turn('b')] });
+    await validateAttachedHistory(file, { turns: [turn('b'), turn('c')] }, ['a']);
+    await expect(validateAttachedHistory(file, { turns: [turn('b', 'edit'), turn('c')] }, ['a']))
+        .rejects.toBeInstanceOf(AttachedHistoryChangedError);
+    await expect(validateAttachedHistory(file, { turns: [turn('c')] }, ['z','b']))
+        .rejects.toBeInstanceOf(AttachedHistoryChangedError);
+    await expect(validateAttachedHistory(file, { turns: [turn('d')] }, ['a','b','c']))
+        .rejects.toBeInstanceOf(AttachedHistoryChangedError);
+    await validateAttachedHistory(file, { turns: [turn('a'), turn('b'), turn('c')] });
+});

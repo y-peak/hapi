@@ -169,7 +169,7 @@ export async function runAttachedRuntime(raw: AttachedOptions, onReady?: (ready:
             session = bootstrap.session;
             if (seed !== undefined && bootstrap.sessionInfo.metadata?.conversationHistoryDiverged) throw new AttachedHistoryChangedError();
             const verifyHubBinding = async () => {
-                if (!await bootstrap.session.flushMetadata()) throw new Error('Cannot persist attached runtime metadata');
+                if (!await bootstrap.session.flushMetadata(60000)) throw new Error('Cannot persist attached runtime metadata');
                 const persisted = await (await ApiClient.create()).getSession(bootstrap.session.sessionId);
                 if (persisted.metadata?.codexRuntime?.kind !== 'attached' || persisted.metadata.codexRuntime.bindingId !== bindingId) {
                     throw new Error('Hub does not preserve attached runtime identity; update CLI, Hub and Runner together');
@@ -184,9 +184,9 @@ export async function runAttachedRuntime(raw: AttachedOptions, onReady?: (ready:
                 beforeSubscribe: threadId => requireLoadedThread(observer, threadId),
                 create: async () => { throw new Error('Create external threads in the owning desktop'); },
                 end: async (_root, _archive, why) => { stop(why ?? 'detached'); },
-                validateHistory: async (threadId, history) => {
+                validateHistory: async (threadId, history, prefix) => {
                     const key = createHash('sha256').update(threadId).digest('hex');
-                    try { await validateAttachedHistory(join(runtimeDirectory(), 'attached-history', `${bootstrap.session.sessionId}-${key}.json`), history); }
+                    try { await validateAttachedHistory(join(runtimeDirectory(), 'attached-history', `${bootstrap.session.sessionId}-${key}.json`), history, prefix); }
                     catch (error) {
                         if (error instanceof AttachedHistoryChangedError) {
                             bootstrap.session.updateMetadata(metadata => ({ ...metadata, conversationHistoryDiverged: true }));
@@ -205,7 +205,7 @@ export async function runAttachedRuntime(raw: AttachedOptions, onReady?: (ready:
             await saveRuntime(runtime!); assertRunning();
             await verifyHubBinding(); assertRunning();
             await root.activate(); assertRunning();
-            if (!await root.session.flush()) throw new Error('Cannot confirm attached session readiness');
+            if (!await root.session.flush({ timeoutMs: 60000 })) throw new Error('Cannot confirm attached session readiness');
             assertRunning();
             // The desktop supervisor hosts many independent runtime records on
             // one PID. Do not register it as a Runner-managed process.

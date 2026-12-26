@@ -5,6 +5,7 @@ import threading
 from contextlib import nullcontext
 from concurrent.futures import ThreadPoolExecutor
 import reconnect
+import delivery
 from mac_workspace import workspace
 from memory_policy import prepare
 from quota import read_quota
@@ -235,13 +236,13 @@ def shared_desktop():
                           stdout=subprocess.DEVNULL).returncode == 0
 
 
-def task_states(ids, inspect_questions=False):
+def task_states(ids, inspect_questions=False, *, allowed=None, timeout=5):
     """Only read active-turn items for an explicit pending-question check."""
-    allowed = catalogue()
+    allowed = catalogue() if allowed is None else allowed
     states = {}
-    with unix_connect(str(local.sock), open_timeout=2, close_timeout=1,
+    deadline = time.monotonic() + timeout
+    with unix_connect(str(local.sock), open_timeout=min(2, timeout), close_timeout=min(.25, timeout),
                       max_size=32 * 1024 * 1024 if inspect_questions else 1024 * 1024) as ws:
-        deadline = time.monotonic() + 5
 
         def rpc(i, method, params):
             ws.send(json.dumps(dict(id=i, method=method, params=params)))
@@ -251,6 +252,8 @@ def task_states(ids, inspect_questions=False):
                     raise TimeoutError()
                 r = json.loads(ws.recv(timeout=remaining))
                 if r.get("id") == i and "method" not in r:
+                    if "error" in r and timeout < 5:
+                        raise OSError("native read unavailable")
                     return r.get("result") or {}
 
         rpc(1, "initialize", dict(clientInfo=dict(name="peak_tasks", version="1"),
@@ -317,18 +320,90 @@ def mac_operation(payload):
     return restore(payload=prepared or payload)
 
 
+class Reads:
+    """Never let a quota fetch, rollout scan or stalled disk monopolize dispatch."""
+    operations = ("tasks", "questions", "quota", "monitor", "delivery")
+
+    def __init__(self):
+        self.monitor = Monitor(codex / "sessions")
+        self.workspaces = delivery.Workspaces(codex)
+        self.reads = ThreadPoolExecutor(3, thread_name_prefix="peak-read")
+        self.receipts = ThreadPoolExecutor(2, thread_name_prefix="peak-delivery")
+        self.capacity = threading.BoundedSemaphore(8)
+        self.urgent = threading.BoundedSemaphore(4)
+
+    def close(self):
+        self.reads.shutdown()
+        self.receipts.shutdown()
+        self.workspaces.close()
+
+    def submit(self, cmd, titles):
+        pool, gate = (self.receipts, self.urgent) if cmd["op"] == "delivery" else (self.reads, self.capacity)
+        if not gate.acquire(blocking=False):
+            return False
+        pool.submit(self.reply, cmd, titles, time.monotonic()).add_done_callback(lambda _: gate.release())
+        return True
+
+    def reply(self, cmd, titles, received_at):
+        try:
+            if time.monotonic()-received_at > (2 if cmd["op"] == "delivery" else 8):
+                return
+            result = self.read(cmd, titles)
+        except Exception as exc:
+            print(cmd["op"], type(exc).__name__, flush=True)
+            result = dict(ok=False)
+        try:
+            # A read finisher must never take the next command (especially a write).
+            post(dict(resultOnly=True, key=cmd["key"], result=result))
+        except Exception as exc:
+            print("read result", type(exc).__name__, flush=True)
+
+    def read(self, cmd, titles):
+        op, data = cmd["op"], cmd["payload"]
+        if op in ("tasks", "questions"):
+            return task_states(data, op == "questions", allowed=titles)
+        if op == "quota":
+            return read_quota(unix_connect, local.sock)
+
+        def quick(ids):
+            return task_states(ids, allowed=titles, timeout=1.1)
+
+        if op == "delivery":
+            if data["tid"] not in titles:
+                return dict(ok=False)
+            return delivery.inspect(local.base, data, self.workspaces, quick)
+        ids = set(data) & set(titles)
+        result = self.monitor.collect(ids)
+        if not result.get("ok"):
+            return result
+        # Copy before extending the cached monitor snapshot.
+        result = dict(result, workspaces=self.workspaces.known(ids))
+        try:
+            result["processes"] = reconnect.process_usage(local.hapi, local.sock, ids)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        pending = [t for t in ids if data[t]]
+        if pending:
+            result["codex"], result["questions"] = delivery.native(
+                lambda batch: task_states(batch, True, allowed=titles), pending)
+        else:
+            # One lightweight native handshake, not a scan of every thread.
+            result["codex"], _ = delivery.native(quick, [])
+        return result if len(json.dumps(result).encode()) <= 1500000 else dict(ok=False)
+
+
 def run():
     global last_contact
     store = PreviewStore(codex, here / "preview-cache")
     transfers = ThreadPoolExecutor(max_workers=3, thread_name_prefix="peak-preview")
-    monitor = Monitor(codex / "sessions")
+    reads = Reads()
     recovery = reconnect.Recovery(here / "reconnect.json")
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="peak-attach")
     job = None
     operation = None
     capture = None
     next_scan = 0
-    rapid_until = 0
+    long_poll = False
     previous = None
     delay = 1
     body = {}
@@ -379,10 +454,12 @@ def run():
                     result = dict(ok=False, error="操作未完成，请刷新核对")
                 body.update(key=key, result=result)
                 previous = None
+            if long_poll and not body:
+                body["waitMs"] = 400 if operation or job or recovery.pending else 4000
             response = post(body)
+            long_poll = response.get("longPoll") is True
             last_contact = time.monotonic()
             if response.get("previews"):
-                rapid_until = time.monotonic() + 15
                 for task in response["previews"]:
                     transfers.submit(upload_preview, store, task, set(titles))
             previous = current if response.get("index", True) else None
@@ -390,29 +467,13 @@ def run():
             delay = 1
             if "key" in response:
                 try:
-                    if response["op"] in ("tasks", "questions"):
-                        result = task_states(response["payload"], response["op"] == "questions")
-                    elif response["op"] == "monitor":
-                        rapid_until = time.monotonic() + 10
-                        ids = set(response["payload"]) & set(titles)
-                        result = monitor.collect(ids)
-                        if result.get("ok"):
-                            try:
-                                result = dict(result, processes=reconnect.process_usage(local.hapi, local.sock, ids))
-                            except (OSError, ValueError, subprocess.SubprocessError):
-                                pass
-                        if result.get("ok"):
-                            pending = [t for t in ids if response["payload"][t]]
-                            if pending:
-                                try:
-                                    result["questions"] = task_states(pending, True)["states"]
-                                except (OSError, ValueError, KeyError):
-                                    result["questions"] = {}
-                            # Leave room for the index in the 2 MiB worker request.
-                            if len(json.dumps(result).encode()) > 1500000:
-                                result = dict(ok=False)
-                    elif response["op"] == "quota":
-                        result = read_quota(unix_connect, local.sock)
+                    if response["op"] in reads.operations:
+                        if long_poll:
+                            if reads.submit(response, titles):
+                                continue
+                            result = dict(ok=False, busy=True)
+                        else:
+                            result = reads.read(response, titles)
                     elif operation and response["op"] in ("release", "erase", "archive", "restore", "repair", "mac"):
                         result = dict(ok=False, error="Mac 正在处理上一项操作")
                     elif job and (
@@ -422,7 +483,6 @@ def run():
                     ):
                         result = dict(ok=False, error="正在恢复会话，请稍后重试")
                     elif response["op"] == "mac":
-                        rapid_until = time.monotonic() + 60
                         if response["payload"]["op"] in ("memory-get", "memory-set"):
                             result = mac_operation(response["payload"])
                         else:
@@ -460,7 +520,8 @@ def run():
             if not job and not operation and next_scan and (candidate := recovery.next(time.monotonic())):
                 tid, sid = candidate
                 job = (pool.submit(reconnect_one, tid, sid), tid, None)
-            time.sleep(0.65 if operation or job or recovery.pending or time.monotonic() < rapid_until else 4)
+            if not long_poll:
+                time.sleep(.65 if operation or job or recovery.pending else 4)
         except Exception as e:
             print("retry", type(e).__name__, flush=True)
             previous = None

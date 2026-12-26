@@ -207,6 +207,13 @@ export class SharedCodexQueue {
     async committed(id: string, actualContent?: unknown): Promise<Array<{ id: string; input: QueueInput }> | undefined | void> {
         const batch = this.batches[id];
         if (!batch) {
+            if (this.entries[id]?.state === 'consumed') {
+                // An earlier matching notification may still be writing. Preserve
+                // the write-before-ACK barrier, including on transport reconnect.
+                await this.writes;
+                this.consumed([id]);
+                return undefined;
+            }
             const entry = this.entries[id] ??= { state: 'consumed', input: [] };
             entry.state = 'consumed';
             await this.save(); this.consumed([id]);

@@ -251,9 +251,14 @@ class PreviewStore:
 
 class PreviewRelay:
     """Only hold in-flight responses. The authenticated worker supplies a one-use request key."""
-    def __init__(self):
+    def __init__(self, wake=None):
         self.lock = threading.Lock()
         self.pending = {}
+        self.wake = wake
+
+    def ready(self):
+        with self.lock:
+            return any("job" in p for p in self.pending.values())
 
     def request(self, tid, kind, ref, timeout=28):
         key = os.urandom(16).hex()
@@ -264,6 +269,9 @@ class PreviewRelay:
                 return None
             self.pending[key] = dict(event=event, data=result, job=dict(key=key, tid=tid, kind=kind, ref=ref))
         try:
+            # Notify outside the relay mutex. The condition also checks ready().
+            if self.wake:
+                self.wake()
             return bytes(result) if event.wait(timeout) else None
         finally:
             with self.lock:

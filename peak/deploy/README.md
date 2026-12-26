@@ -174,11 +174,11 @@ mkdir -p -m 700 "$HOME/Peak-Voice"
 
 ### Mac 会话历史校验
 
-构建脚本将 attachedHistory.ts 和 peak/bridge-current-turn.patch 一起应用到固定版本的桥接程序。用上述 bridge.sh 构建后检查产物的 --version 和 codesign -v。只更新桥接程序时，备份 ~/.hapi/peak/cli/bun-darwin-arm64/hapi 并在同目录原子替换。已有进程下次连接才加载新版。仅在会话空闲时重新连接原绑定，核对原同步 ID、待回复项及 active 和 frozen 状态。不要重发投递结果未知的消息。
+构建脚本直接使用仓库的 attachedHistory.ts 和 root.ts，bridge-compat.patch 只对齐固定版本的会话 ID 字段。用上述 bridge.sh 构建后检查产物的 --version 和 codesign -v。只更新桥接程序时，备份 ~/.hapi/peak/cli/bun-darwin-arm64/hapi 并在同目录原子替换。已有进程下次连接才加载新版。仅在会话空闲时重新连接原绑定，核对原同步 ID、待回复项及 active 和 frozen 状态。不要重发投递结果未知的消息。
 
 ### 快速模式确认
 
-bridge.sh 同时复制 settings.ts 并应用 bridge-settings.patch。临时 CODEX_HOME 的独立 app-server 中创建 ephemeral 会话，交替写入 priority 与 null，核对 thread/settings/updated 分别返回 priority 与 default。重复选择相同档位可不产生事件。用 cli/src/codex/shared 下的 settings.test.ts 和 root.test.ts 验证匹配与重复选择。更新桥接程序后逐个重连，等旧进程释放锁再连接原绑定。
+bridge.sh 同时复制 settings.ts 和包含设置同步逻辑的 root.ts。临时 CODEX_HOME 的独立 app-server 中创建 ephemeral 会话，交替写入 priority 与 null，核对 thread/settings/updated 分别返回 priority 与 default。重复选择相同档位可不产生事件。用 cli/src/codex/shared 下的 settings.test.ts 和 root.test.ts 验证匹配与重复选择。更新桥接程序后逐个重连，等旧进程释放锁再连接原绑定。
 
 ### 会话记忆（安卓 peak.54 起）
 
@@ -276,3 +276,12 @@ sudo python3 peak/deploy/android-release.py publish /path/to/stage
 ```
 
 previous.apk 应为登录后从当前更新入口下载并核对过的版本。脚本核对包名、证书、版本、旧摘要和新包内容，防止覆盖已发布文件。发布后再次通过手机使用的授权接口下载并与原包逐字节比较。回滚清单用 latest.before-版本码.json，已安装新版的手机需要更高版本码的新包。
+
+## 消息回执与状态刷新
+
+1. 先备份并更新 Hub 的 server.py、preview.py，复核现有 worker.key、数据库只读路径及 /api/peak/ 反代，重载 peak-index。保留官方 Hub 和桌面中继进程。原 worker 仍可取任务。代理等待时间须大于 4.5 秒。用授权账号检查 status、monitor 和 tasks。
+2. 按上文的 bridge.sh 构建。使用正常安装的 Node.js 22 或 24 运行 Vitest，应用内嵌的 Node 可能无法加载原生 Rollup。Mac 通过 deploy/mac.py 交付 delivery.py、worker.py、preview.py、select_session.py 及原有依赖。原地升级时先保留这四个文件、桥接及清单，原子替换后只重载索引任务。确认 worker 仍使用先前核对过的解释器。
+3. 取任务时最多等待 4 秒，有工作即唤醒。慢读取和回执分别使用有限线程，返回结果的连接不取下一条任务。手机用主账号请求 POST /api/peak/delivery，传入已绑定的 sid 和最多 32 个本地消息编号 ids。接口仅核对原编号，不触发发送。只有 Hub 的 invoked_at 是执行证据。没有回执时保留未确认状态。15 秒后仅检查对应工作目录，目录检查结果缓存 30 秒，超时与明确拒绝分开处理。项目目录名和消息正文均不上传到诊断接口。
+4. 确认 Mac 和 Hub 配套后，可对单个已空闲进程运行 "$INDEX_PYTHON" -B peak/deploy/reload_idle_bridge.py "$tid" "$sid" "$pid"。只传入刚核对的原绑定。脚本二次检查 Hub 未确认输入、待授权、任务、原生回合和本地队列。未确认旧进程退出时不可强制重启或转发。检查旧 sid 仍在线、非冻结。重复上述步骤前先确认当前会话已经恢复。
+5. 新连接的私有日志在当前视图 logs/peak-bridge.log，仅记录阶段、耗时和错误类别，单文件 2 MiB，保留两份轮转文件。旧日志不做清理。*.delivery.json 只存最近 64 个消息编号。请勿使用这些诊断文件恢复、清空或重发队列。正常运行中回合开始和结束会先验证轮次索引，再读尾部重叠内容。发生缺口、写入和重连时执行完整校验。
+6. 回退时先恢复 Mac 旧脚本、二进制和清单，再恢复 Hub 备份。不得删除连接目录或重置数据库。离线测试可在 peak/ 运行 python3 -B -m unittest discover。检查断网、单个项目不可读以及两个会话并行时，使用隔离的测试目录与虚构数据。

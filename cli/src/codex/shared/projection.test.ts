@@ -819,3 +819,23 @@ describe('live root assistant text', () => {
         expect(f.send).toHaveBeenCalledTimes(1);
     });
 });
+
+it('avoids replaying sealed turns, rechecks changed items and replays on reconnect', async () => {
+    const session = { getMetadata: () => ({}), updateMetadata: vi.fn(), sendUserMessage: vi.fn(),
+        sendAgentMessage: vi.fn() } as unknown as ApiSessionClient;
+    const committed = vi.fn(async () => []);
+    const projection = new SharedCodexProjection(session, 'thread', committed);
+    const turn = { id: 't', status: 'completed', items: [{ id: 'u', type: 'userMessage', content: ['one'] }] };
+    const thread = { id: 'thread', turns: [turn] };
+    await projection.history(thread);
+    const first = committed.mock.calls.length;
+    expect(first).toBeGreaterThan(0);
+    await projection.history(structuredClone(thread));
+    expect(committed).toHaveBeenCalledTimes(first);
+    turn.items[0].content = ['changed'];
+    await projection.history(thread);
+    expect(committed).toHaveBeenCalledTimes(first * 2);
+    projection.resetAfterHubReconnect();
+    await projection.history(thread);
+    expect(committed).toHaveBeenCalledTimes(first * 3);
+});

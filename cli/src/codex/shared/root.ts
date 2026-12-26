@@ -20,6 +20,8 @@ import { resolveCodexSlashCommand } from '../utils/slashCommands';
 import { parseReasoningEffortValue } from '../utils/reasoningEffort';
 import { SharedCodexPermissions } from './permissions';
 import { SharedCodexAsyncQuestions } from './asyncQuestions';
+import { DeliveryReceipts } from './delivery';
+import { HistoryWindow } from './historyWindow';
 import { SharedCodexQueue } from './queue';
 import { SharedCodexProjection, inputText, userMessageDisplayText } from './projection';
 import { getCodexSystemPrompt } from '../utils/systemPrompt';
@@ -33,7 +35,7 @@ export type RootHost = {
     directory: string; generation: string; endpoint: string; token?: string;
     attached?: boolean;
     beforeSubscribe?(threadId: string): Promise<void>;
-    validateHistory?(threadId: string, thread: unknown): Promise<void>;
+    validateHistory?(threadId: string, thread: unknown, prefix?: readonly string[]): Promise<void>;
     settingsFor(threadId: string): Record<string, unknown> | undefined;
     create(method: 'thread/start' | 'thread/fork', params: Record<string, unknown>, parent?: SharedCodexRoot): Promise<SharedCodexRoot>;
     end(root: SharedCodexRoot, nativeArchive?: boolean, reason?: 'unavailable' | 'history-changed' | 'archived'): Promise<void>;
@@ -74,6 +76,9 @@ export class SharedCodexRoot {
     private turnRevision = 0;
     private settingsRevision = 0;
     private refreshing?: Promise<void>;
+    private readingTail = false;
+    private readonly historyWindow = new HistoryWindow();
+    private readonly receipts?: DeliveryReceipts;
     private interrupted = false;
     private closed = false;
     private stopping = false;
@@ -89,6 +94,7 @@ export class SharedCodexRoot {
 
     constructor(readonly bootstrap: SessionBootstrapResult, private readonly host: RootHost) {
         this.session = bootstrap.session;
+        if (host.attached) this.receipts = new DeliveryReceipts(join(host.directory, this.session.sessionId + '.delivery.json'));
         this.client = new CodexAppServerClient({ endpoint: host.endpoint, token: host.token, cwd: bootstrap.workingDirectory });
         this.client.setNotificationHandler((method, params) => {
             if (this.host.attached && ['thread/reverted', 'thread/rolledBack'].includes(method)
@@ -143,6 +149,11 @@ export class SharedCodexRoot {
             } else void this.reconnect();
         });
         this.session.onUserMessage((message, localId) => {
+            const receivedAt = Date.now();
+            if (localId && !this.closed && !this.stopping && this.receipts) {
+                this.receipts.record(localId);
+                logger.debug('[Peak] received');
+            }
             this.work = this.work.catch(() => {}).then(async () => {
                 await this.bound;
                 if (this.closed || this.stopping) return;
@@ -167,6 +178,7 @@ export class SharedCodexRoot {
                 });
                 await this.queue.enqueue(id, buildUserInputFromMessage(resolved), this.interrupted,
                     text.trim().startsWith('/') || message.meta?.isNativeQueuedMessage ? undefined : batchKey);
+                if (this.host.attached) logger.debug('[Peak] queued', Date.now() - receivedAt);
             }).catch(error => this.notice(`Message not confirmed: ${error instanceof Error ? error.message : error}. Inspect the queue before retrying.`));
         });
         this.session.onCancelQueuedMessage(async id => { await this.bound; return this.stopping ? 'indeterminate' : this.queue.cancel(id); });
@@ -241,8 +253,8 @@ export class SharedCodexRoot {
         this.controls.add(operation);
         try { await operation; } finally { this.controls.delete(operation); }
     }
-    private async projectHistory(projection: SharedCodexProjection, thread: unknown, replayChildLifecycle = true): Promise<void> {
-        await this.host.validateHistory?.(projection.threadId, thread);
+    private async projectHistory(projection: SharedCodexProjection, thread: unknown, replayChildLifecycle = true, prefix?: readonly string[]): Promise<void> {
+        await this.host.validateHistory?.(projection.threadId, thread, prefix);
         this.asyncQuestions.history(projection.threadId, thread);
         await projection.history(thread, replayChildLifecycle);
     }
@@ -454,9 +466,9 @@ export class SharedCodexRoot {
         if (method === 'thread/queue/changed') {
             for (const id of await this.queue.reconcile()) this.dequeuedInputs.add(id);
         }
-        if (this.host.attached && method === 'turn/started' && !this.stopping) await this.refresh();
+        if (this.host.attached && method === 'turn/started' && !this.stopping) await this.refresh(true);
         await this.projection.notification(method, params, modelAtReceipt, receivedAt);
-        if (this.host.attached && method === 'turn/completed' && !this.stopping) await this.refresh();
+        if (this.host.attached && method === 'turn/completed' && !this.stopping) await this.refresh(true);
         this.publishCompaction(); this.alive();
     }
     private invalidateHistory(): void {
@@ -498,14 +510,33 @@ export class SharedCodexRoot {
         } else thread = record(record(await this.client.request('thread/read', { threadId, includeTurns: true })).thread);
         return thread;
     }
-    refresh(): Promise<void> {
-        return this.refreshing ??= this.refreshNow().catch(error => { this.failAttached(); throw error; })
-            .finally(() => { this.refreshing = undefined; });
+    refresh(liveEvent = false): Promise<void> {
+        if (this.refreshing) {
+            // Never let a notification-only read satisfy a write or reconnect.
+            if (this.readingTail || liveEvent) return this.refreshing.then(() => this.refresh(liveEvent));
+            return this.refreshing;
+        }
+        this.readingTail = liveEvent;
+        return this.refreshing = this.refreshNow(liveEvent).catch(error => { this.failAttached(); throw error; })
+            .finally(() => { this.refreshing = undefined; this.readingTail = false; });
     }
-    private async refreshNow(): Promise<void> {
+    private async refreshNow(liveEvent: boolean): Promise<void> {
         if (!this.threadId || this.closed || !this.client.isInitialized()) return;
         const revision = this.turnRevision;
-        const thread = await this.readThread();
+        const startedAt = Date.now();
+        let thread: Record<string, unknown> | undefined;
+        let prefix: readonly string[] | undefined;
+        if (liveEvent && this.host.attached) {
+            const summary = record(record(await this.client.request('thread/read', { threadId: this.threadId, includeTurns: false })).thread);
+            if (summary.id === this.threadId && summary.historyMode === 'paginated') {
+                const tail = await this.historyWindow.tail(this.client, this.threadId);
+                if (tail) {
+                    thread = { ...summary, turns: tail.turns };
+                    prefix = tail.prefix;
+                }
+            }
+        }
+        thread ??= await this.readThread();
         const turns = Array.isArray(thread.turns) ? thread.turns.map(record) : [];
         if (revision === this.turnRevision) {
             const candidate = this.host.attached ? turns.at(-1) : turns.find(turn => turn.status === 'inProgress');
@@ -526,7 +557,12 @@ export class SharedCodexRoot {
                     conversationHistory: { ...metadata.capabilities?.conversationHistory, forkLatestCompleted: canForkLatest } }
             }));
         }
-        await this.projectHistory(this.projection, thread); await this.queue.reconcile(); this.alive();
+        await this.projectHistory(this.projection, thread, true, prefix);
+        if (this.host.attached) {
+            this.historyWindow.remember(turns, prefix);
+            logger.debug(prefix ? '[Peak] tail' : '[Peak] history', Date.now() - startedAt);
+        }
+        await this.queue.reconcile(); this.alive();
     }
     private async discoverChildren(): Promise<void> {
         let cursor: string | undefined;
@@ -949,6 +985,7 @@ export class SharedCodexRoot {
     close(archived: boolean): Promise<void> {
         return this.closing ??= (async () => {
             this.stopAccepting(); this.closed = true; clearInterval(this.heartbeat);
+            await this.receipts?.flush();
             this.permissions?.close(); this.asyncQuestions?.close();
             await this.client.disconnect();
             if (this.host.attached) { await this.work.catch(() => {}); await Promise.allSettled([...this.controls]); }

@@ -23,6 +23,92 @@ class IndexTest(unittest.TestCase):
         self.tid = "00000000-1111-2222-3333-444444444444"
         self.s.agent(dict(titles={self.tid: "Novel"}))
 
+    def test_long_poll_wakes_for_command_preview_and_excludes_result_workers(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import time
+        with ThreadPoolExecutor(2) as pool:
+            waiting = pool.submit(self.s.agent, dict(waitMs=3000))
+            time.sleep(.035)
+            self.assertFalse(waiting.done())
+            read = pool.submit(self.s.quota)
+            cmd = waiting.result(timeout=.9)
+            self.assertEqual(cmd["op"], "quota")
+            self.assertEqual(self.s.agent(dict(key=cmd["key"], result=dict(ok=True, windows=[1]),
+                                               resultOnly=True)), dict(ok=True))
+            self.assertTrue(read.result(timeout=1)["ok"])
+            waiting = pool.submit(self.s.agent, dict(waitMs=3000))
+            fetch = pool.submit(self.s.previews.request, self.tid, "html", "file", 1)
+            self.assertNotIn("key", waiting.result(timeout=.9))
+            job, = self.s.previews.take()
+            self.assertTrue(self.s.previews.accept(job["key"], 0, True, b"{}"))
+            self.assertEqual(fetch.result(), b"{}")
+            with self.s.lock:
+                self.s.commands["pending"] = dict(sent=False, op="monitor", key="job")
+            self.assertEqual(self.s.agent(dict(resultOnly=True)), dict(ok=True))
+            self.assertFalse(self.s.commands["pending"]["sent"])
+
+    def test_delivery_only_reports_matching_messages_and_distinguishes_previous_turn(self):
+        import sqlite3, time, json
+        from concurrent.futures import ThreadPoolExecutor
+        sid = "11111111-1111-2222-3333-444444444444"
+        self.s.database = str(self.s.index.parent / "receipt.db")
+        now = int(time.time()*1000)
+        with sqlite3.connect(self.s.database) as db:
+            db.execute("CREATE TABLE messages(session_id,local_id,received_at,created_at,invoked_at,scheduled_at,delivery_state,seq)")
+            db.execute("CREATE INDEX idx_messages_immediate_queued ON messages(session_id,seq) WHERE invoked_at IS NULL AND local_id IS NOT NULL AND scheduled_at IS NULL AND delivery_state='queued'")
+            db.executemany("INSERT INTO messages VALUES(?,?,?,?,?,?,?,1)", [
+                (sid, key, now-19000, now-100000, called, future, status) for key, called, future, status in (
+                    ("a", None, None, "queued"), ("b", None, None, "queued"),
+                    ("sent", now, None, "queued"), ("later", None, now, "queued"),
+                    ("unsure", None, None, "indeterminate"))])
+        mapping = {self.tid: dict(sid=sid, active=True, frozen=False)}
+        req = dict(sid=sid, ids=["a", "b", "sent", "later", "unsure", "other"])
+        self.assertEqual(self.s.queue_stats([sid])[sid]["count"], 2)
+        self.assertIn(self.s.queue_stats([sid])[sid]["oldestSec"], (19,20))
+        with patch.object(self.s, "bindings", return_value=mapping), ThreadPoolExecutor(1) as pool:
+            self.assertFalse(self.s.delivery("auth", dict(req, sid=self.tid))["ok"])
+            for busy in (True, False):
+                future = pool.submit(self.s.delivery, "auth", req)
+                cmd = self.s.agent(dict(waitMs=1000))
+                self.assertEqual(cmd["op"], "delivery")
+                self.assertEqual(set(cmd["payload"]["ids"]), {"a", "b"})
+                self.assertTrue(cmd["payload"]["probe"])
+                self.s.agent(dict(key=cmd["key"], resultOnly=True, result=dict(
+                    ok=True, received=["a", "other"], activeSince=(now//1000-30 if busy else None),
+                    health=dict(codex="ok",workspace="timeout",cwd="/private",bridge="online"))))
+                result = future.result(timeout=1)
+                self.assertNotIn("/private", json.dumps(result))
+                rows = result["messages"]
+                self.assertEqual(rows["a"]["stage"], "waiting" if busy else "mac")
+                self.assertEqual(rows["a"]["delayed"], not busy)
+                self.assertEqual(rows["b"]["stage"], "hub")
+                self.assertEqual(rows["sent"]["stage"], "invoked")
+                self.assertEqual(rows["unsure"]["stage"], "unknown")
+                self.assertNotIn("later", rows)
+                self.assertNotIn("other", rows)
+            self.s.seen = 0
+            self.assertEqual(self.s.delivery("auth", req)["health"]["agent"], "offline")
+            self.assertFalse(self.s.commands)
+
+    def test_reload_probe_never_takes_work_or_refreshes_heartbeat(self):
+        self.s.seen = 0
+        self.s.commands["pending"] = dict(sent=False, op="monitor", key="job")
+        with patch.object(self.s, "has_old_queue", side_effect=[True,False]):
+            self.assertFalse(self.s.agent(dict(canReload=self.tid))["idle"])
+            self.assertTrue(self.s.agent(dict(canReload=self.tid))["idle"])
+        self.assertFalse(self.s.commands["pending"]["sent"])
+        self.assertFalse(self.s.online())
+
+    def test_delivery_requires_owner_and_valid_id_batch(self):
+        from unittest.mock import Mock
+        req = Mock(path="/api/peak/delivery", command="POST",
+                   headers={"Authorization": "Bearer a.eyJucyI6ImRlZmF1bHQifQ.b"})
+        with patch.object(self.s, "call"), patch.object(self.s, "desktop_owner", return_value=False):
+            self.s.Handler.handle_request(req)
+            req.send.assert_called_once_with({},403)
+        for ids in ([], [""] , ["x"]*33, ["bad/path"], [None]):
+            self.assertFalse(self.s.delivery("auth", dict(sid=self.tid, ids=ids))["ok"])
+
     def test_previews_require_owner_and_current_binding(self):
         import io
         from unittest.mock import Mock
@@ -57,13 +143,13 @@ class IndexTest(unittest.TestCase):
         import sqlite3
         path = str(self.s.index.parent / "queue.db")
         with sqlite3.connect(path) as db:
-            db.execute("CREATE TABLE messages(session_id, invoked_at, local_id, scheduled_at, delivery_state)")
-            db.executemany("INSERT INTO messages VALUES(?,?,?,?,?)", [
+            db.execute("CREATE TABLE messages(session_id, invoked_at, local_id, scheduled_at, delivery_state, created_at)")
+            db.executemany("INSERT INTO messages VALUES(?,?,?,?,?,0)", [
                 ("s", None, "a", None, "queued"), ("s", None, "b", 300, "queued"),
                 ("s", None, "c", None, "failed"), ("s", 123, "d", None, "queued"),
                 ("other", None, "e", None, "queued")])
         with patch.object(self.s, "database", path):
-            self.assertEqual(self.s.queue_counts(["s","empty"]), {"s": 1, "empty": 0})
+            self.assertEqual({k: v["count"] for k,v in self.s.queue_stats(["s","empty"]).items()}, {"s": 1, "empty": 0})
 
     def test_monitor_live_questions_and_frozen_sessions(self):
         from concurrent.futures import ThreadPoolExecutor
